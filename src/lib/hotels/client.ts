@@ -16,11 +16,42 @@
  * prebook/book (reserva real) quedan como pasos futuros.
  */
 
-import { liteApiConfig } from "@/lib/config";
+import { agencyConfig, liteApiConfig } from "@/lib/config";
+import { cached } from "@/lib/cache";
 import { ApiError } from "@/lib/errors";
 import { applyMarkup, resolveMarkupPercent } from "./markup";
 import { mockHotelRates } from "./mock";
 import type { HotelRate, HotelSearchParams, HotelsClient } from "./types";
+
+/** Timeout defensivo por request a LiteAPI (un endpoint colgado no bloquea). */
+const HOTEL_FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * fetch con AbortController (timeout). Igual patrón que las fuentes de vuelos:
+ * evita que una llamada colgada a LiteAPI quede esperando indefinidamente.
+ */
+async function fetchWithTimeout(input: string | URL, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HOTEL_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Clave de cache estable para una búsqueda de hoteles (sin el markup, que se aplica aparte). */
+function hotelCacheKey(params: HotelSearchParams): string {
+  return [
+    params.destination,
+    params.countryCode,
+    params.checkIn,
+    params.checkOut,
+    params.guests,
+    params.currency,
+    params.market,
+  ].join("|");
+}
 
 function authHeaders(privateKey: string): HeadersInit {
   return {
@@ -49,7 +80,7 @@ async function fetchHotelsByCity(
 
   let res: Response;
   try {
-    res = await fetch(url, { headers: authHeaders(cfg.privateKey), cache: "no-store" });
+    res = await fetchWithTimeout(url, { headers: authHeaders(cfg.privateKey), cache: "no-store" });
   } catch {
     throw new ApiError("network_error", "No se pudo conectar con LiteAPI.");
   }
@@ -167,41 +198,46 @@ export const liteApiClient: HotelsClient = {
       throw new ApiError("invalid_api_key", "Falta configurar LITEAPI_PRIVATE_KEY en el server.");
     }
 
-    // Paso 1: resolver hotelIds del destino.
-    const meta = await fetchHotelsByCity(cfg, params, 25);
-    if (meta.size === 0) {
-      throw new ApiError("no_availability", "No se encontraron hoteles en ese destino.");
-    }
+    // Cache por búsqueda (misma ventana que vuelos): evita repetir el par de
+    // llamadas a LiteAPI si el vendedor re-busca el mismo destino/fechas. El
+    // markup se aplica DENTRO (el TTL es corto, así que el % vigente es estable).
+    return cached(`hotels|${hotelCacheKey(params)}|mk${markupPercent}`, agencyConfig().cacheTtlMs, async () => {
+      // Paso 1: resolver hotelIds del destino.
+      const meta = await fetchHotelsByCity(cfg, params, 25);
+      if (meta.size === 0) {
+        throw new ApiError("no_availability", "No se encontraron hoteles en ese destino.");
+      }
 
-    // Paso 2: tarifas para esos hoteles.
-    const body = {
-      hotelIds: Array.from(meta.keys()),
-      checkin: params.checkIn,
-      checkout: params.checkOut,
-      currency: params.currency,
-      guestNationality: params.market,
-      occupancies: [{ adults: params.guests }],
-    };
+      // Paso 2: tarifas para esos hoteles.
+      const body = {
+        hotelIds: Array.from(meta.keys()),
+        checkin: params.checkIn,
+        checkout: params.checkOut,
+        currency: params.currency,
+        guestNationality: params.market,
+        occupancies: [{ adults: params.guests }],
+      };
 
-    let res: Response;
-    try {
-      res = await fetch(`${cfg.baseUrl}/hotels/rates`, {
-        method: "POST",
-        headers: authHeaders(cfg.privateKey),
-        body: JSON.stringify(body),
-        cache: "no-store",
-      });
-    } catch {
-      throw new ApiError("network_error", "No se pudo conectar con LiteAPI.");
-    }
-    if (!res.ok) {
-      throw new ApiError(
-        res.status === 401 ? "unauthorized" : "unknown",
-        `LiteAPI /hotels/rates respondió ${res.status}`,
-        res.status,
-      );
-    }
+      let res: Response;
+      try {
+        res = await fetchWithTimeout(`${cfg.baseUrl}/hotels/rates`, {
+          method: "POST",
+          headers: authHeaders(cfg.privateKey),
+          body: JSON.stringify(body),
+          cache: "no-store",
+        });
+      } catch {
+        throw new ApiError("network_error", "No se pudo conectar con LiteAPI.");
+      }
+      if (!res.ok) {
+        throw new ApiError(
+          res.status === 401 ? "unauthorized" : "unknown",
+          `LiteAPI /hotels/rates respondió ${res.status}`,
+          res.status,
+        );
+      }
 
-    return parseLiteApiRates(await res.json(), meta, params, markupPercent);
+      return parseLiteApiRates(await res.json(), meta, params, markupPercent);
+    });
   },
 };

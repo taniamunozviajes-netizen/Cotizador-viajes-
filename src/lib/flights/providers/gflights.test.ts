@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildGoogleFlightsUrl, gflightsProvider, mapGflightsItems } from "./gflights";
+import { searchApiProvider } from "./searchapi";
+import { withReferenceFallback } from "./registry";
 import type { FlightSearchParams } from "../types";
 
 const params: FlightSearchParams = {
@@ -180,46 +182,64 @@ describe("gflightsProvider.getBookingLinks", () => {
   });
 });
 
-describe("gflightsProvider.search — fallback a Apify (muro anti-bot de fli)", () => {
-  const env = {
-    gf: process.env.GFLIGHTS_USE_MOCK,
-    ap: process.env.APIFY_USE_MOCK,
-    fb: process.env.GFLIGHTS_APIFY_FALLBACK,
-  };
+describe("gflightsProvider.search — hoja pura (muro anti-bot de fli)", () => {
+  const env = { gf: process.env.GFLIGHTS_USE_MOCK };
   beforeEach(() => {
     process.env.GFLIGHTS_USE_MOCK = "false"; // fuerza el path que pega al sidecar
-    process.env.APIFY_USE_MOCK = "true"; // Apify usable vía mock (sin token)
-    process.env.GFLIGHTS_APIFY_FALLBACK = "true";
   });
   afterEach(() => {
     process.env.GFLIGHTS_USE_MOCK = env.gf;
-    process.env.APIFY_USE_MOCK = env.ap;
-    process.env.GFLIGHTS_APIFY_FALLBACK = env.fb;
     vi.restoreAllMocks();
   });
 
-  it("si fli responde VACÍO, cae a Apify (segunda opinión de Google Flights)", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ itineraries: [] }), { status: 200 }),
-    );
-    const results = await gflightsProvider.search(params);
-    expect(results.length).toBeGreaterThan(0);
-    expect(results.every((r) => r.provider === "apify-gflights")).toBe(true);
-  });
-
-  it("si el sidecar de fli falla, también cae a Apify", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNREFUSED"));
-    const results = await gflightsProvider.search(params);
-    expect(results.length).toBeGreaterThan(0);
-    expect(results.every((r) => r.provider === "apify-gflights")).toBe(true);
-  });
-
-  it("con el fallback desactivado, fli vacío devuelve [] (no usa Apify)", async () => {
-    process.env.GFLIGHTS_APIFY_FALLBACK = "false";
+  it("si fli responde VACÍO (muro), devuelve [] sin encadenar fallback interno", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ itineraries: [] }), { status: 200 }),
     );
     const results = await gflightsProvider.search(params);
     expect(results).toEqual([]);
+  });
+
+  it("si el sidecar de fli falla, lanza (la orquestación decide el fallback)", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNREFUSED"));
+    await expect(gflightsProvider.search(params)).rejects.toThrow();
+  });
+});
+
+describe("withReferenceFallback — híbrido de Google Flights (gflights → SearchApi)", () => {
+  const env = { gf: process.env.GFLIGHTS_USE_MOCK, sa: process.env.SEARCHAPI_USE_MOCK };
+  beforeEach(() => {
+    process.env.GFLIGHTS_USE_MOCK = "false"; // primario pega al sidecar (lo mockeamos vacío)
+    process.env.SEARCHAPI_USE_MOCK = "true"; // fallback usable vía mock
+  });
+  afterEach(() => {
+    process.env.GFLIGHTS_USE_MOCK = env.gf;
+    process.env.SEARCHAPI_USE_MOCK = env.sa;
+    vi.restoreAllMocks();
+  });
+
+  it("si gflights viene vacío (muro), cae a SearchApi", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ itineraries: [] }), { status: 200 }),
+    );
+    const hybrid = withReferenceFallback(gflightsProvider, searchApiProvider);
+    const results = await hybrid.search(params);
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((r) => r.provider === "searchapi")).toBe(true);
+    // conserva la identidad del primario
+    expect(hybrid.id).toBe("gflights");
+  });
+
+  it("si gflights trae resultados, NO llama al fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({ itineraries: [{ price: 500, currency: "USD", outbound: { segments: [{ from: "EZE", to: "MIA" }] } }] }),
+        { status: 200 },
+      ),
+    );
+    const hybrid = withReferenceFallback(gflightsProvider, searchApiProvider);
+    const results = await hybrid.search(params);
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((r) => r.provider === "gflights")).toBe(true);
   });
 });

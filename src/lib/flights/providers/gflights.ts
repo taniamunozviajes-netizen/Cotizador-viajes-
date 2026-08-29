@@ -18,10 +18,9 @@
  * acepta también algunos nombres crudos como fallback.
  */
 
-import { apifyConfig, gflightsConfig } from "@/lib/config";
+import { gflightsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
 import { applyFlightPricing } from "../pricing";
-import { apifyGoogleFlightsProvider } from "./apify";
 import type {
   BookingOption,
   FlightLeg,
@@ -139,24 +138,6 @@ export function mapGflightsItems(raw: unknown, params: FlightSearchParams): Flig
   return results.sort((a, b) => a.price - b.price);
 }
 
-/**
- * Fallback a Apify (scraper pago de Google Flights) cuando fli viene vacío por el
- * muro anti-bot de Google o el sidecar falla. Best-effort: solo si el fallback
- * está habilitado Y Apify es usable (APIFY_TOKEN o mock). Devuelve null si no
- * corresponde o si Apify tampoco trae nada (para que el llamador decida).
- */
-async function tryApifyFallback(params: FlightSearchParams): Promise<FlightResult[] | null> {
-  if (!gflightsConfig().apifyFallback) return null;
-  const acfg = apifyConfig();
-  if (!acfg.useMock && !acfg.token) return null; // Apify no configurado: no forzar
-  try {
-    const results = await apifyGoogleFlightsProvider.search(params);
-    return results.length ? results : null;
-  } catch {
-    return null; // best-effort: el fallo del fallback no rompe la búsqueda
-  }
-}
-
 /** Cuerpo del request al sidecar (nombres de campo de nuestro dominio). */
 function buildBody(params: FlightSearchParams): Record<string, unknown> {
   return {
@@ -226,18 +207,14 @@ export const gflightsProvider: FlightProvider = {
       }
       mapped = mapGflightsItems(await res.json(), params);
     } catch (err) {
-      // fli/sidecar falló → intentar Apify (segunda opinión de Google Flights).
-      const fb = await tryApifyFallback(params);
-      if (fb) return fb;
+      // fli/sidecar falló. gflights es una HOJA pura: no encadena fallbacks acá.
+      // El híbrido (gflights vacío/caído → SearchApi) vive en la orquestación
+      // (registry.withReferenceFallback). Ver PLAN-PISO-PRE-IA-v2.md (Tanda 2/3).
       throw err;
     }
 
-    // fli respondió pero VACÍO (típico del muro anti-bot de Google) → Apify.
-    if (mapped.length === 0) {
-      const fb = await tryApifyFallback(params);
-      if (fb) return fb;
-    }
-    // Referencia: sin markup (solo se completa el breakdown).
+    // fli puede responder VACÍO por el muro anti-bot de Google: se devuelve []
+    // y la orquestación decide el fallback (SearchApi). Referencia: sin markup.
     return applyFlightPricing(mapped, false, 0);
   },
 

@@ -10,6 +10,39 @@
 
 ---
 
+## 0. Actualización post-ejecución (2026-08-29) — qué de esto YA se resolvió
+
+> Este bloque **corrige y supera** partes del diagnóstico de abajo. El plan
+> `PLAN-PISO-PRE-IA-v2.md` se ejecutó en tandas; lo hecho hasta ahora:
+
+- **✅ Git inicializado** (P2 resuelto): repo bajo control de versiones, commit inicial +
+  un commit por tanda. `.gitignore` endurecido (venv, `__pycache__`, `graphify-out/`, `.env.local`).
+- **✅ Fallback Apify cortado** (P1/L1 resueltos): `GFLIGHTS_APIFY_FALLBACK=false` por defecto
+  y **el fallback ya no vive dentro de `gflights.ts`** (P7 resuelto). `gflights` es una HOJA
+  pura: fli vacío → `[]`, fli caído → lanza. La política del híbrido de Google Flights vive
+  en la orquestación (`registry.withReferenceFallback`): **gflights (primario) → SearchApi
+  (fallback SIN muro)**. Apify sale del camino.
+- **✅ ITA tiene calendario de mes NATIVO** (corrige §7 y el "±2"): `summarizer:"calendar"`
+  sobre el mismo `/v1/search` de itamx → **mes × rango de noches en 1 llamada** (confirmado en
+  vivo: EZE→MIA, 30 días, noches 7–10 = 46 filas, ~32 s, USD + salesCity respetados).
+  Endpoint `POST /calendar-native` en el sidecar; `itamxDurationSweep` es nativo-first con el
+  loop viejo de fallback. El **±2 aplica SOLO al modo de fecha exacta**, no al calendario.
+- **✅ Fuentes de referencia normalizadas nuevas** (aporta a §11 IA-ready): `searchapi`
+  (Google Flights sin muro, `provider="searchapi"`, referencia) y `travelpayouts` (calendario
+  de precios gratis/cacheado, alimenta `/calendar`). Ambas con su forma de respuesta
+  confirmada en vivo contra las APIs reales.
+- **✅ Hoteles con cache + timeout** (L4 resuelto): `hotels/client.ts` ahora cachea la búsqueda
+  (TTL de agencia) y usa `AbortController` (15 s) en las dos llamadas a LiteAPI.
+- **⏳ Pendiente** (documentado, no ejecutado en esta pasada): el **orquestador único** de
+  búsqueda-por-fecha (P4/P5: unificar timeout/breaker/métricas en las rutas calendar/matrix/
+  discovery, hoy con cascada propia) y la extensión completa del **modelo de datos IA-ready**
+  (condiciones de tarifa, `fetchedAt`, `estimated|confirmed` por ítem). El `FlightResult` ya
+  codifica procedencia básica (`provider` = fuente, `bookable` = vendible vs. referencia).
+- **⏳ Deploy (P3)**: sin decidir (VM vs. serverless). Asunción por defecto: **VM** (los
+  sidecars siguen siendo válidos). No bloquea lo anterior.
+
+---
+
 ## 1. Resumen ejecutivo
 
 El sistema está **mejor construido de lo que el síntoma "latencia alta" sugiere**. La
