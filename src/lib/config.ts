@@ -105,6 +105,33 @@ export function apifyConfig() {
  * fuente reservable y siempre está presente (aunque no se liste). Ej:
  * FLIGHTS_PROVIDERS="ignav,itamx,apify-gflights".
  */
+/**
+ * Configuración de SearchApi.io (Google Flights API, SIN muro anti-bot) — fuente
+ * de PRECIO DE REFERENCIA de Google Flights. Fallback pago del híbrido (Opción C):
+ * se usa cuando el primario (fli/fast-flights) viene vacío por el muro. No
+ * reservable. Ver PLAN-PISO-PRE-IA-v2.md (Tanda 2).
+ */
+export function searchApiConfig() {
+  return {
+    key: str("SEARCHAPI_KEY"),
+    baseUrl: str("SEARCHAPI_BASE_URL", "https://www.searchapi.io/api/v1/search"),
+    useMock: bool("SEARCHAPI_USE_MOCK", false),
+  };
+}
+
+/**
+ * Configuración de Travelpayouts / Aviasales (calendario de precios, gratis) —
+ * 2ª fuente de "forma del mes" (no live; el precio exacto se confirma en el
+ * click). Cacheable 7 días. Ver PLAN-PISO-PRE-IA-v2.md (Tanda 2).
+ */
+export function travelpayoutsConfig() {
+  return {
+    token: str("TRAVELPAYOUTS_TOKEN"),
+    baseUrl: str("TRAVELPAYOUTS_BASE_URL", "https://api.travelpayouts.com"),
+    useMock: bool("TRAVELPAYOUTS_USE_MOCK", false),
+  };
+}
+
 export function flightsProviders(): string[] {
   // Override del panel (si está) o FLIGHTS_PROVIDERS del env.
   const fromSettings = getSettings().flightsProviders;

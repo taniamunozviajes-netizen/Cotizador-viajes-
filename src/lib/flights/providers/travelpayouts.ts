@@ -1,0 +1,179 @@
+/**
+ * Calendario de precios con Travelpayouts / Aviasales (Data API) — 2ª fuente de
+ * "forma del mes", GRATIS y cacheada (~7 días del lado de Aviasales). NO es live:
+ * son las tarifas más baratas vistas por fecha de salida; el precio exacto se
+ * confirma en el click. Ver PLAN-PISO-PRE-IA-v2.md (Tanda 2).
+ *
+ * Endpoint:
+ *   GET {baseUrl}/v1/prices/calendar?origin&destination&depart_date=YYYY-MM
+ *       &currency&calendar_type=departure_date&token=...
+ *   resp: { success, currency, data: { "YYYY-MM-DD": { price, airline,
+ *           departure_at, return_at, transfers } } }
+ *
+ * Devuelve un FlightCalendarResult (misma interfaz que itamx/gflights), así entra
+ * en la cascada de la ruta /calendar sin cambios de contrato.
+ */
+
+import { travelpayoutsConfig } from "@/lib/config";
+import { ApiError } from "@/lib/errors";
+import { shiftDate } from "../cheapest";
+import type { CalendarDay, FlightCalendarResult } from "../calendar";
+import type { FlightResult, FlightSearchParams } from "../types";
+
+interface TpEntry {
+  price?: number;
+  airline?: string;
+  departure_at?: string;
+  return_at?: string;
+  transfers?: number;
+}
+
+/** Meses (YYYY-MM) que cubren [start .. start+days-1]. */
+function monthsCovering(start: string, days: number): string[] {
+  const months = new Set<string>();
+  for (let i = 0; i < Math.max(1, days); i++) {
+    months.add(shiftDate(start, i).slice(0, 7));
+  }
+  return [...months];
+}
+
+/** Construye un FlightResult mínimo de referencia para una celda del calendario. */
+function refResult(
+  params: FlightSearchParams,
+  date: string,
+  price: number,
+  currency: string,
+  entry: TpEntry,
+): FlightResult {
+  const carrier = entry.airline ? String(entry.airline) : "—";
+  return {
+    id: `travelpayouts-cal-${date}`,
+    provider: "travelpayouts",
+    bookable: false,
+    ignavId: "",
+    price,
+    currency,
+    cabinClass: params.cabinClass,
+    outbound: {
+      carrier,
+      durationMinutes: null,
+      stops: entry.transfers ?? 0,
+      segments: [
+        {
+          from: params.origin,
+          to: params.destination,
+          departsAt: entry.departure_at ? String(entry.departure_at) : `${date}T00:00:00`,
+          arrivesAt: "",
+          carrier,
+        },
+      ],
+    },
+    inbound: null,
+    bookingUrl: "",
+    priceBreakdown: { net: price, gross: price, markup: 0, markupPercent: 0, currency },
+  };
+}
+
+/** Trae el mapa fecha->entry para un mes. Tolera fallos (devuelve {}). */
+async function fetchMonth(
+  params: FlightSearchParams,
+  month: string,
+  cfg: ReturnType<typeof travelpayoutsConfig>,
+): Promise<Record<string, TpEntry>> {
+  const q = new URLSearchParams({
+    origin: params.origin,
+    destination: params.destination,
+    depart_date: month,
+    currency: (params.currency || "USD").toLowerCase(),
+    calendar_type: "departure_date",
+    token: cfg.token,
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.baseUrl}/v1/prices/calendar?${q.toString()}`, {
+      method: "GET",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } catch {
+    throw new ApiError("network_error", "No se pudo conectar con Travelpayouts.");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    throw new ApiError(
+      res.status === 401 ? "invalid_api_key" : "travelpayouts_error",
+      `Travelpayouts respondió ${res.status}`,
+      res.status,
+    );
+  }
+  const data = (await res.json()) as { data?: Record<string, TpEntry>; success?: boolean };
+  return data.data ?? {};
+}
+
+/**
+ * Calendario de precios de N días con Travelpayouts. Devuelve las celdas en ORDEN
+ * DE FECHA (para el heatmap) y marca la fecha/precio más barato. Días sin dato
+ * quedan "empty" (Travelpayouts solo trae fechas con tarifa cacheada).
+ */
+export async function travelpayoutsCalendar(
+  params: FlightSearchParams,
+  days: number,
+): Promise<FlightCalendarResult> {
+  const cfg = travelpayoutsConfig();
+  if (!cfg.useMock && !cfg.token) {
+    throw new ApiError("invalid_api_key", "Falta configurar TRAVELPAYOUTS_TOKEN en el server.");
+  }
+
+  const start = params.departureDate;
+  const byDate: Record<string, TpEntry> = {};
+  if (cfg.useMock) {
+    for (let i = 0; i < days; i += 3) {
+      const d = shiftDate(start, i);
+      byDate[d] = { price: 500 + i * 5, airline: "LA", transfers: i % 2 };
+    }
+  } else {
+    const months = monthsCovering(start, days);
+    const settled = await Promise.allSettled(months.map((m) => fetchMonth(params, m, cfg)));
+    for (const r of settled) if (r.status === "fulfilled") Object.assign(byDate, r.value);
+  }
+
+  const currency = params.currency;
+  const cells: CalendarDay[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = shiftDate(start, i);
+    const entry = byDate[date];
+    const price = entry && typeof entry.price === "number" && entry.price > 0 ? entry.price : null;
+    if (price !== null) {
+      cells.push({
+        date,
+        offset: i,
+        price,
+        currency,
+        result: refResult(params, date, price, currency, entry as TpEntry),
+        empty: false,
+      });
+    } else {
+      cells.push({ date, offset: i, price: null, currency: null, result: null, empty: true });
+    }
+  }
+
+  let cheapestDate: string | null = null;
+  let cheapestPrice: number | null = null;
+  for (const c of cells) {
+    if (c.price !== null && (cheapestPrice === null || c.price < cheapestPrice)) {
+      cheapestPrice = c.price;
+      cheapestDate = c.date;
+    }
+  }
+
+  return {
+    days: cells,
+    cheapestDate,
+    cheapestPrice,
+    currency: cheapestPrice !== null ? currency : null,
+    baseDate: start,
+  };
+}

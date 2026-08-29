@@ -13,6 +13,7 @@ import { ignavProvider } from "@/lib/flights/providers/ignav";
 import { liteApiFlightsProvider } from "@/lib/flights/providers/liteapi";
 import { itamxCalendar } from "@/lib/flights/providers/itamxCalendar";
 import { gflightsCalendar } from "@/lib/flights/providers/gflightsCalendar";
+import { travelpayoutsCalendar } from "@/lib/flights/providers/travelpayouts";
 import { findFlightCalendar } from "@/lib/flights/calendar";
 import { type FlightSearcher } from "@/lib/flights/cheapest";
 import {
@@ -113,6 +114,23 @@ export async function POST(req: Request) {
         // Si itamx no trajo ninguna fecha con precio, caemos a Ignav.
         if (result.days.some((d) => d.price !== null)) {
           return NextResponse.json({ ...result, source: "itamx" });
+        }
+      } catch {
+        // fallback a Ignav abajo
+      }
+    }
+
+    // Travelpayouts: "forma del mes" GRATIS y cacheada (no live) como penúltimo
+    // recurso antes de gastar en el loop reservable de Ignav. Solo si hay token.
+    if (providers.includes("travelpayouts")) {
+      try {
+        const result = await cached(
+          `tp-cal|${flightCacheKey(params)}|d${days}`,
+          agency.cacheTtlMs * 21, // ~7 días: el dato de Aviasales ya viene cacheado.
+          () => travelpayoutsCalendar(params, days),
+        );
+        if (result.days.some((d) => d.price !== null)) {
+          return NextResponse.json({ ...result, source: "travelpayouts" });
         }
       } catch {
         // fallback a Ignav abajo

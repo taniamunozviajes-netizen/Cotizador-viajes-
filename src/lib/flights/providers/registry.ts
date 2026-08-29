@@ -9,6 +9,7 @@ import { ignavProvider } from "./ignav";
 import { itamxProvider } from "./itamx";
 import { apifyGoogleFlightsProvider } from "./apify";
 import { gflightsProvider } from "./gflights";
+import { searchApiProvider } from "./searchapi";
 import { liteApiFlightsProvider } from "./liteapi";
 
 const ALL: Record<string, FlightProvider> = {
@@ -16,6 +17,7 @@ const ALL: Record<string, FlightProvider> = {
   liteapi: liteApiFlightsProvider,
   itamx: itamxProvider,
   gflights: gflightsProvider,
+  searchapi: searchApiProvider,
   "apify-gflights": apifyGoogleFlightsProvider,
 };
 
