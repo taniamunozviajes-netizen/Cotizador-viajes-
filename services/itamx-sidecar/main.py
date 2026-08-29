@@ -30,7 +30,7 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from itamx.client import MatrixClient
+from itamx.client import MatrixClient, _normalize_cabin
 from itamx.core import serialize_solution, sorted_solutions
 from itamx.keyfetch import get_api_key
 from itamx.search_builder import build_pax_count, build_trip_slices
@@ -75,6 +75,27 @@ class CalendarRequest(BaseModel):
     cabinClass: str = "economy"
     maxStops: int | None = None
     stayDays: int | None = None  # largo del viaje (round-trip); None/0 = one-way
+    adults: int = 1
+    currency: str = "USD"
+    salesCity: str | None = None
+
+
+class CalendarNativeRequest(BaseModel):
+    """Modo calendario NATIVO de ITA (mes x noches en UNA llamada).
+
+    Usa el summarizer `calendar` sobre el mismo /v1/search: startDate/endDate =
+    ventana de fechas de salida; nightsMin/nightsMax = rango de duracion (layover).
+    Devuelve filas (departureDate, nights, price). Ver PLAN-ITA-CALENDAR-NATIVO.md.
+    """
+
+    origin: str
+    destination: str
+    startDate: str
+    endDate: str
+    nightsMin: int = 7
+    nightsMax: int = 7
+    cabinClass: str = "economy"
+    maxStops: int | None = None
     adults: int = 1
     currency: str = "USD"
     salesCity: str | None = None
@@ -282,6 +303,126 @@ def calendar(req: CalendarRequest) -> dict[str, Any]:
         return {"days": [], "error": str(exc)[:300]}
 
     return {"days": rows}
+
+
+# --- calendario NATIVO de ITA (mes x noches en 1 llamada) ------------------
+
+def _split_codes(codes: str) -> list[str]:
+    return [c.strip().upper() for c in codes.split(",") if c.strip()]
+
+
+def _parse_price(display: Any) -> tuple[float | None, str | None]:
+    """'USD838.00' -> (838.0, 'USD'). Tolera separadores de miles y basura."""
+    s = str(display or "").strip()
+    if not s:
+        return None, None
+    cur = _currency_of(s)
+    num = re.sub(r"[^0-9.]", "", s.split(cur, 1)[1] if cur and cur in s else s)
+    try:
+        return (float(num) if num else None), cur
+    except ValueError:
+        return None, cur
+
+
+def _build_calendar_body(
+    req: CalendarNativeRequest, cabin: str
+) -> dict[str, Any]:
+    inputs: dict[str, Any] = {
+        "slices": [
+            {
+                "origins": _split_codes(req.origin),
+                "destinations": _split_codes(req.destination),
+                "filter": {"warnings": {"values": []}},
+                "selected": False,
+            },
+            {
+                "origins": _split_codes(req.destination),
+                "destinations": _split_codes(req.origin),
+                "filter": {"warnings": {"values": []}},
+                "selected": False,
+            },
+        ],
+        "startDate": req.startDate,
+        "endDate": req.endDate,
+        "layover": {"min": max(1, req.nightsMin), "max": max(req.nightsMin, req.nightsMax)},
+        "pax": {"adults": max(1, req.adults)},
+        "page": {"size": 25},
+        "cabin": cabin,
+        "sorts": "default",
+        "sliceIndex": 0,
+        "maxLegsRelativeToMin": 1 if req.maxStops is None else req.maxStops,
+        "changeOfAirport": True,
+        "checkAvailability": True,
+        "firstDayOfWeek": "SUNDAY",
+        "internalUser": False,
+    }
+    if req.currency:
+        inputs["currency"] = req.currency
+    if req.salesCity:
+        inputs["salesCity"] = req.salesCity
+    return {
+        "name": "calendar",
+        "summarizerSet": "calendarRoundTrip",
+        "summarizers": [
+            "calendar",
+            "overnightFlightsCalendar",
+            "itineraryStopCountList",
+            "itineraryCarrierList",
+            "currencyNotice",
+        ],
+        "inputs": inputs,
+    }
+
+
+def _parse_calendar(resp: dict[str, Any], fallback_currency: str) -> list[dict[str, Any]]:
+    """Aplana calendar.months[].weeks[].days[].tripDuration.options[] a filas
+    (departureDate, nights, price, currency, overnight). Usa la fecha de salida
+    REAL del itinerario (slices[0].departure) como departureDate — robusto ante
+    los dias de meses adyacentes que trae la grilla."""
+    rows: list[dict[str, Any]] = []
+    cal = resp.get("calendar") or {}
+    for month in cal.get("months") or []:
+        for week in month.get("weeks") or []:
+            for day in week.get("days") or []:
+                td = day.get("tripDuration") or {}
+                for opt in td.get("options") or []:
+                    price, cur = _parse_price(opt.get("minPrice"))
+                    if price is None or price <= 0:
+                        continue
+                    sol = opt.get("solution") or {}
+                    slices = sol.get("slices") or []
+                    dep = str((slices[0] or {}).get("departure", "")) if slices else ""
+                    dep_date = dep[:10] if dep else ""
+                    if not dep_date:
+                        continue
+                    overnight = bool(((sol.get("ext") or {}).get("warnings") or {}).get("overnight"))
+                    rows.append(
+                        {
+                            "departureDate": dep_date,
+                            "nights": opt.get("tripLength"),
+                            "price": price,
+                            "currency": cur or fallback_currency,
+                            "overnight": overnight,
+                        }
+                    )
+    return rows
+
+
+@app.post("/calendar-native")
+def calendar_native(req: CalendarNativeRequest) -> dict[str, Any]:
+    """Calendario NATIVO de ITA: mes x rango-de-noches en UNA sola llamada."""
+    cabin = _normalize_cabin(CABIN_MAP.get(req.cabinClass, "COACH"))
+    body = _build_calendar_body(req, cabin)
+    try:
+        with MatrixClient(timeout=120.0) as client:
+            resp = client._post_batch(body, "/v1/search")
+    except Exception as exc:  # noqa: BLE001
+        return {"rows": [], "error": str(exc)[:300]}
+    if isinstance(resp, dict) and resp.get("error"):
+        msg = resp["error"].get("message") if isinstance(resp["error"], dict) else resp["error"]
+        return {"rows": [], "error": str(msg)[:300]}
+    rows = _parse_calendar(resp, req.currency or "USD")
+    return {"rows": rows, "count": len(rows)}
 
 
 if __name__ == "__main__":

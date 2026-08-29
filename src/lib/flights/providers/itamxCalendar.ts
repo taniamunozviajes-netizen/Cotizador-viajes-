@@ -141,14 +141,118 @@ async function fetchRows(params: FlightSearchParams, days: number): Promise<Cale
   const stayDays = params.returnDate
     ? daysBetween(params.departureDate, params.returnDate)
     : undefined;
+
+  // Round-trip con estadía fija: usá el calendario NATIVO (1 llamada cubre todo
+  // el rango de fechas de salida), reproyectado a filas por fecha. Si falla, cae
+  // al loop viejo (`/calendar`) abajo.
+  if (stayDays && stayDays > 0) {
+    try {
+      const native = await itamxCalendarNative(params, params.departureDate, days, [stayDays]);
+      if (native.length > 0) {
+        const byDate = new Map<string, CalendarRow>();
+        for (const r of native) {
+          const prev = byDate.get(r.departureDate);
+          if (!prev || r.price < prev.price) {
+            byDate.set(r.departureDate, { date: r.departureDate, price: r.price, currency: r.currency });
+          }
+        }
+        return [...byDate.values()];
+      }
+    } catch {
+      // nativo no disponible → loop viejo abajo
+    }
+  }
+
   return fetchCalendar(params, params.departureDate, days, stayDays);
 }
 
 /**
- * Sweep "mes × noches" con ITA Matrix: UNA llamada `/calendar` por valor de noches
- * (stayDays=n) sobre la ventana de salida → filas `(salida, noches) → precio` de
- * referencia. Es LENTO (ITA loopea por día) pero da precios REALES cuando gflights
- * está walled. En paralelo por noche; tolera las que fallan.
+ * Fila cruda del calendario NATIVO de ITA (`/calendar-native`): (salida, noches)
+ * → precio, en UNA sola llamada para toda la ventana × rango de noches.
+ */
+interface NativeRow {
+  departureDate: string;
+  nights: number;
+  price: number;
+  currency?: string | null;
+  overnight?: boolean;
+}
+
+/**
+ * Calendario NATIVO de ITA: mes × rango de noches en UNA llamada (summarizer
+ * `calendar`). Reemplaza el loop de N búsquedas por día. Devuelve las filas
+ * `(salida, noches) → precio` de referencia listas para la grilla de descubrimiento.
+ * Ver PLAN-ITA-CALENDAR-NATIVO.md. Lanza si el sidecar no responde/erra (para que
+ * el llamador pueda caer al sweep viejo).
+ */
+export async function itamxCalendarNative(
+  params: FlightSearchParams,
+  startDate: string,
+  windowDays: number,
+  nights: number[],
+): Promise<DiscoveryPriceRow[]> {
+  if (nights.length === 0) return [];
+  const cfg = itamxConfig();
+  const nightsMin = nights[0];
+  const nightsMax = nights[nights.length - 1];
+  // endDate cubre toda la ventana de salida (un día de más es inofensivo: la
+  // grilla ignora filas fuera de sus ejes).
+  const endDate = shiftDate(startDate, Math.max(1, windowDays));
+
+  const controller = new AbortController();
+  // Una sola llamada al summarizer calendar de ITA (~30-40s para un mes).
+  const timer = setTimeout(() => controller.abort(), 120_000);
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.baseUrl}/calendar-native`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        origin: params.origin,
+        destination: params.destination,
+        startDate,
+        endDate,
+        nightsMin,
+        nightsMax,
+        cabinClass: params.cabinClass,
+        maxStops: params.maxStops ?? undefined,
+        adults: params.adults,
+        currency: params.currency,
+        salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
+      }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } catch {
+    throw new ApiError("sidecar_unreachable", "No se pudo conectar con el sidecar de itamx.");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    throw new ApiError("itamx_error", `El sidecar de itamx (calendar-native) respondió ${res.status}`, res.status);
+  }
+  const data = (await res.json()) as { rows?: NativeRow[]; error?: string };
+  if (data.error) {
+    throw new ApiError("itamx_error", `itamx calendar-native: ${data.error}`);
+  }
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  return rows
+    .filter((r) => r.price > 0 && r.departureDate && typeof r.nights === "number")
+    .map<DiscoveryPriceRow>((r) => ({
+      departureDate: r.departureDate.slice(0, 10),
+      nights: r.nights,
+      price: r.price,
+      currency: r.currency ?? params.currency,
+      overnight: r.overnight,
+      source: "itamx",
+    }));
+}
+
+/**
+ * Sweep "mes × noches" con ITA Matrix. Preferí el calendario NATIVO (1 llamada
+ * cubre toda la ventana × rango de noches — ver `itamxCalendarNative`); si falla
+ * o no trae filas, cae al loop viejo (`/calendar`: 1 búsqueda por día por noche,
+ * lento pero robusto). En paralelo por noche; tolera las que fallan.
  */
 export async function itamxDurationSweep(
   params: FlightSearchParams,
@@ -158,6 +262,16 @@ export async function itamxDurationSweep(
 ): Promise<DiscoveryPriceRow[]> {
   if (nights.length === 0) return [];
   const cfg = itamxConfig();
+
+  // Preferí el nativo (1 llamada). Solo cae al loop viejo si falla o viene vacío.
+  if (!cfg.useMock) {
+    try {
+      const native = await itamxCalendarNative(params, startDate, windowDays, nights);
+      if (native.length > 0) return native;
+    } catch {
+      // nativo no disponible → loop viejo abajo
+    }
+  }
 
   if (cfg.useMock) {
     const rows: DiscoveryPriceRow[] = [];
