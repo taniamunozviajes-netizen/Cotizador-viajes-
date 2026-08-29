@@ -1,0 +1,12 @@
+[project]
+name = "gflights-sidecar"
+version = "1.0.0"
+description = "Sidecar HTTP que expone Google Flights (API interna, vía `fli`) al Cotizador"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    # fli: cliente de la API interna de Google Flights (reverse-engineered).
+    # En PyPI el paquete se llama `flights`.
+    "flights>=0.1",
+]

@@ -1,0 +1,46 @@
+INFO:     Started server process [25368]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8791 (Press CTRL+C to quit)
+INFO:     127.0.0.1:60292 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60304 - "POST /booking-links HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:60319 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60320 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51526 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51526 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61660 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54070 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65195 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64308 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50664 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50385 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63211 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65112 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57093 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59148 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52182 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60906 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65533 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64647 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56877 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59228 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60857 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50105 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56946 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58232 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52616 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56854 - "POST /price-graph HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52812 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56284 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63140 - "POST /booking-links HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64397 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59359 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63746 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60124 - "POST /price-graph HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64128 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55832 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57041 - "POST /price-graph HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57540 - "POST /price-graph HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61948 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53719 - "POST /search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51655 - "POST /search HTTP/1.1" 200 OK

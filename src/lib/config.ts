@@ -1,0 +1,166 @@
+/**
+ * Configuración central de la app, leída desde variables de entorno.
+ *
+ * Todo lo sensible (API keys) vive SOLO en el server. Este módulo se importa
+ * únicamente desde Route Handlers / código de servidor, nunca desde componentes
+ * cliente.
+ */
+
+import { getSettings } from "./settings";
+
+export type IgnavEnv = "sandbox" | "production";
+
+function str(name: string, fallback = ""): string {
+  const v = process.env[name];
+  return v === undefined || v === "" ? fallback : v;
+}
+
+function bool(name: string, fallback = false): boolean {
+  const v = process.env[name];
+  if (v === undefined) return fallback;
+  return v.toLowerCase() === "true" || v === "1";
+}
+
+function num(name: string, fallback: number): number {
+  const v = process.env[name];
+  if (v === undefined || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** Configuración de la integración de vuelos (Ignav). */
+export function ignavConfig() {
+  const env = (str("IGNAV_ENV", "sandbox") as IgnavEnv) === "production"
+    ? "production"
+    : "sandbox";
+
+  // Ignav usa un único host REST (https://ignav.com/api). El entorno
+  // sandbox/producción lo determina la API key, no la URL. Igual dejamos las
+  // dos variables por si en el futuro habilitan hosts separados.
+  const baseUrl =
+    env === "production"
+      ? str("IGNAV_BASE_URL_PRODUCTION", "https://ignav.com/api")
+      : str("IGNAV_BASE_URL_SANDBOX", "https://ignav.com/api");
+
+  return {
+    env,
+    baseUrl,
+    apiKey: str("IGNAV_API_KEY"),
+    useMock: bool("IGNAV_USE_MOCK", false),
+  };
+}
+
+/**
+ * Configuración de itamx (ITA Matrix) — fuente de PRECIO DE REFERENCIA de vuelos
+ * (mismo dato que Google Flights). No es reservable. itamx es una herramienta
+ * Python que corremos como sidecar HTTP local; el server le pega por HTTP.
+ */
+export function itamxConfig() {
+  return {
+    // URL del sidecar de itamx (modo HTTP). Ej. http://127.0.0.1:8790
+    baseUrl: str("ITAMX_BASE_URL", "http://127.0.0.1:8790"),
+    // Ciudad de venta (punto de venta / POS) para ITA Matrix, código IATA de
+    // ciudad. Cambia la REGIÓN de tarifas (ej. "NYC" = tarifas de USA, suelen ser
+    // más baratas que las locales). Vacío = default de itamx. Override del panel.
+    salesCity: getSettings().itamxSalesCity ?? str("ITAMX_SALES_CITY"),
+    useMock: bool("ITAMX_USE_MOCK", false),
+  };
+}
+
+/**
+ * Configuración de gflights (Google Flights, API INTERNA) — fuente de PRECIO DE
+ * REFERENCIA de vuelos (mismo dato que Google Flights). No es reservable, gratis.
+ * Pega contra un sidecar HTTP local que envuelve `fli` (mismo patrón que itamx).
+ */
+export function gflightsConfig() {
+  return {
+    // URL del sidecar de gflights (modo HTTP). Ej. http://127.0.0.1:8791
+    baseUrl: str("GFLIGHTS_BASE_URL", "http://127.0.0.1:8791"),
+    useMock: bool("GFLIGHTS_USE_MOCK", false),
+    // Si fli viene VACÍO (muro anti-bot de Google) o el sidecar falla, caer a
+    // Apify (scraper pago) como segunda opinión de Google Flights. Best-effort:
+    // solo si Apify está usable (APIFY_TOKEN o mock). Default: DESACTIVADO
+    // (Tanda 0 plan pre-IA): Apify es síncrono/pago y causaba latencia y costo
+    // invisible. El fallback de Google Flights pasa a searchapi (ver Tanda 2).
+    apifyFallback: bool("GFLIGHTS_APIFY_FALLBACK", false),
+  };
+}
+
+/**
+ * Configuración de Apify (Google Flights scraper) — otra fuente de PRECIO DE
+ * REFERENCIA de vuelos. No es reservable. Scraping pago (~$1/1k). Queda como
+ * FALLBACK del proveedor `gflights` (API interna) cuando este está bloqueado.
+ */
+export function apifyConfig() {
+  return {
+    token: str("APIFY_TOKEN"),
+    // Actor a usar. Default: el más barato verificado ($1/1k).
+    actor: str("APIFY_GFLIGHTS_ACTOR", "memo23/google-flights-scraper"),
+    useMock: bool("APIFY_USE_MOCK", false),
+  };
+}
+
+/**
+ * Lista de proveedores de vuelos habilitados, en orden. "ignav" es la única
+ * fuente reservable y siempre está presente (aunque no se liste). Ej:
+ * FLIGHTS_PROVIDERS="ignav,itamx,apify-gflights".
+ */
+export function flightsProviders(): string[] {
+  // Override del panel (si está) o FLIGHTS_PROVIDERS del env.
+  const fromSettings = getSettings().flightsProviders;
+  const ids = (
+    fromSettings && fromSettings.length
+      ? fromSettings
+      : str("FLIGHTS_PROVIDERS", "ignav").split(",")
+  )
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (!ids.includes("ignav")) ids.unshift("ignav");
+  // Sin duplicados, preservando orden.
+  return [...new Set(ids)];
+}
+
+/** Configuración de la integración de hoteles (LiteAPI / Nuitée). */
+export function liteApiConfig() {
+  return {
+    baseUrl: str("LITEAPI_BASE_URL", "https://api.liteapi.travel/v3.0"),
+    privateKey: str("LITEAPI_PRIVATE_KEY"),
+    useMock: bool("LITEAPI_USE_MOCK", false),
+  };
+}
+
+/**
+ * Configuración de vuelos de LiteAPI — fuente RESERVABLE (además de Ignav).
+ * Reusa la misma key/base URL que hoteles (misma cuenta). Endpoint:
+ * POST {baseUrl}/flights/rates con `legs`. Requiere el acceso a Flights
+ * habilitado en la cuenta. Mock propio (default: el de hoteles).
+ */
+export function liteApiFlightsConfig() {
+  const base = liteApiConfig();
+  return {
+    baseUrl: base.baseUrl,
+    privateKey: base.privateKey,
+    // Cuántas journeys mapear como máximo (la API devuelve cientos).
+    maxResults: num("LITEAPI_FLIGHTS_MAX_RESULTS", 30),
+    useMock: bool("LITEAPI_FLIGHTS_USE_MOCK", base.useMock),
+  };
+}
+
+/** Configuración de negocio de la agencia. Override del panel → env → default. */
+export function agencyConfig() {
+  const s = getSettings();
+  const ttlMinutes = s.cacheTtlMinutes ?? num("CACHE_TTL_MINUTES", 20);
+  return {
+    defaultMarkupPercent: s.markupDefaultPercent ?? num("MARKUP_DEFAULT_PERCENT", 15),
+    // Markup por defecto sobre la tarifa neta del VUELO (proveedor reservable).
+    // Solo se aplica a fuentes reservables (Ignav); las fuentes de referencia
+    // (itamx/Apify) muestran el precio de mercado sin markup.
+    defaultFlightMarkupPercent: s.flightMarkupPercent ?? num("MARKUP_FLIGHTS_PERCENT", 15),
+    // Ignav no acepta parámetro de moneda: la moneda la determina el market
+    // (punto de venta). Como la agencia cotiza en USD, el market por defecto es
+    // "US" (devuelve tarifas en USD de forma consistente).
+    defaultMarket: s.defaultMarket ?? str("DEFAULT_MARKET", "US"),
+    defaultCurrency: s.defaultCurrency ?? str("DEFAULT_CURRENCY", "USD"),
+    cacheTtlMs: ttlMinutes * 60 * 1000,
+  };
+}

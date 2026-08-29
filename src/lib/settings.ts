@@ -1,0 +1,87 @@
+/**
+ * Settings de runtime editables desde el panel (/configuracion).
+ *
+ * Se guardan en un archivo JSON local (`.runtime-settings.json`, gitignoreado) y
+ * funcionan como OVERRIDE sobre las variables de entorno: `config.ts` lee primero
+ * este override y, si un campo no está, cae al `.env`. Así la agencia cambia
+ * proveedores / markup / POS / TTL sin editar env ni reiniciar.
+ *
+ * SOLO server (usa fs). Nunca importar desde componentes cliente.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+export interface RuntimeSettings {
+  /** Override de FLIGHTS_PROVIDERS (ids en orden). */
+  flightsProviders?: string[];
+  /** Markup por defecto de hoteles (%). */
+  markupDefaultPercent?: number;
+  /** Markup por defecto de vuelos reservables (%). */
+  flightMarkupPercent?: number;
+  /** Mercado/POS por defecto (Ignav), ej. "US". */
+  defaultMarket?: string;
+  /** Moneda de cotización, ej. "USD". */
+  defaultCurrency?: string;
+  /** TTL del cache de búsquedas (minutos). */
+  cacheTtlMinutes?: number;
+  /** Punto de venta (sales city) de ITA Matrix, ej. "NYC". */
+  itamxSalesCity?: string;
+}
+
+const FILE = path.join(process.cwd(), ".runtime-settings.json");
+
+let cache: RuntimeSettings | null = null;
+let cacheMtimeMs = -1;
+
+/** Lee el override del disco (cacheado por mtime). {} si no existe o está roto. */
+export function getSettings(): RuntimeSettings {
+  let mtime = -1;
+  try {
+    mtime = fs.statSync(FILE).mtimeMs;
+  } catch {
+    cache = {};
+    cacheMtimeMs = -1;
+    return cache;
+  }
+  if (cache && mtime === cacheMtimeMs) return cache;
+  try {
+    cache = JSON.parse(fs.readFileSync(FILE, "utf8")) as RuntimeSettings;
+  } catch {
+    cache = {};
+  }
+  cacheMtimeMs = mtime;
+  return cache;
+}
+
+/** Campos permitidos (whitelist) para no escribir basura desde la API. */
+const KEYS: (keyof RuntimeSettings)[] = [
+  "flightsProviders",
+  "markupDefaultPercent",
+  "flightMarkupPercent",
+  "defaultMarket",
+  "defaultCurrency",
+  "cacheTtlMinutes",
+  "itamxSalesCity",
+];
+
+/** Mergea un patch sobre el override actual, lo persiste y devuelve el resultado. */
+export function saveSettings(patch: Partial<RuntimeSettings>): RuntimeSettings {
+  const current = getSettings();
+  const next: RuntimeSettings = { ...current };
+  for (const k of KEYS) {
+    if (k in patch) {
+      const v = patch[k];
+      if (v === undefined || v === null || v === "") delete next[k];
+      else (next as Record<string, unknown>)[k] = v;
+    }
+  }
+  fs.writeFileSync(FILE, JSON.stringify(next, null, 2), "utf8");
+  cache = next;
+  try {
+    cacheMtimeMs = fs.statSync(FILE).mtimeMs;
+  } catch {
+    cacheMtimeMs = -1;
+  }
+  return next;
+}

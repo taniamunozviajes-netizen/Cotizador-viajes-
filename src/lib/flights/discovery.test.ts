@@ -1,0 +1,335 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  applyVerification,
+  assembleDiscoveryGrid,
+  baseNightsOf,
+  buildDepartureRange,
+  buildNightsRange,
+  buildNightsRangeExplicit,
+  centeredDurationPairs,
+  fillDiscoveryGrid,
+  matrixToDurationRows,
+  topKDepartureNights,
+  type DiscoveryPriceRow,
+  type VerifiedCell,
+} from "./discovery";
+import type { FlightMatrixResult } from "./matrix";
+import type { FlightSearcher } from "./cheapest";
+import type { FlightResult, FlightSearchParams } from "./types";
+
+describe("buildNightsRange", () => {
+  it("genera [base-flex .. base+flex] ascendente", () => {
+    expect(buildNightsRange(7, 2)).toEqual([5, 6, 7, 8, 9]);
+  });
+  it("acota a ≥1 noche", () => {
+    expect(buildNightsRange(2, 3)).toEqual([1, 2, 3, 4, 5]);
+  });
+  it("flex 0 devuelve solo la base", () => {
+    expect(buildNightsRange(10, 0)).toEqual([10]);
+  });
+});
+
+describe("buildDepartureRange (forma mes)", () => {
+  it("genera una ventana hacia adelante [start .. start+days-1]", () => {
+    expect(buildDepartureRange("2027-03-10", 4, "2027-01-01")).toEqual([
+      "2027-03-10",
+      "2027-03-11",
+      "2027-03-12",
+      "2027-03-13",
+    ]);
+  });
+  it("descarta fechas anteriores a notBefore (no ofrece pasado)", () => {
+    expect(buildDepartureRange("2027-03-01", 5, "2027-03-03")).toEqual([
+      "2027-03-03",
+      "2027-03-04",
+      "2027-03-05",
+    ]);
+  });
+  it("cruza fin de mes correctamente (UTC)", () => {
+    expect(buildDepartureRange("2027-03-30", 3, "2027-01-01")).toEqual([
+      "2027-03-30",
+      "2027-03-31",
+      "2027-04-01",
+    ]);
+  });
+  it("days<1 devuelve al menos 1 fecha", () => {
+    expect(buildDepartureRange("2027-03-10", 0, "2027-01-01")).toEqual(["2027-03-10"]);
+  });
+});
+
+describe("buildNightsRangeExplicit (rango 7-10 estilo ITA)", () => {
+  it("genera [min .. max] ascendente", () => {
+    expect(buildNightsRangeExplicit(7, 10)).toEqual([7, 8, 9, 10]);
+  });
+  it("acota a ≥1 noche", () => {
+    expect(buildNightsRangeExplicit(0, 3)).toEqual([1, 2, 3]);
+  });
+  it("tolera min>max (los ordena)", () => {
+    expect(buildNightsRangeExplicit(10, 7)).toEqual([7, 8, 9, 10]);
+  });
+  it("min==max devuelve un solo valor", () => {
+    expect(buildNightsRangeExplicit(9, 9)).toEqual([9]);
+  });
+});
+
+describe("assembleDiscoveryGrid", () => {
+  const deps = ["2027-03-10", "2027-03-11"];
+  const nights = [7, 8];
+  const rows: DiscoveryPriceRow[] = [
+    { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD" },
+    { departureDate: "2027-03-10", nights: 8, price: 460, currency: "USD" },
+    { departureDate: "2027-03-11", nights: 7, price: 520, currency: "USD" },
+  ];
+
+  it("crea una celda por combinación y deriva la vuelta (salida+noches)", () => {
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    expect(g.cells).toHaveLength(4);
+    const c = g.cells.find((x) => x.departureDate === "2027-03-10" && x.nights === 8);
+    expect(c?.returnDate).toBe("2027-03-18");
+    expect(c?.price).toBe(460);
+  });
+
+  it("marca la combinación más barata", () => {
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    expect(g.cheapest).toEqual({
+      departureDate: "2027-03-10",
+      nights: 8,
+      returnDate: "2027-03-18",
+      price: 460,
+    });
+    expect(g.currency).toBe("USD");
+  });
+
+  it("deja price=null cuando no hay dato para la combinación", () => {
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    const missing = g.cells.find((x) => x.departureDate === "2027-03-11" && x.nights === 8);
+    expect(missing?.price).toBeNull();
+  });
+
+  it("sin señal de vuelo, bestValue es null (grilla solo-precio)", () => {
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    expect(g.bestValue).toBeNull();
+  });
+
+  it("con señal de vuelo, bestValue puede diferir de cheapest (mejor precio/vuelo)", () => {
+    // La más barata (440) tiene 2 escalas + autoconexión; otra (470) es directa.
+    const qRows: DiscoveryPriceRow[] = [
+      { departureDate: "2027-03-10", nights: 7, price: 440, currency: "USD", stops: 2, selfTransfer: true, durationMinutes: 1200 },
+      { departureDate: "2027-03-10", nights: 8, price: 470, currency: "USD", stops: 0, selfTransfer: false, durationMinutes: 700 },
+      { departureDate: "2027-03-11", nights: 7, price: 520, currency: "USD", stops: 1, selfTransfer: false, durationMinutes: 800 },
+    ];
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, qRows);
+    expect(g.cheapest?.price).toBe(440);
+    // el mejor score es la directa de 470, no la barata mala de 440
+    expect(g.bestValue?.price).toBe(470);
+    expect(g.bestValue?.nights).toBe(8);
+  });
+});
+
+describe("estados de celda (Fase 3)", () => {
+  const deps = ["2027-03-10", "2027-03-11"];
+  const nights = [7, 8];
+  it("celda con precio = 'priced'; sin dato = 'uncomputed'", () => {
+    const rows: DiscoveryPriceRow[] = [
+      { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD" },
+    ];
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    expect(g.cells.find((c) => c.departureDate === "2027-03-10" && c.nights === 7)?.state).toBe("priced");
+    expect(g.cells.find((c) => c.departureDate === "2027-03-11" && c.nights === 8)?.state).toBe("uncomputed");
+  });
+});
+
+describe("normalización de moneda (Fase 3)", () => {
+  const deps = ["2027-03-10", "2027-03-11"];
+  const nights = [7];
+  it("no compara monedas distintas: la celda en otra moneda se marca y no gana el mínimo", () => {
+    const rows: DiscoveryPriceRow[] = [
+      { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD" },
+      // 90000 ARS es "más chico" numéricamente sería absurdo; debe quedar fuera.
+      { departureDate: "2027-03-11", nights: 7, price: 90000, currency: "ARS" },
+    ];
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    expect(g.currency).toBe("USD"); // dominante
+    const ars = g.cells.find((c) => c.currency === "ARS");
+    expect(ars?.currencyMismatch).toBe(true);
+    // el mínimo es la de USD (500), NO la de ARS
+    expect(g.cheapest?.price).toBe(500);
+    expect(g.cheapest?.departureDate).toBe("2027-03-10");
+  });
+});
+
+describe("topKDepartureNights (Fase 3)", () => {
+  it("devuelve las K más baratas, determinista", () => {
+    const deps = ["2027-03-10", "2027-03-11", "2027-03-12"];
+    const nights = [7];
+    const rows: DiscoveryPriceRow[] = [
+      { departureDate: "2027-03-10", nights: 7, price: 700, currency: "USD" },
+      { departureDate: "2027-03-11", nights: 7, price: 500, currency: "USD" },
+      { departureDate: "2027-03-12", nights: 7, price: 600, currency: "USD" },
+    ];
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    const top2 = topKDepartureNights(g, 2);
+    expect(top2).toEqual([
+      { departureDate: "2027-03-11", nights: 7 },
+      { departureDate: "2027-03-12", nights: 7 },
+    ]);
+  });
+});
+
+describe("applyVerification (Fase 3)", () => {
+  const deps = ["2027-03-10", "2027-03-11"];
+  const nights = [7];
+  const rows: DiscoveryPriceRow[] = [
+    { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD" },
+    { departureDate: "2027-03-11", nights: 7, price: 520, currency: "USD" },
+  ];
+
+  it("superpone precio vendible + calidad + fuente y conserva la referencia", () => {
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    const verified: VerifiedCell[] = [
+      { departureDate: "2027-03-10", nights: 7, priceSellable: 560, currency: "USD", stops: 0, durationMinutes: 700, overnight: false, selfTransfer: false, source: "ignav" },
+    ];
+    const m = applyVerification(g, verified);
+    const cell = m.cells.find((c) => c.departureDate === "2027-03-10" && c.nights === 7);
+    expect(cell?.price).toBe(500); // referencia intacta
+    expect(cell?.priceSellable).toBe(560); // vendible agregado
+    expect(cell?.source).toBe("ignav");
+    expect(cell?.state).toBe("priced");
+    // ahora hay calidad → bestValue deja de ser null
+    expect(m.bestValue).not.toBeNull();
+  });
+
+  it("marca 'empty' cuando se verificó y no hay vuelos", () => {
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    const verified: VerifiedCell[] = [
+      { departureDate: "2027-03-11", nights: 7, priceSellable: null, currency: null, source: "ignav" },
+    ];
+    const m = applyVerification(g, verified);
+    const cell = m.cells.find((c) => c.departureDate === "2027-03-11" && c.nights === 7);
+    expect(cell?.state).toBe("empty");
+  });
+});
+
+describe("centeredDurationPairs", () => {
+  const deps = ["2027-03-09", "2027-03-10", "2027-03-11"];
+  const nights = [6, 7, 8];
+
+  it("ordena por cercanía a la base (la combinación base primero)", () => {
+    const pairs = centeredDurationPairs(deps, nights, "2027-03-10", 7, 99);
+    expect(pairs[0]).toEqual({ departureDate: "2027-03-10", nights: 7 });
+  });
+
+  it("capea conservando las más cercanas (la base siempre entra)", () => {
+    const pairs = centeredDurationPairs(deps, nights, "2027-03-10", 7, 3);
+    expect(pairs).toHaveLength(3);
+    expect(pairs).toContainEqual({ departureDate: "2027-03-10", nights: 7 });
+  });
+});
+
+function fakeResult(price: number): FlightResult {
+  return {
+    id: `r-${price}`,
+    provider: "ignav",
+    bookable: true,
+    ignavId: `ig-${price}`,
+    price,
+    currency: "USD",
+    outbound: { carrier: "AA", durationMinutes: 600, stops: 0, segments: [] },
+    inbound: { carrier: "AA", durationMinutes: 600, stops: 0, segments: [] },
+    bookingUrl: "",
+  };
+}
+
+const baseParams: FlightSearchParams = {
+  origin: "EZE",
+  destination: "MIA",
+  departureDate: "2027-03-10",
+  returnDate: "2027-03-17", // 7 noches
+  adults: 1,
+  children: 0,
+  infantsInSeat: 0,
+  infantsOnLap: 0,
+  cabinClass: "economy",
+  market: "US",
+  currency: "USD",
+};
+
+describe("baseNightsOf", () => {
+  it("calcula noches de vuelta−ida", () => {
+    expect(baseNightsOf(baseParams)).toBe(7);
+  });
+  it("one-way = 1", () => {
+    expect(baseNightsOf({ ...baseParams, returnDate: undefined })).toBe(1);
+  });
+});
+
+describe("matrixToDurationRows", () => {
+  it("reproyecta celdas (ida,vuelta) → (salida, noches=vuelta−ida)", () => {
+    const matrix: FlightMatrixResult = {
+      outboundDates: ["2027-03-10"],
+      returnDates: ["2027-03-17", "2027-03-18"],
+      cells: [
+        { outboundDate: "2027-03-10", returnDate: "2027-03-17", outboundOffset: 0, returnOffset: 0, price: 500, currency: "USD" },
+        { outboundDate: "2027-03-10", returnDate: "2027-03-18", outboundOffset: 0, returnOffset: 1, price: 460, currency: "USD" },
+        { outboundDate: "2027-03-10", returnDate: "2027-03-15", outboundOffset: 0, returnOffset: 2, price: null, currency: null },
+      ],
+      cheapest: null,
+      currency: "USD",
+      baseOutboundDate: "2027-03-10",
+      baseReturnDate: "2027-03-17",
+    };
+    const rows = matrixToDurationRows(matrix);
+    expect(rows).toEqual([
+      { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD" },
+      { departureDate: "2027-03-10", nights: 8, price: 460, currency: "USD" },
+    ]);
+  });
+});
+
+describe("fillDiscoveryGrid", () => {
+  it("busca cada combinación con vuelta = salida + noches y toma la más barata", async () => {
+    const seen: Array<{ dep: string; ret: string }> = [];
+    const search = vi.fn(async (p: FlightSearchParams) => {
+      seen.push({ dep: p.departureDate, ret: p.returnDate ?? "" });
+      const n = Number(p.departureDate.slice(-2));
+      return [fakeResult(n * 10), fakeResult(n * 10 + 7)];
+    });
+    const searcher: FlightSearcher = { search };
+
+    const g = await fillDiscoveryGrid([searcher], baseParams, 1, 1, 99);
+
+    // baseNights = 7; ventana salida ±1 (3 fechas) × noches ±1 [6,7,8] = 9 combos
+    expect(g.baseNights).toBe(7);
+    expect(g.nightsOptions).toEqual([6, 7, 8]);
+    expect(g.cells.filter((c) => c.price !== null).length).toBeGreaterThan(0);
+    // toma el más barato (*10, no *10+7)
+    expect((g.cheapest?.price ?? 0) % 10).toBe(0);
+    // la vuelta se derivó como salida + noches (ej. 2027-03-10 + 8 = 2027-03-18)
+    expect(seen).toContainEqual({ dep: "2027-03-10", ret: "2027-03-18" });
+  });
+
+  it("MERGE: toma el más barato entre varios searchers por celda", async () => {
+    const caro: FlightSearcher = { search: async () => [fakeResult(900)] };
+    const barato: FlightSearcher = { search: async () => [fakeResult(300)] };
+    const g = await fillDiscoveryGrid([caro, barato], baseParams, 0, 0, 99);
+    // 1 sola celda (depFlex 0, nightsFlex 0): gana el barato
+    const priced = g.cells.filter((c) => c.price !== null);
+    expect(priced).toHaveLength(1);
+    expect(priced[0].price).toBe(300);
+  });
+
+  it("respeta el tope de combinaciones (jobs = pares × searchers)", async () => {
+    const search = vi.fn(async () => [fakeResult(500)]);
+    await fillDiscoveryGrid([{ search }], baseParams, 5, 4, 12);
+    expect(search).toHaveBeenCalledTimes(12);
+  });
+
+  it("tolera combinaciones/searchers que fallan", async () => {
+    const search = vi.fn(async (p: FlightSearchParams) => {
+      if (p.departureDate === "2027-03-10") throw new Error("boom");
+      return [fakeResult(400)];
+    });
+    const g = await fillDiscoveryGrid([{ search }], baseParams, 1, 1, 99);
+    expect(g.cells.some((c) => c.price !== null)).toBe(true);
+  });
+});

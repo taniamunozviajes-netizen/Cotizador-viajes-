@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,300..800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Public Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; background: #f7f5f2; }
+  button, input { font: inherit; color: inherit; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { color: var(--accent-hover); }
+  :root, [data-theme="light"] {
+    color-scheme: light;
+    --bg: #f4f3f1; --surface: #ffffff; --surface-2: #f0efec; --surface-3: #e6e4df;
+    --border: #e3e1dc; --border-strong: #cdcac4;
+    --text: #0b0b0a; --text-2: #5e5d59; --text-3: #93918b;
+    --accent: #121211; --accent-hover: #000000; --accent-soft: #edecea; --accent-border: #cbc9c4; --accent-fg: #ffffff;
+    --success: #2f6250; --success-soft: #eaefec; --warn: #6c6963; --warn-soft: #eceae6;
+    --shadow-hover: 0 2px 8px rgba(11,11,10,.08);
+    --skeleton-a: #eeedea; --skeleton-b: #e2e0dc;
+    --overlay: rgba(11,11,10,.36);
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0a0a09; --surface: #131312; --surface-2: #1b1b1a; --surface-3: #242422;
+    --border: #262625; --border-strong: #3a3a37;
+    --text: #f6f5f2; --text-2: #a3a19b; --text-3: #74726c;
+    --accent: #f6f5f2; --accent-hover: #ffffff; --accent-soft: #1f1f1d; --accent-border: #45443f; --accent-fg: #0a0a09;
+    --success: #86b7a2; --success-soft: #182220; --warn: #a9a69f; --warn-soft: #201f1d;
+    --shadow-hover: 0 2px 10px rgba(0,0,0,.55);
+    --skeleton-a: #1b1b1a; --skeleton-b: #242422;
+    --overlay: rgba(3,3,3,.66);
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
+  @keyframes expand { from { opacity: 0; transform: translateY(-8px); clip-path: inset(0 0 100% 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+  @keyframes cellIn { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+  @keyframes modalIn { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes shimmer { from { background-position: -320px 0; } to { background-position: 320px 0; } }
+  @keyframes drawLine { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @media (max-width: 1180px) {
+    [data-r="metrics"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    [data-r="total-metric"] { grid-column: 1 / -1; }
+    [data-r="matrix-grid"] { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+  }
+  @media (max-width: 1000px) {
+    [data-r="columns"] { grid-template-columns: minmax(0, 1fr) !important; }
+    [data-r="page"] { padding-left: 20px !important; padding-right: 20px !important; }
+    [data-r="header"] { padding-left: 20px !important; padding-right: 20px !important; flex-wrap: wrap; row-gap: 10px; }
+    [data-r="markup-label"] { display: none; }
+    [data-r="system-page"] { padding-left: 20px !important; padding-right: 20px !important; }
+    [data-r="sys-grid-2"], [data-r="sys-motion"] { grid-template-columns: minmax(0, 1fr) !important; }
+    [data-r="sys-tokens"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    [data-r="segment"] { grid-template-columns: minmax(0, 1fr) !important; row-gap: 10px; }
+    [data-r="swap"] { justify-self: start !important; }
+  }
+  @media (max-width: 820px) {
+    [data-r="actionbar-wrap"] { padding-left: 16px !important; padding-right: 16px !important; }
+    [data-r="actionbar"] { flex-wrap: wrap; border-radius: 22px !important; padding: 14px 16px !important; row-gap: 12px; }
+    [data-r="actionbar-sel"] { flex-wrap: wrap; row-gap: 6px; }
+    [data-r="actionbar-cta"] { flex: 1; }
+    [data-r="matrix-grid"] { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+    [data-r="leg"] { grid-template-columns: 64px 1fr !important; }
+  }
+  @media (max-width: 640px) {
+    [data-r="metrics"] { grid-template-columns: minmax(0, 1fr) !important; }
+    [data-r="sys-tokens"] { grid-template-columns: minmax(0, 1fr) !important; }
+    [data-r="page"], [data-r="system-page"], [data-r="header"] { padding-left: 14px !important; padding-right: 14px !important; }
+    [data-r="matrix-grid"] { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    [data-r="pax-pop"] { width: calc(100vw - 40px) !important; right: auto !important; left: 0 !important; }
+    [data-r="rooms"] { grid-template-columns: minmax(0, 1fr) !important; }
+  }
+</style>
+</helmet>
+
+<div data-theme="{{ theme }}" style="min-height: 100vh; background: var(--bg); color: var(--text); font-family: 'Public Sans', system-ui, sans-serif; transition: background 220ms cubic-bezier(.16,1,.3,1), color 220ms cubic-bezier(.16,1,.3,1);">
+
+  <div data-r="header" style="position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 16px; padding: 14px 32px; background: var(--surface); border-bottom: 1px solid var(--border);">
+    <div style="display: flex; align-items: center; gap: 11px;">
+      
+      <div>
+        <div style="font-size: 14px; font-weight: 650; letter-spacing: -.01em; width: 93px; height: 16px">TRAVEL ONE</div>
+        
+      </div>
+    </div>
+
+    <div style="flex: 1;"></div>
+
+    <div style="display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);">
+      <span data-r="markup-label" style="font-size: 12px; color: var(--text-2);">Margen global</span>
+      <div style="display: flex; align-items: center; gap: 2px;">
+        <button onClick="{{ decMarkup }}" style="width: 26px; height: 26px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1), color 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-3); color: var(--text);" style-active="transform: scale(.94);">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"></path></svg>
+        </button>
+        <div style="min-width: 52px; text-align: center; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums;">{{ markupLabel }}</div>
+        <button onClick="{{ incMarkup }}" style="width: 26px; height: 26px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1), color 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-3); color: var(--text);" style-active="transform: scale(.94);">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+        </button>
+      </div>
+    </div>
+
+    <div style="display: flex; padding: 3px; gap: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);">
+      <button onClick="{{ showApp }}" style="padding: 6px 14px; border: 0; border-radius: 999px; font-size: 12.5px; font-weight: 550; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ tabAppBg }}; color: {{ tabAppFg }};">Cotizador</button>
+      <button onClick="{{ showSystem }}" style="padding: 6px 14px; border: 0; border-radius: 999px; font-size: 12.5px; font-weight: 550; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ tabSysBg }}; color: {{ tabSysFg }};">Sistema</button>
+    </div>
+
+    <button onClick="{{ toggleTheme }}" style="width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1), color 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-3); color: var(--text);" style-active="transform: scale(.94);">
+      <span>{{ themeIcon }}</span>
+    </button>
+  </div>
+
+  <sc-if value="{{ isApp }}" hint-placeholder-val="{{ true }}">
+  <div data-r="page" style="max-width: 1340px; margin: 0 auto; padding: 26px 32px 140px;">
+
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 18px;">
+      <div>
+        <h1 style="margin: 0 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -.022em;">Nueva cotización</h1>
+        <p style="margin: 0; font-size: 13.5px; color: var(--text-2);">Vuelo + hotel en una sola búsqueda. Los precios al cliente ya incluyen el margen.</p>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);">
+        <button onClick="{{ setEmpty }}" style="padding: 6px 12px; border: 0; border-radius: 999px; font-size: 11.5px; font-weight: 550; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ pEmptyBg }}; color: {{ pEmptyFg }};">Vacío</button>
+        <button onClick="{{ setLoading }}" style="padding: 6px 12px; border: 0; border-radius: 999px; font-size: 11.5px; font-weight: 550; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ pLoadBg }}; color: {{ pLoadFg }};">Cargando</button>
+        <button onClick="{{ setResults }}" style="padding: 6px 12px; border: 0; border-radius: 999px; font-size: 11.5px; font-weight: 550; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ pResBg }}; color: {{ pResFg }};">Resultados</button>
+      </div>
+    </div>
+
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 16px 20px 18px;">
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border);">
+        <div style="display: flex; padding: 3px; gap: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);">
+          <button onClick="{{ setRound }}" style="padding: 6px 13px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 570; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ tRoundBg }}; color: {{ tRoundFg }};">Ida y vuelta</button>
+          <button onClick="{{ setOneWay }}" style="padding: 6px 13px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 570; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ tOneBg }}; color: {{ tOneFg }};">Solo ida</button>
+          <button onClick="{{ setMulti }}" style="padding: 6px 13px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 570; cursor: pointer; transition: all 180ms cubic-bezier(.16,1,.3,1); background: {{ tMultiBg }}; color: {{ tMultiFg }};">Multidestino</button>
+        </div>
+
+        <div style="display: flex; gap: 6px;">
+          <sc-for list="{{ cabins }}" as="c" hint-placeholder-count="3">
+            <button onClick="{{ c.pick }}" style="padding: 6px 12px; border: 1px solid {{ c.border }}; border-radius: 999px; font-size: 11.5px; font-weight: 550; cursor: pointer; background: {{ c.bg }}; color: {{ c.fg }}; transition: all 150ms cubic-bezier(.2,0,0,1);">{{ c.label }}</button>
+          </sc-for>
+        </div>
+
+        <div style="flex: 1;"></div>
+
+        <div style="position: relative;">
+          <button onClick="{{ togglePax }}" style="display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 550; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), border-color 150ms cubic-bezier(.2,0,0,1);" style-hover="background: var(--surface-2); border-color: var(--text-3);">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20c.6-3.4 3.3-5.4 6.5-5.4s5.9 2 6.5 5.4"></path></svg>
+            <span>{{ paxLabel }}</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"></path></svg>
+          </button>
+
+          <sc-if value="{{ paxOpen }}" hint-placeholder-val="{{ false }}">
+          <div data-r="pax-pop" style="position: absolute; top: 44px; right: 0; z-index: 50; width: 330px; padding: 16px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 18px; box-shadow: 0 18px 44px var(--overlay); animation: pop 200ms cubic-bezier(.16,1,.3,1) both;">
+            <sc-for list="{{ paxRows }}" as="p" hint-placeholder-count="3">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border);">
+                <div>
+                  <div style="font-size: 13px; font-weight: 570;">{{ p.label }}</div>
+                  <div style="margin-top: 1px; font-size: 11px; color: var(--text-3);">{{ p.hint }}</div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <button onClick="{{ p.dec }}" style="width: 28px; height: 28px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-3);" style-active="transform: scale(.93);">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"></path></svg>
+                  </button>
+                  <span style="min-width: 16px; text-align: center; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-variant-numeric: tabular-nums;">{{ p.count }}</span>
+                  <button onClick="{{ p.inc }}" style="width: 28px; height: 28px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-3);" style-active="transform: scale(.93);">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+                  </button>
+                </div>
+              </div>
+            </sc-for>
+
+            <sc-if value="{{ hasMinors }}" hint-placeholder-val="{{ false }}">
+            <div style="margin-top: 14px; animation: pop 200ms cubic-bezier(.16,1,.3,1) both;">
+              <div style="font-size: 10.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); margin-bottom: 9px;">Edades al viajar</div>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                <sc-for list="{{ minorAges }}" as="a" hint-placeholder-count="2">
+                  <div style="display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 11px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2);">
+                    <span style="font-size: 11.5px; color: var(--text-2);">{{ a.label }}</span>
+                    <button onClick="{{ a.dec }}" style="width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: transform 90ms ease-out;" style-active="transform: scale(.9);">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"></path></svg>
+                    </button>
+                    <span style="min-width: 22px; text-align: center; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-variant-numeric: tabular-nums;">{{ a.age }}</span>
+                    <button onClick="{{ a.inc }}" style="width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: transform 90ms ease-out;" style-active="transform: scale(.9);">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+                    </button>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+            </sc-if>
+
+            <button onClick="{{ togglePax }}" style="margin-top: 16px; width: 100%; height: 38px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 12.5px; font-weight: 620; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--accent-hover);" style-active="transform: scale(.98);">Listo</button>
+          </div>
+          </sc-if>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px;">
+        <sc-for list="{{ segments }}" as="seg" hint-placeholder-count="1">
+          <div data-r="segment" style="display: grid; grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr) minmax(0, .95fr) auto; gap: 12px; align-items: end; animation: pop 240ms cubic-bezier(.16,1,.3,1) both;">
+            <div style="min-width: 0;">
+              <label style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 550; color: var(--text-2); margin-bottom: 6px;">
+                <span>{{ seg.fromLabel }}</span>
+                <span style="font-size: 10.5px; color: var(--text-3); font-weight: 450; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ seg.fromNames }}</span>
+              </label>
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 7px 11px; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--surface); transition: border-color 150ms cubic-bezier(.2,0,0,1);" style-hover="border-color: var(--text-3);">
+                <sc-for list="{{ seg.fromCodes }}" as="c" hint-placeholder-count="1">
+                  <span style="display: flex; align-items: center; gap: 5px; padding: 3px 5px 3px 9px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-soft); animation: pop 180ms cubic-bezier(.16,1,.3,1) both;">
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; color: var(--accent);">{{ c.code }}</span>
+                    <button onClick="{{ c.remove }}" style="width: 17px; height: 17px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1);" style-hover="background: var(--accent-border);">
+                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+                    </button>
+                  </span>
+                </sc-for>
+                <input value="{{ seg.fromDraft }}" onChange="{{ seg.onFromDraft }}" onKeyDown="{{ seg.onFromKey }}" placeholder="+ IATA" style="flex: 1; min-width: 62px; border: 0; outline: 0; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; text-transform: uppercase;">
+              </div>
+            </div>
+
+            <button data-r="swap" onClick="{{ seg.swap }}" style="align-self: end; justify-self: center; width: 34px; height: 44px; border: 0; background: transparent; color: var(--text-3); cursor: pointer; display: grid; place-items: center; transition: color 150ms cubic-bezier(.2,0,0,1), transform 220ms cubic-bezier(.16,1,.3,1);" style-hover="color: var(--accent); transform: rotate(180deg);">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h11l-3-3M17 16H6l3 3"></path></svg>
+            </button>
+
+            <div style="min-width: 0;">
+              <label style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 550; color: var(--text-2); margin-bottom: 6px;">
+                <span>{{ seg.toLabel }}</span>
+                <span style="font-size: 10.5px; color: var(--text-3); font-weight: 450; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ seg.toNames }}</span>
+              </label>
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 7px 11px; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--surface); transition: border-color 150ms cubic-bezier(.2,0,0,1);" style-hover="border-color: var(--text-3);">
+                <sc-for list="{{ seg.toCodes }}" as="c" hint-placeholder-count="1">
+                  <span style="display: flex; align-items: center; gap: 5px; padding: 3px 5px 3px 9px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-soft); animation: pop 180ms cubic-bezier(.16,1,.3,1) both;">
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; color: var(--accent);">{{ c.code }}</span>
+                    <button onClick="{{ c.remove }}" style="width: 17px; height: 17px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1);" style-hover="background: var(--accent-border);">
+                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+                    </button>
+                  </span>
+                </sc-for>
+                <input value="{{ seg.toDraft }}" onChange="{{ seg.onToDraft }}" onKeyDown="{{ seg.onToKey }}" placeholder="+ IATA" style="flex: 1; min-width: 62px; border: 0; outline: 0; background: transparent; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; text-transform: uppercase;">
+              </div>
+            </div>
+
+            <div style="min-width: 0;">
+              <label style="display: block; font-size: 11.5px; font-weight: 550; color: var(--text-2); margin-bottom: 6px;">{{ seg.dateLabel }}</label>
+              <div style="display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 13px; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--surface);">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"></rect><path d="M3.5 10h17M8 3.5v3M16 3.5v3"></path></svg>
+                <span style="font-size: 13.5px; font-weight: 500; white-space: nowrap;">{{ seg.dateValue }}</span>
+              </div>
+            </div>
+
+            <sc-if value="{{ seg.removable }}" hint-placeholder-val="{{ false }}">
+            <button onClick="{{ seg.remove }}" style="height: 44px; width: 40px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-2); color: var(--text-3); cursor: pointer; display: grid; place-items: center; transition: color 150ms cubic-bezier(.2,0,0,1), background 150ms cubic-bezier(.2,0,0,1);" style-hover="color: var(--warn); background: var(--warn-soft);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5h14M9.5 7.5V5.5h5v2M7 7.5l.8 12h8.4l.8-12"></path></svg>
+            </button>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px;">
+        <sc-if value="{{ isMulti }}" hint-placeholder-val="{{ false }}">
+        <button onClick="{{ addSegment }}" style="display: flex; align-items: center; gap: 7px; padding: 7px 13px; border: 1px dashed var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-2); font-size: 12px; font-weight: 550; cursor: pointer; transition: all 150ms cubic-bezier(.2,0,0,1);" style-hover="border-color: var(--accent); color: var(--accent); background: var(--accent-soft);">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+          <span>Agregar tramo</span>
+        </button>
+        </sc-if>
+
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 11.5px; color: var(--text-3);">Flexibilidad</span>
+          <div style="display: flex; gap: 4px;">
+            <button onClick="{{ setFlex0 }}" style="padding: 5px 10px; border: 1px solid {{ flex0Border }}; border-radius: 999px; font-size: 11px; font-weight: 550; cursor: pointer; background: {{ flex0Bg }}; color: {{ flex0Fg }}; transition: all 150ms cubic-bezier(.2,0,0,1);">exacto</button>
+            <button onClick="{{ setFlex2 }}" style="padding: 5px 10px; border: 1px solid {{ flex2Border }}; border-radius: 999px; font-size: 11px; font-weight: 550; cursor: pointer; background: {{ flex2Bg }}; color: {{ flex2Fg }}; transition: all 150ms cubic-bezier(.2,0,0,1);">±2 días</button>
+            <button onClick="{{ setFlex5 }}" style="padding: 5px 10px; border: 1px solid {{ flex5Border }}; border-radius: 999px; font-size: 11px; font-weight: 550; cursor: pointer; background: {{ flex5Bg }}; color: {{ flex5Fg }}; transition: all 150ms cubic-bezier(.2,0,0,1);">±5 días</button>
+            <button onClick="{{ setFlex30 }}" style="padding: 5px 10px; border: 1px solid {{ flex30Border }}; border-radius: 999px; font-size: 11px; font-weight: 550; cursor: pointer; background: {{ flex30Bg }}; color: {{ flex30Fg }}; transition: all 150ms cubic-bezier(.2,0,0,1);">mes completo</button>
+          </div>
+        </div>
+
+        <div style="flex: 1;"></div>
+
+        <button onClick="{{ runSearch }}" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 13.5px; font-weight: 620; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--accent-hover);" style-active="transform: scale(.97);">
+          <span>{{ searchIcon }}</span>
+          <span>{{ searchLabel }}</span>
+        </button>
+      </div>
+    </div>
+
+    <sc-if value="{{ showMatrixCard }}" hint-placeholder-val="{{ true }}">
+    <div style="margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 16px 20px 20px; animation: rise 380ms cubic-bezier(.16,1,.3,1) both;">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;">
+        <div style="display: flex; align-items: center; gap: 9px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"></rect><path d="M3.5 10h17M8 3.5v3M16 3.5v3"></path></svg>
+          <h2 style="margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -.01em;">Matriz de fechas · 30 días</h2>
+          <span style="font-size: 11.5px; color: var(--text-3);">{{ matrixMonth }}</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; font-size: 11px; color: var(--text-3);">
+          <span style="display: flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 9px; border-radius: 3px; background: var(--accent); border: 1px solid var(--accent);"></span>mínimo</span>
+          <span style="display: flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 9px; border-radius: 3px; background: var(--accent-soft); border: 1px solid var(--accent-border);"></span>bajo</span>
+          <span style="display: flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 9px; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--border);"></span>medio</span>
+          <span style="display: flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 9px; border-radius: 3px; background: var(--surface); border: 1px dashed var(--border-strong);"></span>alto</span>
+        </div>
+      </div>
+
+      <div data-r="matrix-grid" style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; margin-top: 14px;">
+        <sc-for list="{{ matrix }}" as="d" hint-placeholder-count="30">
+          <button onClick="{{ d.pick }}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 9px 10px 10px; border: 1px solid {{ d.border }}; border-radius: 12px; background: {{ d.bg }}; cursor: pointer; text-align: left; animation: cellIn 300ms cubic-bezier(.16,1,.3,1) both; animation-delay: {{ d.delay }}; transition: transform 160ms cubic-bezier(.16,1,.3,1), box-shadow 160ms cubic-bezier(.16,1,.3,1), border-color 160ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-3px); box-shadow: var(--shadow-hover); border-color: var(--accent);">
+            <span style="font-size: 10px; letter-spacing: .05em; text-transform: uppercase; color: {{ d.dowColor }};">{{ d.dow }}</span>
+            <span style="font-size: 13px; font-weight: 620; color: {{ d.dayColor }}; font-variant-numeric: tabular-nums;">{{ d.day }}</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 500; color: {{ d.priceColor }}; font-variant-numeric: tabular-nums;">{{ d.price }}</span>
+          </button>
+        </sc-for>
+      </div>
+      <div style="margin-top: 12px; font-size: 12px; color: var(--text-2);">{{ matrixHint }}</div>
+    </div>
+    </sc-if>
+
+    <div data-r="metrics" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.35fr); gap: 14px; margin-top: 14px;">
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px; transition: transform 180ms cubic-bezier(.16,1,.3,1), box-shadow 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px); box-shadow: var(--shadow-hover);">
+        <div style="display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 550; color: var(--text-2); letter-spacing: .01em;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"></rect><path d="M3.5 10h17M8 3.5v3M16 3.5v3"></path></svg>
+          <span>Fecha más barata</span>
+        </div>
+        <div style="margin-top: 10px; font-size: 26px; font-weight: 680; letter-spacing: -.025em; font-variant-numeric: tabular-nums;">{{ m1Value }}</div>
+        <div style="margin-top: 3px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums;">{{ m1Sub }}</div>
+      </div>
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px; transition: transform 180ms cubic-bezier(.16,1,.3,1), box-shadow 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px); box-shadow: var(--shadow-hover);">
+        <div style="display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 550; color: var(--text-2); letter-spacing: .01em;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5 20 9l-1.2 3.6-4.3 1.6-2.2 4.9-1.4-3.9"></path><path d="M4 19.5h16"></path></svg>
+          <span>Vuelo desde</span>
+        </div>
+        <div style="margin-top: 10px; font-size: 26px; font-weight: 680; letter-spacing: -.025em; font-variant-numeric: tabular-nums;">{{ m2Value }}</div>
+        <div style="margin-top: 3px; font-size: 12px; color: var(--text-3);">{{ m2Sub }}</div>
+      </div>
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px; transition: transform 180ms cubic-bezier(.16,1,.3,1), box-shadow 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px); box-shadow: var(--shadow-hover);">
+        <div style="display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 550; color: var(--text-2); letter-spacing: .01em;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12"></path><circle cx="8.5" cy="10.5" r="2"></circle></svg>
+          <span>Hotel desde</span>
+        </div>
+        <div style="margin-top: 10px; font-size: 26px; font-weight: 680; letter-spacing: -.025em; font-variant-numeric: tabular-nums;">{{ m3Value }}</div>
+        <div style="margin-top: 3px; font-size: 12px; color: var(--text-3);">{{ m3Sub }}</div>
+      </div>
+      <div data-r="total-metric" style="background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 18px; padding: 16px 20px; display: flex; flex-direction: column; justify-content: space-between; transition: transform 180ms cubic-bezier(.16,1,.3,1), box-shadow 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px); box-shadow: var(--shadow-hover);">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 650; color: var(--accent); letter-spacing: .02em; text-transform: uppercase;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M8 8h8M8 12h8"></path></svg>
+            <span>Presupuesto total</span>
+          </div>
+          <span style="font-size: 11px; font-weight: 600; color: var(--accent); background: var(--surface); border: 1px solid var(--accent-border); padding: 3px 9px; border-radius: 999px;">{{ markupLabel }} margen</span>
+        </div>
+        <div style="display: flex; align-items: baseline; gap: 10px; margin-top: 8px;">
+          <span style="font-size: 15px; font-weight: 600; color: var(--accent);">US$</span>
+          <span style="font-size: 44px; line-height: .95; font-weight: 720; letter-spacing: -.035em; font-variant-numeric: tabular-nums; color: var(--text);">{{ totalValue }}</span>
+        </div>
+        <div style="margin-top: 6px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums;">{{ totalSub }}</div>
+      </div>
+    </div>
+
+    <div data-r="columns" style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; align-items: start;">
+
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 20px; overflow: hidden;">
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 15px 18px 13px; border-bottom: 1px solid var(--border);">
+          <div style="display: flex; align-items: center; gap: 9px;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5 20 9l-1.2 3.6-4.3 1.6-2.2 4.9-1.4-3.9"></path><path d="M4 19.5h16"></path></svg>
+            <h2 style="margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -.01em;">Vuelos</h2>
+            <span style="font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums;">{{ flightsCount }}</span>
+          </div>
+          <span style="font-size: 11px; color: var(--text-3);">tocá una opción para ver el detalle</span>
+        </div>
+
+        <sc-if value="{{ isResults }}" hint-placeholder-val="{{ true }}">
+        <div style="padding: 8px;">
+          <sc-for list="{{ flights }}" as="f" hint-placeholder-count="5">
+            <div style="border: 1px solid {{ f.border }}; background: {{ f.bg }}; border-radius: 14px; margin-bottom: 6px; animation: rise 340ms cubic-bezier(.16,1,.3,1) both; animation-delay: {{ f.delay }}; transition: border-color 180ms cubic-bezier(.16,1,.3,1), background 180ms cubic-bezier(.16,1,.3,1);">
+              <div onClick="{{ f.toggle }}" style="display: grid; grid-template-columns: 40px 1fr auto 22px; gap: 14px; align-items: center; padding: 13px 12px; cursor: pointer; border-radius: 14px; transition: transform 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px);">
+                <div style="width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; color: var(--text-2);">{{ f.code }}</div>
+                <div style="min-width: 0;">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <span style="font-size: 14px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums;">{{ f.times }}</span>
+                    <sc-if value="{{ f.isCheapest }}" hint-placeholder-val="{{ false }}">
+                      <span style="font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--success); background: var(--success-soft); padding: 2px 7px; border-radius: 999px;">más barato</span>
+                    </sc-if>
+                  </div>
+                  <div style="margin-top: 3px; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ f.meta }}</div>
+                </div>
+                <div style="text-align: right;">
+                  <div style="font-size: 16.5px; font-weight: 660; letter-spacing: -.02em; font-variant-numeric: tabular-nums;">{{ f.price }}</div>
+                  <div style="margin-top: 2px; font-size: 11px; color: var(--text-3);">{{ f.perPax }}</div>
+                </div>
+                <div style="color: var(--text-3); display: grid; place-items: center; transform: {{ f.chevron }}; transition: transform 240ms cubic-bezier(.16,1,.3,1);">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"></path></svg>
+                </div>
+              </div>
+
+              <sc-if value="{{ f.expanded }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 4px 14px 16px; animation: expand 300ms cubic-bezier(.16,1,.3,1) both;">
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px;">
+                  <sc-for list="{{ f.tags }}" as="t" hint-placeholder-count="3">
+                    <span style="padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: 11px; color: var(--text-2);">{{ t.label }}</span>
+                  </sc-for>
+                </div>
+
+                <sc-for list="{{ f.timeline }}" as="l" hint-placeholder-count="3">
+                  <sc-if value="{{ l.isLeg }}" hint-placeholder-val="{{ true }}">
+                  <div data-r="leg" style="display: grid; grid-template-columns: 64px 20px 1fr; gap: 12px; padding: 8px 0;">
+                    <div style="text-align: right; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums;">
+                      <div>{{ l.dep }}</div>
+                      <div style="margin-top: 22px; color: var(--text-3);">{{ l.arr }}</div>
+                    </div>
+                    <div style="display: flex; flex-direction: column; align-items: center; padding-top: 5px;">
+                      <span style="width: 8px; height: 8px; border-radius: 999px; border: 2px solid var(--accent); background: var(--surface);"></span>
+                      <span style="flex: 1; width: 2px; background: var(--accent-border); margin: 3px 0;"></span>
+                      <span style="width: 8px; height: 8px; border-radius: 999px; background: var(--accent);"></span>
+                    </div>
+                    <div style="min-width: 0;">
+                      <div style="font-size: 12.5px; font-weight: 600;">{{ l.fromLine }}</div>
+                      <div style="margin-top: 3px; font-size: 11.5px; color: var(--text-3);">{{ l.midLine }}</div>
+                      <div style="margin-top: 5px; font-size: 12.5px; font-weight: 600;">{{ l.toLine }}</div>
+                    </div>
+                  </div>
+                  </sc-if>
+                  <sc-if value="{{ l.isLayover }}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; align-items: center; gap: 10px; margin: 4px 0 4px 76px; padding: 8px 12px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface-2);">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v4.5l3 1.8"></path></svg>
+                    <span style="font-size: 11.5px; color: var(--text-2);">{{ l.text }}</span>
+                  </div>
+                  </sc-if>
+                </sc-for>
+
+                <div style="display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 13px; border-top: 1px solid var(--border);">
+                  <div style="font-size: 11.5px; color: var(--text-3);">{{ f.fareNote }}</div>
+                  <div style="flex: 1;"></div>
+                  <button onClick="{{ f.select }}" style="height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: {{ f.ctaBg }}; color: {{ f.ctaFg }}; font-size: 12px; font-weight: 600; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-active="transform: scale(.97);">{{ f.ctaLabel }}</button>
+                </div>
+              </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ isLoading }}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 8px;">
+          <sc-for list="{{ skeletons }}" as="s" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 40px 1fr 90px; gap: 14px; align-items: center; padding: 13px 12px;">
+              <div style="width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+              <div>
+                <div style="height: 12px; width: {{ s.w1 }}; border-radius: 999px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+                <div style="margin-top: 8px; height: 10px; width: {{ s.w2 }}; border-radius: 999px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+              </div>
+              <div style="height: 16px; border-radius: 999px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+            </div>
+          </sc-for>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 56px 24px 60px; text-align: center; animation: fade 220ms cubic-bezier(.16,1,.3,1) both;">
+          <div style="width: 46px; height: 46px; margin: 0 auto; border-radius: 14px; border: 1px dashed var(--border-strong); display: grid; place-items: center;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5 20 9l-1.2 3.6-4.3 1.6-2.2 4.9-1.4-3.9"></path><path d="M4 19.5h16"></path></svg>
+          </div>
+          <div style="margin-top: 14px; font-size: 13.5px; font-weight: 600;">Todavía no buscaste vuelos</div>
+          <div style="margin-top: 4px; font-size: 12.5px; color: var(--text-2);">Cargá los códigos IATA, las fechas y los pasajeros.</div>
+        </div>
+        </sc-if>
+      </div>
+
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 20px; overflow: hidden;">
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 15px 18px 13px; border-bottom: 1px solid var(--border);">
+          <div style="display: flex; align-items: center; gap: 9px;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12"></path><circle cx="8.5" cy="10.5" r="2"></circle></svg>
+            <h2 style="margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -.01em;">Hoteles</h2>
+            <span style="font-size: 11.5px; color: var(--text-3);">{{ hotelsCount }}</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 14px; font-size: 11px; color: var(--text-3);">
+            <span style="display: flex; align-items: center; gap: 5px;"><span style="width: 7px; height: 7px; border-radius: 999px; background: var(--text-3);"></span>neto</span>
+            <span style="display: flex; align-items: center; gap: 5px;"><span style="width: 7px; height: 7px; border-radius: 999px; background: var(--accent);"></span>cliente</span>
+          </div>
+        </div>
+
+        <sc-if value="{{ isResults }}" hint-placeholder-val="{{ true }}">
+        <div style="padding: 8px;">
+          <sc-for list="{{ hotels }}" as="h" hint-placeholder-count="4">
+            <div style="border: 1px solid {{ h.border }}; background: {{ h.bg }}; border-radius: 14px; margin-bottom: 6px; animation: rise 340ms cubic-bezier(.16,1,.3,1) both; animation-delay: {{ h.delay }}; transition: border-color 180ms cubic-bezier(.16,1,.3,1), background 180ms cubic-bezier(.16,1,.3,1);">
+              <div onClick="{{ h.toggle }}" style="display: grid; grid-template-columns: 1fr auto 22px; gap: 14px; align-items: center; padding: 13px 12px; cursor: pointer; border-radius: 14px; transition: transform 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px);">
+                <div style="min-width: 0;">
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <span style="font-size: 14px; font-weight: 600; letter-spacing: -.01em;">{{ h.name }}</span>
+                    <span style="font-size: 11px; color: var(--warn); letter-spacing: .06em;">{{ h.stars }}</span>
+                  </div>
+                  <div style="margin-top: 3px; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ h.meta }}</div>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 16px;">
+                  <div style="text-align: right;">
+                    <div style="font-size: 10.5px; color: var(--text-3); letter-spacing: .03em; text-transform: uppercase;">neto</div>
+                    <div style="margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums;">{{ h.net }}</div>
+                  </div>
+                  <div style="text-align: right; min-width: 84px;">
+                    <div style="font-size: 10.5px; color: var(--accent); letter-spacing: .03em; text-transform: uppercase; font-weight: 600;">cliente</div>
+                    <div style="margin-top: 2px; font-size: 16.5px; font-weight: 660; letter-spacing: -.02em; font-variant-numeric: tabular-nums;">{{ h.gross }}</div>
+                  </div>
+                </div>
+                <div style="color: var(--text-3); display: grid; place-items: center; transform: {{ h.chevron }}; transition: transform 240ms cubic-bezier(.16,1,.3,1);">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"></path></svg>
+                </div>
+              </div>
+
+              <sc-if value="{{ h.expanded }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 4px 14px 16px; animation: expand 300ms cubic-bezier(.16,1,.3,1) both;">
+                <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6.5-5.4 6.5-10.2A6.5 6.5 0 0 0 5.5 10.8C5.5 15.6 12 21 12 21z"></path><circle cx="12" cy="10.5" r="2.3"></circle></svg>
+                  <span style="font-size: 11.5px; color: var(--text-2);">{{ h.location }}</span>
+                  <div style="flex: 1;"></div>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; font-weight: 500; color: var(--success);">{{ h.score }}</span>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px;">
+                  <sc-for list="{{ h.amenities }}" as="a" hint-placeholder-count="4">
+                    <span style="padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 11px; color: var(--text-2);">{{ a.label }}</span>
+                  </sc-for>
+                </div>
+
+                <div style="margin-top: 14px; font-size: 10.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3);">Habitaciones disponibles</div>
+                <div data-r="rooms" style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 8px;">
+                  <sc-for list="{{ h.rooms }}" as="r" hint-placeholder-count="3">
+                    <div onClick="{{ r.pick }}" style="display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 11px 12px; border: 1px solid {{ r.border }}; border-radius: 12px; background: {{ r.bg }}; cursor: pointer; transition: border-color 150ms cubic-bezier(.2,0,0,1), background 150ms cubic-bezier(.2,0,0,1), transform 150ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-1px); border-color: var(--accent);">
+                      <div style="min-width: 0;">
+                        <div style="font-size: 12.5px; font-weight: 570;">{{ r.name }}</div>
+                        <div style="margin-top: 2px; font-size: 11px; color: var(--text-3);">{{ r.detail }}</div>
+                      </div>
+                      <div style="text-align: right;">
+                        <div style="font-size: 13.5px; font-weight: 620; font-variant-numeric: tabular-nums;">{{ r.gross }}</div>
+                        <div style="margin-top: 1px; font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums;">neto {{ r.net }}</div>
+                      </div>
+                    </div>
+                  </sc-for>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--border);">
+                  <div style="font-size: 11.5px; color: var(--text-3);">{{ h.policy }}</div>
+                  <div style="flex: 1;"></div>
+                  <button onClick="{{ h.select }}" style="height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: {{ h.ctaBg }}; color: {{ h.ctaFg }}; font-size: 12px; font-weight: 600; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-active="transform: scale(.97);">{{ h.ctaLabel }}</button>
+                </div>
+              </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ isLoading }}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 8px;">
+          <sc-for list="{{ skeletons }}" as="s" hint-placeholder-count="4">
+            <div style="display: grid; grid-template-columns: 1fr 70px 90px; gap: 14px; align-items: center; padding: 17px 12px;">
+              <div>
+                <div style="height: 12px; width: {{ s.w2 }}; border-radius: 999px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+                <div style="margin-top: 8px; height: 10px; width: {{ s.w1 }}; border-radius: 999px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+              </div>
+              <div style="height: 14px; border-radius: 999px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+              <div style="height: 16px; border-radius: 999px; background: linear-gradient(90deg, var(--skeleton-a) 0%, var(--skeleton-b) 50%, var(--skeleton-a) 100%); background-size: 320px 100%; animation: shimmer 1.15s linear infinite;"></div>
+            </div>
+          </sc-for>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 56px 24px 60px; text-align: center; animation: fade 220ms cubic-bezier(.16,1,.3,1) both;">
+          <div style="width: 46px; height: 46px; margin: 0 auto; border-radius: 14px; border: 1px dashed var(--border-strong); display: grid; place-items: center;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12"></path><circle cx="8.5" cy="10.5" r="2"></circle></svg>
+          </div>
+          <div style="margin-top: 14px; font-size: 13.5px; font-weight: 600;">Sin hoteles cargados</div>
+          <div style="margin-top: 4px; font-size: 12.5px; color: var(--text-2);">La búsqueda trae hoteles del destino y las fechas elegidas.</div>
+        </div>
+        </sc-if>
+      </div>
+    </div>
+  </div>
+
+  <div data-r="actionbar-wrap" style="position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; justify-content: center; padding: 16px 32px 22px; background: linear-gradient(to top, var(--bg) 45%, transparent); pointer-events: none;">
+    <div data-r="actionbar" style="pointer-events: auto; display: flex; align-items: center; gap: 20px; max-width: 1340px; width: 100%; padding: 12px 14px 12px 22px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px;">
+      <div data-r="actionbar-sel" style="display: flex; align-items: center; gap: 18px; min-width: 0;">
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2);">
+          <span>{{ selFlightIcon }}</span>
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ selFlightLabel }}</span>
+        </div>
+        <div style="width: 1px; height: 18px; background: var(--border);"></div>
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2);">
+          <span>{{ selHotelIcon }}</span>
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ selHotelLabel }}</span>
+        </div>
+      </div>
+      <div style="flex: 1;"></div>
+      <div style="text-align: right;">
+        <div style="font-size: 10.5px; color: var(--text-3); letter-spacing: .04em; text-transform: uppercase; font-weight: 600;">Total al cliente</div>
+        <div style="font-size: 19px; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums;">{{ totalFmt }}</div>
+      </div>
+      <button data-r="actionbar-cta" onClick="{{ openModal }}" style="display: flex; align-items: center; justify-content: center; gap: 9px; height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 13.5px; font-weight: 620; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--accent-hover);" style-active="transform: scale(.97);">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11.5l4 4 4-4M5 19.5h14"></path></svg>
+        <span>Armar presupuesto</span>
+      </button>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ isSystem }}" hint-placeholder-val="{{ false }}">
+  <div data-r="system-page" style="max-width: 1100px; margin: 0 auto; padding: 34px 32px 90px; animation: fade 220ms cubic-bezier(.16,1,.3,1) both;">
+    <h1 style="margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -.025em;">Sistema de diseño</h1>
+    <p style="margin: 0 0 28px; font-size: 13.5px; color: var(--text-2); max-width: 62ch;">Monocromo: tinta negra sobre blanco cálido, sin color de marca. Superficies planas, radios amplios como firma visual y movimiento corto con salida suave. Los mismos roles de color funcionan en claro y oscuro.</p>
+
+    <div style="font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin-bottom: 12px;">Color · roles</div>
+    <div data-r="sys-tokens" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 34px;">
+      <sc-for list="{{ tokens }}" as="t" hint-placeholder-count="12">
+        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px; transition: transform 180ms cubic-bezier(.16,1,.3,1), box-shadow 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px); box-shadow: var(--shadow-hover);">
+          <div style="height: 44px; border-radius: 11px; border: 1px solid var(--border); background: {{ t.value }};"></div>
+          <div style="margin-top: 10px; font-size: 12.5px; font-weight: 600;">{{ t.role }}</div>
+          <div style="margin-top: 2px; font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--text-3);">{{ t.name }}</div>
+          <div style="margin-top: 6px; display: flex; gap: 6px; font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--text-3);">
+            <span>{{ t.light }}</span><span>/</span><span>{{ t.dark }}</span>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+
+    <div data-r="sys-grid-2" style="display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px;">
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 22px;">
+        <div style="font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin-bottom: 16px;">Escala tipográfica</div>
+        <sc-for list="{{ typeScale }}" as="t" hint-placeholder-count="7">
+          <div style="display: grid; grid-template-columns: 1fr 150px; gap: 16px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--border);">
+            <div style="font-size: {{ t.size }}; font-weight: {{ t.weight }}; letter-spacing: {{ t.tracking }}; color: var(--text); white-space: nowrap; overflow: hidden;">{{ t.sample }}</div>
+            <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--text-3); text-align: right;">{{ t.spec }}</div>
+          </div>
+        </sc-for>
+        <p style="margin: 14px 0 0; font-size: 12px; color: var(--text-2);">Public Sans para interfaz, IBM Plex Mono para códigos IATA y valores de referencia. Todos los precios con <span style="font-family: 'IBM Plex Mono', monospace;">tabular-nums</span>.</p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 22px;">
+          <div style="font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin-bottom: 16px;">Radios</div>
+          <div style="display: flex; flex-direction: column; gap: 12px;">
+            <sc-for list="{{ radii }}" as="r" hint-placeholder-count="5">
+              <div style="display: flex; align-items: center; gap: 14px;">
+                <div style="width: 52px; height: 34px; flex: none; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: {{ r.value }};"></div>
+                <div style="min-width: 0;">
+                  <div style="font-size: 12.5px; font-weight: 550;">{{ r.label }}</div>
+                  <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--text-3);">{{ r.value }}</div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 22px;">
+          <div style="font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin-bottom: 16px;">Espaciado · base 4</div>
+          <div style="display: flex; align-items: flex-end; gap: 8px;">
+            <sc-for list="{{ spacing }}" as="s" hint-placeholder-count="8">
+              <div style="text-align: center;">
+                <div style="width: {{ s.value }}; height: {{ s.value }}; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 4px;"></div>
+                <div style="margin-top: 6px; font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--text-3);">{{ s.label }}</div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 22px;">
+      <div style="font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin-bottom: 6px;">Movimiento · micro-estados</div>
+      <p style="margin: 0 0 18px; font-size: 12.5px; color: var(--text-2);">Pasá el mouse y hacé click sobre cada demo: son los mismos valores que usa el cotizador.</p>
+      <div data-r="sys-motion" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;">
+
+        <div style="border: 1px solid var(--border); border-radius: 16px; padding: 16px; background: var(--surface-2);">
+          <div style="font-size: 13px; font-weight: 620; margin-bottom: 3px;">Hover de fila</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--text-3); line-height: 1.6;">180ms · cubic-bezier(.16,1,.3,1)<br>translateY(-2px) + shadow<br>border → --border-strong</div>
+          <div style="margin-top: 14px; display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; cursor: default; transition: transform 180ms cubic-bezier(.16,1,.3,1), box-shadow 180ms cubic-bezier(.16,1,.3,1), border-color 180ms cubic-bezier(.16,1,.3,1);" style-hover="transform: translateY(-2px); box-shadow: var(--shadow-hover); border-color: var(--border-strong);">
+            <span style="font-size: 12.5px; font-weight: 550;">LATAM · 1 escala</span>
+            <span style="font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums;">US$ 1.142</span>
+          </div>
+        </div>
+
+        <div style="border: 1px solid var(--border); border-radius: 16px; padding: 16px; background: var(--surface-2);">
+          <div style="font-size: 13px; font-weight: 620; margin-bottom: 3px;">Detalle desplegable</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--text-3); line-height: 1.6;">300ms · cubic-bezier(.16,1,.3,1)<br>clip-path inset(0 0 100% 0)→0<br>chevron rotate(180deg) 240ms</div>
+          <button onClick="{{ toggleDemoExpand }}" style="margin-top: 14px; display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 11px 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 550; cursor: pointer;">
+            <span>Avianca · BOG</span>
+            <span style="display: grid; place-items: center; color: var(--text-3); transform: {{ demoChevron }}; transition: transform 240ms cubic-bezier(.16,1,.3,1);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"></path></svg>
+            </span>
+          </button>
+          <sc-if value="{{ demoExpanded }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top: 6px; padding: 12px 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); font-size: 11.5px; color: var(--text-2); animation: expand 300ms cubic-bezier(.16,1,.3,1) both;">EZE 22:10 → BOG 04:35 · escala 3h 15m · A320</div>
+          </sc-if>
+        </div>
+
+        <div style="border: 1px solid var(--border); border-radius: 16px; padding: 16px; background: var(--surface-2);">
+          <div style="font-size: 13px; font-weight: 620; margin-bottom: 3px;">Aparición de resultados</div>
+          <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--text-3); line-height: 1.6;">340ms · cubic-bezier(.16,1,.3,1)<br>opacity 0→1 + translateY(10→0)<br>stagger 45ms por fila · celdas 14ms</div>
+          <button onClick="{{ replayDemo }}" style="margin-top: 14px; padding: 7px 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 11.5px; font-weight: 550; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-3);" style-active="transform: scale(.96);">Volver a reproducir</button>
+          <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px;">
+            <sc-for list="{{ demoRows }}" as="d" hint-placeholder-count="3">
+              <div style="height: 26px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); animation: rise 340ms cubic-bezier(.16,1,.3,1) both; animation-delay: {{ d.delay }};"></div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ modalOpen }}" hint-placeholder-val="{{ false }}">
+  <div style="position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 32px; background: var(--overlay); animation: fade 200ms cubic-bezier(.16,1,.3,1) both;">
+    <div style="width: 100%; max-width: 560px; background: var(--surface); border: 1px solid var(--border); border-radius: 22px; overflow: hidden; animation: modalIn 260ms cubic-bezier(.16,1,.3,1) both;">
+      <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 18px; border-bottom: 1px solid var(--border);">
+        <div>
+          <h2 style="margin: 0 0 3px; font-size: 17px; font-weight: 680; letter-spacing: -.02em;">Presupuesto combinado</h2>
+          <p style="margin: 0; font-size: 12.5px; color: var(--text-2);">{{ quoteSubtitle }}</p>
+        </div>
+        <button onClick="{{ closeModal }}" style="width: 32px; height: 32px; flex: none; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; display: grid; place-items: center; transition: background 150ms cubic-bezier(.2,0,0,1), color 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-3); color: var(--text);" style-active="transform: scale(.94);">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </div>
+
+      <div style="padding: 20px 24px 6px;">
+        <sc-for list="{{ quoteLines }}" as="q" hint-placeholder-count="2">
+          <div style="display: grid; grid-template-columns: 34px 1fr auto; gap: 13px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border);">
+            <div style="width: 34px; height: 34px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; color: var(--text-2);">{{ q.icon }}</div>
+            <div style="min-width: 0;">
+              <div style="font-size: 13.5px; font-weight: 600;">{{ q.title }}</div>
+              <div style="margin-top: 2px; font-size: 11.5px; color: var(--text-3);">{{ q.meta }}</div>
+            </div>
+            <div style="text-align: right;">
+              <div style="font-size: 15px; font-weight: 620; font-variant-numeric: tabular-nums;">{{ q.price }}</div>
+              <div style="margin-top: 2px; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums;">{{ q.note }}</div>
+            </div>
+          </div>
+        </sc-for>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 16px; padding: 14px 16px; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 16px;">
+          <div>
+            <div style="font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--accent);">Total al cliente</div>
+            <div style="margin-top: 2px; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums;">{{ profitLine }}</div>
+          </div>
+          <div style="font-size: 30px; font-weight: 720; letter-spacing: -.03em; font-variant-numeric: tabular-nums;">{{ totalFmt }}</div>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 10px; padding: 18px 24px 22px;">
+        <button style="display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 18px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 570; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-2);" style-active="transform: scale(.97);">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="3"></rect><path d="M15 5.5H7a2.5 2.5 0 0 0-2.5 2.5v8"></path></svg>
+          <span>Copiar texto</span>
+        </button>
+        <div style="flex: 1;"></div>
+        <button onClick="{{ closeModal }}" style="height: 42px; padding: 0 18px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 13px; font-weight: 570; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--surface-2); color: var(--text);" style-active="transform: scale(.97);">Cancelar</button>
+        <button style="display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 13px; font-weight: 620; cursor: pointer; transition: background 150ms cubic-bezier(.2,0,0,1), transform 90ms ease-out;" style-hover="background: var(--accent-hover);" style-active="transform: scale(.97);">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11.5l4 4 4-4M5 19.5h14"></path></svg>
+          <span>Exportar PDF</span>
+        </button>
+      </div>
+    </div>
+  </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;initialTheme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;dark&quot;],&quot;default&quot;:&quot;dark&quot;,&quot;tsType&quot;:&quot;\&quot;light\&quot; | \&quot;dark\&quot;&quot;},&quot;defaultTripType&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;round&quot;,&quot;oneway&quot;,&quot;multi&quot;],&quot;default&quot;:&quot;round&quot;,&quot;tsType&quot;:&quot;\&quot;round\&quot; | \&quot;oneway\&quot; | \&quot;multi\&quot;&quot;},&quot;markupPercent&quot;:{&quot;editor&quot;:&quot;int&quot;,&quot;default&quot;:57,&quot;min&quot;:0,&quot;max&quot;:60,&quot;unit&quot;:&quot;%&quot;,&quot;tsType&quot;:&quot;number&quot;},&quot;showMatrix&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;}}">
+class Component extends DCLogic {
+  state = {
+    theme: null,
+    tab: "app",
+    phase: "results",
+    markup: null,
+    tripType: null,
+    cabin: "economy",
+    adults: 2,
+    children: [8],
+    infants: 0,
+    paxOpen: false,
+    segments: null,
+    flex: 2,
+    matrixDay: 12,
+    flightId: "av",
+    hotelId: "h3",
+    roomId: "h3-a",
+    expandedFlight: "av",
+    expandedHotel: null,
+    modalOpen: false,
+    demoKey: 0,
+    demoExpanded: true,
+  };
+
+  AIRPORTS = {
+    EZE: "Ezeiza", AEP: "Aeroparque", COR: "Córdoba", MDZ: "Mendoza",
+    MIA: "Miami Intl", FLL: "Fort Lauderdale", MCO: "Orlando",
+    BOG: "El Dorado", LIM: "Jorge Chávez", PTY: "Tocumen", GRU: "Guarulhos",
+    MAD: "Barajas", BCN: "El Prat", CUN: "Cancún",
+  };
+
+  FLIGHTS = [
+    {
+      id: "av", code: "AV", carrier: "Avianca", price: 1096, times: "22:10 → 09:15", stops: 1,
+      fare: "Economy Light", duration: "17h 05m",
+      tags: ["17h 05m total", "1 escala · BOG", "Airbus A320 / A320neo", "Carry-on 10kg incluido"],
+      legs: [
+        { flight: "AV 984", dep: "22:10", arr: "04:35", from: "EZE", to: "BOG", aircraft: "Airbus A320", dur: "6h 25m", cls: "Economy Light" },
+        { flight: "AV 42", dep: "07:50", arr: "09:15", from: "BOG", to: "MIA", aircraft: "Airbus A320neo", dur: "3h 25m", cls: "Economy Light" },
+      ],
+      layovers: [{ at: "BOG", dur: "3h 15m", note: "misma terminal · migraciones en tránsito" }],
+      fareNote: "Valija de 23kg US$ 78 por tramo · cambios con penalidad",
+    },
+    {
+      id: "la", code: "LA", carrier: "LATAM", price: 1142, times: "08:40 → 20:20", stops: 1,
+      fare: "Economy Basic", duration: "15h 40m",
+      tags: ["15h 40m total", "1 escala · LIM", "Boeing 787-9", "Sin equipaje en bodega"],
+      legs: [
+        { flight: "LA 8064", dep: "08:40", arr: "11:05", from: "EZE", to: "LIM", aircraft: "Airbus A320", dur: "4h 25m", cls: "Economy Basic" },
+        { flight: "LA 2470", dep: "14:35", arr: "20:20", from: "LIM", to: "MIA", aircraft: "Boeing 787-9", dur: "5h 45m", cls: "Economy Basic" },
+      ],
+      layovers: [{ at: "LIM", dur: "3h 30m", note: "cambio de terminal doméstica a internacional" }],
+      fareNote: "Valija de 23kg US$ 95 por tramo · sin cambios",
+    },
+    {
+      id: "cm", code: "CM", carrier: "Copa Airlines", price: 1198, times: "06:05 → 18:25", stops: 1,
+      fare: "Economy Classic", duration: "16h 20m",
+      tags: ["16h 20m total", "1 escala · PTY", "Boeing 737 MAX 9", "Valija 23kg incluida"],
+      legs: [
+        { flight: "CM 726", dep: "06:05", arr: "12:20", from: "EZE", to: "PTY", aircraft: "Boeing 737-800", dur: "7h 15m", cls: "Economy Classic" },
+        { flight: "CM 464", dep: "15:10", arr: "18:25", from: "PTY", to: "MIA", aircraft: "Boeing 737 MAX 9", dur: "3h 15m", cls: "Economy Classic" },
+      ],
+      layovers: [{ at: "PTY", dur: "2h 50m", note: "hub de conexión · sin migraciones" }],
+      fareNote: "Incluye 1 valija de 23kg · cambios con diferencia de tarifa",
+    },
+    {
+      id: "aa", code: "AA", carrier: "American Airlines", price: 1286, times: "21:35 → 06:25", stops: 0,
+      fare: "Main Cabin", duration: "8h 50m",
+      tags: ["8h 50m directo", "Sin escalas", "Boeing 777-200ER", "Valija 23kg incluida"],
+      legs: [
+        { flight: "AA 908", dep: "21:35", arr: "06:25", from: "EZE", to: "MIA", aircraft: "Boeing 777-200ER", dur: "8h 50m", cls: "Main Cabin" },
+      ],
+      layovers: [],
+      fareNote: "Selección de asiento gratis · cambios sin penalidad",
+    },
+    {
+      id: "ar", code: "AR", carrier: "Aerolíneas Argentinas", price: 1410, times: "23:50 → 08:55", stops: 0,
+      fare: "Economy Plus", duration: "9h 05m",
+      tags: ["9h 05m directo", "Sin escalas", "Airbus A330-200", "2 valijas de 23kg"],
+      legs: [
+        { flight: "AR 1302", dep: "23:50", arr: "08:55", from: "EZE", to: "MIA", aircraft: "Airbus A330-200", dur: "9h 05m", cls: "Economy Plus" },
+      ],
+      layovers: [],
+      fareNote: "2 valijas incluidas · reembolsable con cargo",
+    },
+  ];
+
+  HOTELS = [
+    {
+      id: "h3", name: "Posada del Sol", stars: 3, net: 378, score: "8,4 / 10",
+      meta: "Doble Superior · 7 noches · Miami Beach",
+      location: "Collins Ave 1400, Miami Beach · 250 m de la playa",
+      amenities: ["Desayuno buffet", "Pileta", "WiFi", "Aire acondicionado"],
+      policy: "Cancelación gratis hasta 48h antes del check-in",
+      rooms: [
+        { id: "h3-a", name: "Doble Superior", detail: "Solo alojamiento · 2 camas", net: 378 },
+        { id: "h3-b", name: "Doble Superior", detail: "Con desayuno · cancelable", net: 441 },
+        { id: "h3-c", name: "Triple vista lateral", detail: "Con desayuno · 3 pax", net: 512 },
+      ],
+    },
+    {
+      id: "h1", name: "Hotel Costa Azul", stars: 4, net: 574, score: "8,9 / 10",
+      meta: "Doble Estándar · 7 noches · Brickell",
+      location: "Brickell Ave 900, Downtown · a 12 min del centro financiero",
+      amenities: ["Desayuno", "Gimnasio", "Rooftop", "Traslado al aeropuerto"],
+      policy: "Cancelación gratis hasta 24h antes · prepago parcial",
+      rooms: [
+        { id: "h1-a", name: "Doble Estándar", detail: "Con desayuno · cama king", net: 574 },
+        { id: "h1-b", name: "Doble Vista Bahía", detail: "Con desayuno · balcón", net: 662 },
+        { id: "h1-c", name: "Suite Familiar", detail: "Media pensión · 4 pax", net: 848 },
+      ],
+    },
+    {
+      id: "h4", name: "City Loft Boutique", stars: 4, net: 686, score: "9,1 / 10",
+      meta: "Loft con desayuno · 7 noches · Downtown",
+      location: "NE 2nd Ave 210, Downtown · 400 m del metromover",
+      amenities: ["Desayuno de especialidad", "Cocina equipada", "Coworking", "Bicicletas"],
+      policy: "No reembolsable · confirmación inmediata",
+      rooms: [
+        { id: "h4-a", name: "Loft Urbano", detail: "Con desayuno · 45 m²", net: 686 },
+        { id: "h4-b", name: "Loft Terraza", detail: "Con desayuno · terraza privada", net: 795 },
+      ],
+    },
+    {
+      id: "h2", name: "Gran Hotel Central", stars: 5, net: 1015, score: "9,4 / 10",
+      meta: "Suite Junior · 7 noches · Miami Beach",
+      location: "Ocean Drive 500, South Beach · frente al mar",
+      amenities: ["Spa", "Beach club", "Restaurante", "Valet parking", "Late check-out"],
+      policy: "Cancelación gratis hasta 7 días antes · garantía de tarifa",
+      rooms: [
+        { id: "h2-a", name: "Suite Junior", detail: "Con desayuno · vista ciudad", net: 1015 },
+        { id: "h2-b", name: "Suite Ocean View", detail: "Con desayuno · vista al mar", net: 1240 },
+        { id: "h2-c", name: "Suite Premier", detail: "Media pensión · acceso al spa", net: 1490 },
+      ],
+    },
+  ];
+
+  DOW = ["do", "lu", "ma", "mi", "ju", "vi", "sá"];
+
+  get theme() { return this.state.theme ?? (this.props.initialTheme ?? "light"); }
+  get markup() { return this.state.markup ?? (this.props.markupPercent ?? 18); }
+  get tripType() { return this.state.tripType ?? (this.props.defaultTripType ?? "round"); }
+  get segments() {
+    return this.state.segments ?? [
+      { from: ["EZE", "AEP"], to: ["MIA"], date: "12 oct", fromDraft: "", toDraft: "" },
+    ];
+  }
+
+  componentDidMount() {
+    const r = document.documentElement.style;
+    ["--accent", "--accent-hover", "--accent-fg", "--accent-soft", "--accent-border"].forEach((k) => r.removeProperty(k));
+  }
+
+  money(n) { return "US$ " + new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(Math.round(n)); }
+  gross(net) { return Math.round(net * (1 + this.markup / 100)); }
+  names(codes) { return codes.map((c) => this.AIRPORTS[c] || c).join(" · "); }
+
+  icon(d, size) {
+    return React.createElement("svg", { width: size || 14, height: size || 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" },
+      d.map((p, i) => React.createElement("path", { key: i, d: p })));
+  }
+
+  setSegments(fn) { this.setState({ segments: fn(this.segments.map((s) => ({ ...s, from: s.from.slice(), to: s.to.slice() }))) }); }
+
+  matrixData() {
+    const base = 1096;
+    const out = [];
+    for (let i = 0; i < 30; i++) {
+      const day = i + 1;
+      const wave = Math.sin((i + 2) / 3.1) * 74 + Math.cos((i + 1) / 6.7) * 118;
+      const weekend = (i + 3) % 7 < 2 ? 96 : 0;
+      out.push({ day, dow: this.DOW[(i + 3) % 7], value: Math.round(base + wave + weekend + (i % 4) * 11) });
+    }
+    return out;
+  }
+
+  renderVals() {
+    const s = this.state;
+    const theme = this.theme;
+    const dark = theme === "dark";
+    const results = s.phase === "results";
+    const trip = this.tripType;
+    const segs = this.segments;
+
+    const flight = this.FLIGHTS.find((f) => f.id === s.flightId) || null;
+    const hotel = this.HOTELS.find((h) => h.id === s.hotelId) || null;
+    const room = hotel ? (hotel.rooms.find((r) => r.id === s.roomId) || hotel.rooms[0]) : null;
+    const hotelNet = room ? room.net : (hotel ? hotel.net : 0);
+    const hotelGross = this.gross(hotelNet);
+    const profit = hotelGross - hotelNet;
+    const total = (flight ? flight.price : 0) + hotelGross;
+    const cheapestFlight = Math.min.apply(null, this.FLIGHTS.map((f) => f.price));
+    const cheapestHotel = Math.min.apply(null, this.HOTELS.map((h) => this.gross(h.net)));
+    const paxTotal = s.adults + s.children.length + s.infants;
+
+    const matrix = this.matrixData();
+    const mMin = Math.min.apply(null, matrix.map((d) => d.value));
+    const mMax = Math.max.apply(null, matrix.map((d) => d.value));
+    const cheapDay = matrix.find((d) => d.value === mMin);
+
+    const planeIcon = this.icon(["M4 15.5 20 9l-1.2 3.6-4.3 1.6-2.2 4.9-1.4-3.9", "M4 19.5h16"]);
+    const bedIcon = this.icon(["M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12"]);
+
+    const pill = (on) => ({ bg: on ? "var(--surface)" : "transparent", fg: on ? "var(--text)" : "var(--text-3)" });
+    const chip = (on) => ({
+      bg: on ? "var(--accent-soft)" : "transparent",
+      fg: on ? "var(--accent)" : "var(--text-2)",
+      border: on ? "var(--accent-border)" : "var(--border)",
+    });
+    const tabApp = pill(s.tab === "app"), tabSys = pill(s.tab === "system");
+    const pE = pill(s.phase === "empty"), pL = pill(s.phase === "loading"), pR = pill(s.phase === "results");
+    const tR = pill(trip === "round"), tO = pill(trip === "oneway"), tM = pill(trip === "multi");
+    const f0 = chip(s.flex === 0), f2 = chip(s.flex === 2), f5 = chip(s.flex === 5), f30 = chip(s.flex === 30);
+
+    const codeChips = (seg, i, side) => seg[side].map((code, ci) => ({
+      code,
+      remove: () => this.setSegments((list) => {
+        if (list[i][side].length > 1) list[i][side].splice(ci, 1);
+        return list;
+      }),
+    }));
+    const draftKey = (side) => (side === "from" ? "fromDraft" : "toDraft");
+    const commit = (i, side) => this.setSegments((list) => {
+      const dk = draftKey(side);
+      const v = (list[i][dk] || "").trim().toUpperCase().slice(0, 3);
+      if (v.length === 3 && list[i][side].indexOf(v) === -1) list[i][side].push(v);
+      list[i][dk] = "";
+      return list;
+    });
+
+    return {
+      theme,
+      isApp: s.tab === "app",
+      isSystem: s.tab === "system",
+      isResults: results,
+      isLoading: s.phase === "loading",
+      isEmpty: s.phase === "empty",
+      isMulti: trip === "multi",
+      modalOpen: s.modalOpen,
+      showMatrixCard: results && (this.props.showMatrix ?? true),
+
+      themeIcon: dark
+        ? this.icon(["M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6.2 6.2l1.4 1.4M16.4 16.4l1.4 1.4M17.8 6.2l-1.4 1.4M7.6 16.4l-1.4 1.4", "M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6"], 16)
+        : this.icon(["M20 14.5A8.2 8.2 0 0 1 9.5 4 8.3 8.3 0 1 0 20 14.5z"], 16),
+      searchIcon: this.icon(["M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM16 16l3.5 3.5"], 15),
+      searchLabel: s.phase === "loading" ? "Buscando…" : "Buscar",
+      markupLabel: this.markup + "%",
+
+      tabAppBg: tabApp.bg, tabAppFg: tabApp.fg,
+      tabSysBg: tabSys.bg, tabSysFg: tabSys.fg,
+      pEmptyBg: pE.bg, pEmptyFg: pE.fg,
+      pLoadBg: pL.bg, pLoadFg: pL.fg,
+      pResBg: pR.bg, pResFg: pR.fg,
+      tRoundBg: tR.bg, tRoundFg: tR.fg,
+      tOneBg: tO.bg, tOneFg: tO.fg,
+      tMultiBg: tM.bg, tMultiFg: tM.fg,
+      flex0Bg: f0.bg, flex0Fg: f0.fg, flex0Border: f0.border,
+      flex2Bg: f2.bg, flex2Fg: f2.fg, flex2Border: f2.border,
+      flex5Bg: f5.bg, flex5Fg: f5.fg, flex5Border: f5.border,
+      flex30Bg: f30.bg, flex30Fg: f30.fg, flex30Border: f30.border,
+
+      cabins: [
+        { id: "economy", label: "Economy" },
+        { id: "premium", label: "Premium" },
+        { id: "business", label: "Business" },
+      ].map((c) => {
+        const st = chip(s.cabin === c.id);
+        return { label: c.label, bg: st.bg, fg: st.fg, border: st.border, pick: () => this.setState({ cabin: c.id }) };
+      }),
+
+      paxLabel: (() => {
+        const p = [s.adults + (s.adults === 1 ? " adulto" : " adultos")];
+        if (s.children.length) p.push(s.children.length + (s.children.length === 1 ? " niño" : " niños"));
+        if (s.infants) p.push(s.infants + (s.infants === 1 ? " infante" : " infantes"));
+        return p.join(" · ");
+      })(),
+      paxOpen: s.paxOpen,
+      togglePax: () => this.setState({ paxOpen: !s.paxOpen }),
+      paxRows: [
+        {
+          label: "Adultos", hint: "12 años o más", count: s.adults,
+          inc: () => this.setState({ adults: Math.min(9, s.adults + 1) }),
+          dec: () => this.setState({ adults: Math.max(1, s.adults - 1) }),
+        },
+        {
+          label: "Niños", hint: "2 a 11 años", count: s.children.length,
+          inc: () => this.setState({ children: s.children.concat([8]).slice(0, 6) }),
+          dec: () => this.setState({ children: s.children.slice(0, Math.max(0, s.children.length - 1)) }),
+        },
+        {
+          label: "Infantes", hint: "menores de 2 años, en falda", count: s.infants,
+          inc: () => this.setState({ infants: Math.min(s.adults, s.infants + 1) }),
+          dec: () => this.setState({ infants: Math.max(0, s.infants - 1) }),
+        },
+      ],
+      hasMinors: s.children.length > 0,
+      minorAges: s.children.map((age, i) => ({
+        label: "Niño " + (i + 1),
+        age: age + " a",
+        inc: () => this.setState({ children: s.children.map((v, j) => (j === i ? Math.min(11, v + 1) : v)) }),
+        dec: () => this.setState({ children: s.children.map((v, j) => (j === i ? Math.max(2, v - 1) : v)) }),
+      })),
+
+      segments: segs.map((seg, i) => ({
+        fromLabel: trip === "multi" ? "Origen · tramo " + (i + 1) : "Origen",
+        toLabel: trip === "multi" ? "Destino · tramo " + (i + 1) : "Destino",
+        fromNames: this.names(seg.from),
+        toNames: this.names(seg.to),
+        fromCodes: codeChips(seg, i, "from"),
+        toCodes: codeChips(seg, i, "to"),
+        fromDraft: seg.fromDraft || "",
+        toDraft: seg.toDraft || "",
+        onFromDraft: (e) => this.setSegments((list) => { list[i].fromDraft = e.target.value; return list; }),
+        onToDraft: (e) => this.setSegments((list) => { list[i].toDraft = e.target.value; return list; }),
+        onFromKey: (e) => { if (e.key === "Enter" || e.key === "," || e.key === " ") { e.preventDefault(); commit(i, "from"); } },
+        onToKey: (e) => { if (e.key === "Enter" || e.key === "," || e.key === " ") { e.preventDefault(); commit(i, "to"); } },
+        swap: () => this.setSegments((list) => { const t = list[i].from; list[i].from = list[i].to; list[i].to = t; return list; }),
+        dateLabel: trip === "round" && i === 0 ? "Ida y vuelta" : "Fecha",
+        dateValue: trip === "round" && i === 0 ? seg.date + " – 19 oct" : seg.date,
+        removable: trip === "multi" && segs.length > 1,
+        remove: () => this.setSegments((list) => { list.splice(i, 1); return list; }),
+      })),
+      addSegment: () => this.setSegments((list) => {
+        const last = list[list.length - 1];
+        list.push({ from: last.to.slice(0, 1), to: ["GRU"], date: (12 + list.length * 4) + " oct", fromDraft: "", toDraft: "" });
+        return list;
+      }),
+      setRound: () => this.setState({ tripType: "round" }),
+      setOneWay: () => this.setState({ tripType: "oneway" }),
+      setMulti: () => this.setState({ tripType: "multi" }),
+
+      matrixMonth: "octubre 2026 · salida desde " + segs[0].from.join("/"),
+      matrix: matrix.map((d, i) => {
+        const on = d.day === s.matrixDay;
+        const rel = (d.value - mMin) / Math.max(1, mMax - mMin);
+        const cheap = d.value === mMin;
+        let bg = "var(--surface-2)", border = "var(--border)", priceColor = "var(--text-2)";
+        let dayColor = "var(--text)", dowColor = "var(--text-3)";
+        if (rel > 0.72) { bg = "var(--surface)"; border = "var(--border)"; priceColor = "var(--text-3)"; dayColor = "var(--text-2)"; }
+        else if (rel < 0.28) { bg = "var(--accent-soft)"; border = "var(--accent-border)"; priceColor = "var(--text)"; }
+        if (cheap) { bg = "var(--accent)"; border = "var(--accent)"; priceColor = "var(--accent-fg)"; dayColor = "var(--accent-fg)"; dowColor = "var(--accent-fg)"; }
+        if (on && !cheap) { border = "var(--accent)"; }
+        return {
+          day: d.day, dow: d.dow, price: new Intl.NumberFormat("es-AR").format(d.value),
+          bg, border, priceColor, dayColor, dowColor, delay: i * 14 + "ms",
+          pick: () => this.setState({ matrixDay: d.day }),
+        };
+      }),
+      matrixHint: "Mínimo el " + cheapDay.day + " de octubre a " + this.money(mMin) + " · " + this.money(mMax - mMin) + " de diferencia contra la fecha más caro del mes. Precio por adulto, ida y vuelta.",
+
+      m1Value: results ? cheapDay.day + " oct" : "—",
+      m1Sub: results ? this.money(mMin) + " · por adulto" : "sin datos",
+      m2Value: results ? this.money(cheapestFlight) : "—",
+      m2Sub: results ? "Avianca · 1 escala · BOG" : "sin datos",
+      m3Value: results ? this.money(cheapestHotel) : "—",
+      m3Sub: results ? "Posada del Sol · 7 noches" : "sin datos",
+      totalValue: results ? new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(total) : "—",
+      totalSub: results ? "vuelo " + this.money(flight ? flight.price : 0) + " + hotel " + this.money(hotelGross) : "elegí un vuelo y un hotel",
+      totalFmt: results ? this.money(total) : "US$ —",
+
+      flightsCount: results ? this.FLIGHTS.length + " opciones" : "",
+      hotelsCount: results ? this.HOTELS.length + " tarifas" : "",
+
+      flights: this.FLIGHTS.map((f, i) => {
+        const on = f.id === s.flightId;
+        const open = f.id === s.expandedFlight;
+        const timeline = [];
+        f.legs.forEach((l, li) => {
+          timeline.push({
+            isLeg: true, isLayover: false,
+            dep: l.dep, arr: l.arr,
+            fromLine: l.from + " · " + (this.AIRPORTS[l.from] || l.from),
+            midLine: f.carrier + " " + l.flight + " · " + l.aircraft + " · " + l.dur + " · " + l.cls,
+            toLine: l.to + " · " + (this.AIRPORTS[l.to] || l.to),
+          });
+          const lay = f.layovers[li];
+          if (lay) timeline.push({ isLeg: false, isLayover: true, text: "Escala en " + lay.at + " · " + lay.dur + " · " + lay.note });
+        });
+        return {
+          code: f.code,
+          times: f.times,
+          meta: f.carrier + " · " + (f.stops === 0 ? "Directo" : f.stops + " escala") + " · " + f.duration + " · " + f.fare,
+          price: this.money(f.price),
+          perPax: this.money(f.price / Math.max(1, s.adults + s.children.length)) + " por pasajero",
+          isCheapest: f.price === cheapestFlight,
+          border: on ? "var(--accent)" : "var(--border)",
+          bg: on ? "var(--accent-soft)" : "var(--surface)",
+          delay: i * 45 + "ms",
+          chevron: open ? "rotate(180deg)" : "rotate(0deg)",
+          expanded: open,
+          tags: f.tags.map((t) => ({ label: t })),
+          timeline,
+          fareNote: f.fareNote,
+          ctaLabel: on ? "Vuelo elegido" : "Elegir este vuelo",
+          ctaBg: on ? "var(--surface-2)" : "var(--accent)",
+          ctaFg: on ? "var(--text-2)" : "var(--accent-fg)",
+          select: () => this.setState({ flightId: f.id }),
+          toggle: () => this.setState({ expandedFlight: open ? null : f.id }),
+        };
+      }),
+
+      hotels: this.HOTELS.map((h, i) => {
+        const on = h.id === s.hotelId;
+        const open = h.id === s.expandedHotel;
+        const activeRoom = on && room ? room.id : h.rooms[0].id;
+        return {
+          name: h.name,
+          stars: "★".repeat(h.stars),
+          meta: h.meta,
+          net: this.money(on ? hotelNet : h.net),
+          gross: this.money(this.gross(on ? hotelNet : h.net)),
+          border: on ? "var(--accent)" : "var(--border)",
+          bg: on ? "var(--accent-soft)" : "var(--surface)",
+          delay: i * 45 + "ms",
+          chevron: open ? "rotate(180deg)" : "rotate(0deg)",
+          expanded: open,
+          location: h.location,
+          score: h.score,
+          policy: h.policy,
+          amenities: h.amenities.map((a) => ({ label: a })),
+          rooms: h.rooms.map((r) => {
+            const rOn = r.id === activeRoom && on;
+            return {
+              name: r.name, detail: r.detail,
+              net: this.money(r.net), gross: this.money(this.gross(r.net)),
+              border: rOn ? "var(--accent)" : "var(--border)",
+              bg: rOn ? "var(--accent-soft)" : "var(--surface)",
+              pick: () => this.setState({ hotelId: h.id, roomId: r.id }),
+            };
+          }),
+          ctaLabel: on ? "Hotel elegido" : "Elegir este hotel",
+          ctaBg: on ? "var(--surface-2)" : "var(--accent)",
+          ctaFg: on ? "var(--text-2)" : "var(--accent-fg)",
+          select: () => this.setState({ hotelId: h.id, roomId: h.rooms[0].id }),
+          toggle: () => this.setState({ expandedHotel: open ? null : h.id }),
+        };
+      }),
+
+      skeletons: [
+        { w1: "62%", w2: "40%" },
+        { w1: "48%", w2: "56%" },
+        { w1: "70%", w2: "34%" },
+        { w1: "54%", w2: "46%" },
+        { w1: "40%", w2: "62%" },
+      ],
+
+      selFlightIcon: planeIcon,
+      selHotelIcon: bedIcon,
+      selFlightLabel: results && flight ? flight.carrier + " · " + this.money(flight.price) : "Ningún vuelo elegido",
+      selHotelLabel: results && hotel ? hotel.name + " · " + this.money(hotelGross) : "Ningún hotel elegido",
+
+      quoteSubtitle: segs[0].from.join("/") + " → " + segs[0].to.join("/") + " · " + (trip === "round" ? segs[0].date + " – 19 oct" : segs[0].date) + " · " + paxTotal + (paxTotal === 1 ? " pasajero" : " pasajeros"),
+      quoteLines: [
+        {
+          icon: planeIcon,
+          title: flight ? flight.carrier + " · " + flight.fare : "Vuelo",
+          meta: flight ? segs[0].from.join("/") + " → " + segs[0].to.join("/") + " · " + (flight.stops === 0 ? "directo" : flight.stops + " escala") + " · " + flight.duration : "",
+          price: this.money(flight ? flight.price : 0),
+          note: "tarifa neta = final",
+        },
+        {
+          icon: bedIcon,
+          title: hotel ? hotel.name : "Hotel",
+          meta: hotel && room ? room.name + " · " + room.detail : "",
+          price: this.money(hotelGross),
+          note: "neto " + this.money(hotelNet),
+        },
+      ],
+      profitLine: "Ganancia de la agencia " + this.money(profit) + " · margen " + this.markup + "%",
+
+      tokens: [
+        { role: "Fondo", name: "--bg", value: "var(--bg)", light: "#F4F3F1", dark: "#0A0A09" },
+        { role: "Superficie", name: "--surface", value: "var(--surface)", light: "#FFFFFF", dark: "#131312" },
+        { role: "Superficie 2", name: "--surface-2", value: "var(--surface-2)", light: "#F0EFEC", dark: "#1B1B1A" },
+        { role: "Borde", name: "--border", value: "var(--border)", light: "#E3E1DC", dark: "#262625" },
+        { role: "Texto primario", name: "--text", value: "var(--text)", light: "#0B0B0A", dark: "#F6F5F2" },
+        { role: "Texto secundario", name: "--text-2", value: "var(--text-2)", light: "#5E5D59", dark: "#A3A19B" },
+        { role: "Texto terciario", name: "--text-3", value: "var(--text-3)", light: "#93918B", dark: "#74726C" },
+        { role: "Acento (tinta)", name: "--accent", value: "var(--accent)", light: "#121211", dark: "#F6F5F2" },
+        { role: "Acento suave", name: "--accent-soft", value: "var(--accent-soft)", light: "#EDECEA", dark: "#1F1F1D" },
+        { role: "Éxito", name: "--success", value: "var(--success)", light: "#2F6250", dark: "#86B7A2" },
+        { role: "Neutro alerta", name: "--warn", value: "var(--warn)", light: "#6C6963", dark: "#A9A69F" },
+        { role: "Overlay", name: "--overlay", value: "var(--overlay)", light: "rgba(11,11,10,.36)", dark: "rgba(3,3,3,.66)" },
+      ],
+
+      typeScale: [
+        { sample: "US$ 1.542", size: "44px", weight: 720, tracking: "-.035em", spec: "display / 44 · 720" },
+        { sample: "Presupuesto total", size: "30px", weight: 700, tracking: "-.03em", spec: "title-lg / 30 · 700" },
+        { sample: "Métrica destacada", size: "26px", weight: 680, tracking: "-.025em", spec: "metric / 26 · 680" },
+        { sample: "Precio de resultado", size: "16.5px", weight: 660, tracking: "-.02em", spec: "price / 16.5 · 660" },
+        { sample: "Título de sección", size: "14.5px", weight: 650, tracking: "-.01em", spec: "heading / 14.5 · 650" },
+        { sample: "Cuerpo e inputs", size: "13.5px", weight: 500, tracking: "0", spec: "body / 13.5 · 500" },
+        { sample: "Dato secundario", size: "12px", weight: 400, tracking: "0", spec: "caption / 12 · 400" },
+        { sample: "ETIQUETA", size: "11px", weight: 650, tracking: ".09em", spec: "label / 11 · 650 · caps" },
+      ],
+
+      radii: [
+        { label: "Card / panel", value: "20px" },
+        { label: "Card de métrica", value: "18px" },
+        { label: "Fila de resultado", value: "14px" },
+        { label: "Celda de matriz", value: "12px" },
+        { label: "Botón y chip (píldora)", value: "999px" },
+      ],
+
+      spacing: [4, 8, 12, 16, 20, 24, 32, 40].map((n) => ({ value: n + "px", label: n })),
+
+      demoRows: [0, 1, 2].map((i) => ({ delay: i * 45 + "ms", key: s.demoKey + "-" + i })),
+      replayDemo: () => this.setState((p) => ({ demoKey: p.demoKey + 1 })),
+      demoExpanded: s.demoExpanded,
+      demoChevron: s.demoExpanded ? "rotate(180deg)" : "rotate(0deg)",
+      toggleDemoExpand: () => this.setState({ demoExpanded: !s.demoExpanded }),
+
+      toggleTheme: () => this.setState({ theme: dark ? "light" : "dark" }),
+      showApp: () => this.setState({ tab: "app" }),
+      showSystem: () => this.setState({ tab: "system" }),
+      setEmpty: () => this.setState({ phase: "empty" }),
+      setLoading: () => this.setState({ phase: "loading" }),
+      setResults: () => this.setState({ phase: "results" }),
+      runSearch: () => {
+        this.setState({ phase: "loading", paxOpen: false });
+        clearTimeout(this._t);
+        this._t = setTimeout(() => this.setState({ phase: "results" }), 1100);
+      },
+      incMarkup: () => this.setState({ markup: Math.min(60, this.markup + 1) }),
+      decMarkup: () => this.setState({ markup: Math.max(0, this.markup - 1) }),
+      setFlex0: () => this.setState({ flex: 0 }),
+      setFlex2: () => this.setState({ flex: 2 }),
+      setFlex5: () => this.setState({ flex: 5 }),
+      setFlex30: () => this.setState({ flex: 30 }),
+      openModal: () => this.setState({ modalOpen: true }),
+      closeModal: () => this.setState({ modalOpen: false }),
+    };
+  }
+}
+</script>
+</body>
+</html>

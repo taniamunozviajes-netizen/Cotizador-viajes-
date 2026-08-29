@@ -1,0 +1,41 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files — NUNCA commitear las API keys
+.env
+.env.local
+.env*.local
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# Settings de runtime del panel (/configuracion)
+.runtime-settings.json
+
+# Python sidecars — venv y caches (pesados, no versionar)
+services/**/.venv/
+**/__pycache__/
+*.pyc
+
+# graphify — artefactos generados del grafo de conocimiento (pesados)
+/graphify-out/
+
+# archivos de diseño empaquetados
+*.zip

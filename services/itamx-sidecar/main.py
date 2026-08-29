@@ -1,0 +1,291 @@
+"""
+Sidecar HTTP de itamx (ITA Matrix) para el Cotizador.
+
+Usa itamx como LIBRERÍA (no el CLI): `itamx.client.MatrixClient` hace una sola
+llamada HTTP por búsqueda (con caché en disco), y soporta `currency` y
+`sales_city` (punto de venta). Esto último es la razón del refactor: el CLI
+`flex` NO exponía currency/sales-city, pero la librería core SÍ. Así el
+calendario también sale en USD + POS elegido.
+
+Endpoints:
+  POST /search    -> { itineraries: [...] }  (una búsqueda por fecha)
+  POST /calendar  -> { days: [{date, price, currency, carrier}] }  (rango de fechas,
+                     una llamada por fecha en paralelo)
+
+Precio de REFERENCIA (Google Flights / ITA Matrix): NO reservable.
+
+Instalar y correr (ver README):
+  # itamx entra como dependencia del proyecto (pyproject.toml, git)
+  uv run python main.py            # http://127.0.0.1:8790
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+from itamx.client import MatrixClient
+from itamx.core import serialize_solution, sorted_solutions
+from itamx.keyfetch import get_api_key
+from itamx.search_builder import build_pax_count, build_trip_slices
+
+app = FastAPI(title="itamx sidecar", version="2.0.0")
+
+# Concurrencia del calendario (búsquedas Matrix simultáneas).
+CAL_WORKERS = int(os.environ.get("ITAMX_CAL_WORKERS", "8"))
+
+# Cabina del dominio -> cabina de Matrix.
+CABIN_MAP = {
+    "economy": "COACH",
+    "premium_economy": "PREMIUM_COACH",
+    "business": "BUSINESS",
+    "first": "FIRST",
+}
+
+_DESIGNATOR = re.compile(r"^([A-Z0-9]{2})\s*(\d+)$")
+
+
+class SearchRequest(BaseModel):
+    origin: str
+    destination: str
+    departureDate: str
+    returnDate: str | None = None
+    adults: int = 1
+    children: int = 0
+    infantsInSeat: int = 0
+    infantsOnLap: int = 0
+    cabinClass: str = "economy"
+    maxStops: int | None = None
+    market: str | None = None  # no usado (compat)
+    currency: str = "USD"
+    salesCity: str | None = None
+
+
+class CalendarRequest(BaseModel):
+    origin: str
+    destination: str
+    startDate: str
+    days: int = 30
+    cabinClass: str = "economy"
+    maxStops: int | None = None
+    stayDays: int | None = None  # largo del viaje (round-trip); None/0 = one-way
+    adults: int = 1
+    currency: str = "USD"
+    salesCity: str | None = None
+
+
+# --- helpers de normalización ----------------------------------------------
+
+def _local_dt(value: Any) -> str:
+    """'2026-09-10T13:10-03:00' -> '2026-09-10T13:10:00' (local, sin zona)."""
+    if not value:
+        return ""
+    s = str(value)
+    if "T" not in s:
+        return s
+    date, _, time = s.partition("T")
+    m = re.match(r"(\d{2}:\d{2}(?::\d{2})?)", time)
+    hhmm = m.group(1) if m else time
+    if len(hhmm) == 5:
+        hhmm += ":00"
+    return f"{date}T{hhmm}"
+
+
+def _split_designator(desig: str) -> tuple[str, str | None]:
+    m = _DESIGNATOR.match((desig or "").strip())
+    if m:
+        return m.group(1), m.group(2)
+    return (desig or "")[:2].upper(), None
+
+
+def _currency_of(display: Any) -> str | None:
+    m = re.match(r"\s*([A-Za-z]{3})", str(display or ""))
+    return m.group(1).upper() if m else None
+
+
+def _shift_date(date_str: str, days: int) -> str:
+    y, m, d = map(int, date_str.split("-"))
+    return (dt.date(y, m, d) + dt.timedelta(days=days)).isoformat()
+
+
+def _leg(sl: dict[str, Any]) -> dict[str, Any]:
+    flights = sl.get("flights") or []
+    carrier_code, fno = _split_designator(str(flights[0])) if flights else ("", None)
+    dur = sl.get("duration_minutes")
+    return {
+        "carrier": carrier_code or "—",
+        "durationMinutes": dur,
+        "stops": sl.get("stops", max(0, len(flights) - 1)),
+        "segments": [
+            {
+                "from": sl.get("source"),
+                "to": sl.get("destination"),
+                "departsAt": _local_dt(sl.get("departure")),
+                "arrivesAt": _local_dt(sl.get("arrival")),
+                "carrier": carrier_code,
+                "operatingCarrier": None,
+                "flightNumber": fno,
+                "aircraft": None,
+                "durationMinutes": dur,
+            }
+        ],
+    }
+
+
+# --- búsqueda con la librería ----------------------------------------------
+
+def _do_search(
+    client: MatrixClient,
+    *,
+    origin: str,
+    destination: str,
+    depart: str,
+    ret: str | None,
+    cabin: str,
+    max_stops: int | None,
+    adults: int,
+    children: int = 0,
+    infants_seat: int = 0,
+    infants_lap: int = 0,
+    currency: str | None,
+    sales_city: str | None,
+    page_size: int,
+) -> list[dict[str, Any]]:
+    slices = build_trip_slices(
+        origin=origin.upper(), destination=destination.upper(), depart=depart, ret=ret
+    )
+    pax = build_pax_count(
+        adults=max(1, adults),
+        children=children,
+        infants_seat=infants_seat,
+        infants_lap=infants_lap,
+    )
+    # Matrix NO acepta sorts="price" (error "cannot sort by price"): se pide
+    # "default" y el orden por precio se hace del lado cliente (sorted_solutions).
+    raw = client.search(
+        slices=slices,
+        pax=pax,
+        cabin=cabin,
+        max_stops=max_stops,
+        page_size=page_size,
+        currency=currency or None,
+        sales_city=sales_city or None,
+        sorts="default",
+    )
+    if isinstance(raw, dict) and raw.get("error"):
+        raise RuntimeError(str(raw["error"].get("message", "matrix error"))[:200])
+    _, sols = sorted_solutions(raw, sort="price")
+    return [serialize_solution(s) for s in sols]
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    return {"ok": True, "itamx": True, "mode": "library"}
+
+
+@app.post("/search")
+def search(req: SearchRequest) -> dict[str, Any]:
+    cabin = CABIN_MAP.get(req.cabinClass, "COACH")
+    try:
+        with MatrixClient() as client:
+            sols = _do_search(
+                client,
+                origin=req.origin,
+                destination=req.destination,
+                depart=req.departureDate,
+                ret=req.returnDate,
+                cabin=cabin,
+                max_stops=req.maxStops,
+                adults=req.adults,
+                children=req.children,
+                infants_seat=req.infantsInSeat,
+                infants_lap=req.infantsOnLap,
+                currency=req.currency,
+                sales_city=req.salesCity,
+                page_size=30,
+            )
+    except Exception as exc:  # noqa: BLE001
+        return {"itineraries": [], "error": str(exc)[:300]}
+
+    itineraries = []
+    for s in sols:
+        pv = s.get("price_value")
+        slices = s.get("slices") or []
+        if not pv or pv <= 0 or not slices:
+            continue
+        itineraries.append(
+            {
+                "price": pv,
+                "currency": req.currency or _currency_of(s.get("price")),
+                "cabinClass": req.cabinClass.lower(),
+                "ref": s.get("id"),
+                "outbound": _leg(slices[0]),
+                "inbound": _leg(slices[1]) if len(slices) > 1 else None,
+            }
+        )
+    return {"itineraries": itineraries}
+
+
+@app.post("/calendar")
+def calendar(req: CalendarRequest) -> dict[str, Any]:
+    """Calendario de precios: una búsqueda Matrix por fecha, en paralelo."""
+    cabin = CABIN_MAP.get(req.cabinClass, "COACH")
+    days = max(1, min(req.days, 60))
+    dates = [_shift_date(req.startDate, i) for i in range(days)]
+    stay = req.stayDays if req.stayDays else 0
+
+    try:
+        get_api_key()  # calienta la key (evita fetch concurrente en cada hilo)
+        with MatrixClient() as client:
+
+            def one(depart: str) -> dict[str, Any] | None:
+                ret = _shift_date(depart, stay) if stay else None
+                try:
+                    sols = _do_search(
+                        client,
+                        origin=req.origin,
+                        destination=req.destination,
+                        depart=depart,
+                        ret=ret,
+                        cabin=cabin,
+                        max_stops=req.maxStops,
+                        adults=req.adults,
+                        currency=req.currency,
+                        sales_city=req.salesCity,
+                        page_size=1,
+                    )
+                except Exception:  # noqa: BLE001
+                    return None
+                if not sols:
+                    return None
+                best = sols[0]
+                pv = best.get("price_value")
+                if not pv or pv <= 0:
+                    return None
+                carriers = best.get("carriers") or []
+                return {
+                    "date": depart,
+                    "price": float(pv),
+                    "currency": req.currency or _currency_of(best.get("price")),
+                    "carrier": carriers[0] if carriers else None,
+                }
+
+            with ThreadPoolExecutor(max_workers=max(1, CAL_WORKERS)) as ex:
+                rows = [r for r in ex.map(one, dates) if r is not None]
+    except Exception as exc:  # noqa: BLE001
+        return {"days": [], "error": str(exc)[:300]}
+
+    return {"days": rows}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.environ.get("ITAMX_SIDECAR_PORT", "8790"))
+    uvicorn.run(app, host="127.0.0.1", port=port)

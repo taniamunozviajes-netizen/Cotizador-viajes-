@@ -1,0 +1,1627 @@
+/* ============================================================
+   Travel One · Cotizador — Sistema de diseño (monocromo)
+   Portado del mockup Desing/Cotizador de Viajes.dc.html
+   Tinta negra sobre blanco cálido, superficies planas,
+   radios amplios, movimiento corto con salida suave.
+   ============================================================ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f3f1;
+  --surface: #ffffff;
+  --surface-2: #f0efec;
+  --surface-3: #e6e4df;
+  --border: #e3e1dc;
+  --border-strong: #cdcac4;
+  --text: #0b0b0a;
+  --text-2: #5e5d59;
+  --text-3: #93918b;
+  --accent: #121211;
+  --accent-hover: #000000;
+  --accent-soft: #edecea;
+  --accent-border: #cbc9c4;
+  --accent-fg: #ffffff;
+  --success: #2f6250;
+  --success-soft: #eaefec;
+  --warn: #6c6963;
+  --warn-soft: #eceae6;
+  --danger: #b4432f;
+  --danger-soft: #f4e9e6;
+  --shadow-hover: 0 2px 8px rgba(11, 11, 10, 0.08);
+  --skeleton-a: #eeedea;
+  --skeleton-b: #e2e0dc;
+  --overlay: rgba(11, 11, 10, 0.36);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a09;
+  --surface: #131312;
+  --surface-2: #1b1b1a;
+  --surface-3: #242422;
+  --border: #262625;
+  --border-strong: #3a3a37;
+  --text: #f6f5f2;
+  --text-2: #a3a19b;
+  --text-3: #74726c;
+  --accent: #f6f5f2;
+  --accent-hover: #ffffff;
+  --accent-soft: #1f1f1d;
+  --accent-border: #45443f;
+  --accent-fg: #0a0a09;
+  --success: #86b7a2;
+  --success-soft: #182220;
+  --warn: #a9a69f;
+  --warn-soft: #201f1d;
+  --danger: #d78a78;
+  --danger-soft: #241a17;
+  --shadow-hover: 0 2px 10px rgba(0, 0, 0, 0.55);
+  --skeleton-a: #1b1b1a;
+  --skeleton-b: #242422;
+  --overlay: rgba(3, 3, 3, 0.66);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), "Public Sans", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  transition: background 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  color: var(--accent-hover);
+}
+
+.mono {
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Animaciones ---------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes expand {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes cellIn {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: -320px 0;
+  }
+  to {
+    background-position: 320px 0;
+  }
+}
+
+/* ============================================================
+   Header
+   ============================================================ */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 32px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* Control de margen global (pill con - / valor / +) */
+.markup-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.markup-control .label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.markup-control .value {
+  min-width: 52px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Botón circular chico (steppers, tema, cerrar) */
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1), transform 90ms ease-out;
+}
+.icon-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.icon-btn:active {
+  transform: scale(0.94);
+}
+.icon-btn.sm {
+  width: 26px;
+  height: 26px;
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+/* Segmented control / tabs pill */
+.segmented {
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.segmented button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-2);
+  transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.segmented button:hover {
+  color: var(--text);
+}
+.segmented button.on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.segmented.sm button {
+  padding: 6px 13px;
+  font-size: 12px;
+  font-weight: 570;
+}
+
+/* ============================================================
+   Layout de página
+   ============================================================ */
+.page {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 26px 32px 90px;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  margin-bottom: 18px;
+}
+.page-head h1 {
+  margin: 0 0 4px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+}
+.page-head p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+/* ============================================================
+   Superficies / tarjetas
+   ============================================================ */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 16px 20px 18px;
+  margin-bottom: 14px;
+}
+.card.pad {
+  padding: 20px;
+}
+.card.flush {
+  padding: 0;
+  overflow: hidden;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 15px 18px 13px;
+  border-bottom: 1px solid var(--border);
+}
+.card-head .title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.card-head h2 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.card-head .count {
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.card-head .hint {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+h1 {
+  font-size: 24px;
+  margin: 0 0 4px;
+}
+h2 {
+  font-size: 14.5px;
+  margin: 0 0 12px;
+}
+
+.subtitle {
+  color: var(--text-2);
+  margin: 0 0 20px;
+  font-size: 13.5px;
+}
+
+.section-label {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* ============================================================
+   Formularios
+   ============================================================ */
+.grid {
+  display: grid;
+  gap: 12px;
+}
+.grid-form {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+}
+
+label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+
+input,
+select {
+  width: 100%;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  font-size: 13.5px;
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+input:hover,
+select:hover {
+  border-color: var(--text-3);
+}
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+input[type="date"] {
+  color-scheme: light dark;
+}
+
+/* ---------- Campo de fecha con calendario propio (DateField) ---------- */
+.dp {
+  position: relative;
+}
+.dp-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+button.dp-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+button.dp-trigger:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--text-3);
+}
+button.dp-trigger:active {
+  transform: none;
+}
+button.dp-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+button.dp-trigger svg {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+.dp-trigger.placeholder .dp-value {
+  color: var(--text-3);
+}
+.dp-value {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dp-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 288px;
+  max-width: min(288px, calc(100vw - 40px));
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(11, 11, 10, 0.14);
+  animation: dpIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+[data-theme="dark"] .dp-pop {
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+}
+@keyframes dpIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.dp-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.dp-title {
+  font-size: 13px;
+  font-weight: 650;
+}
+button.dp-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+button.dp-nav:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+button.dp-nav:active {
+  transform: none;
+}
+.dp-dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.dp-dow span {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.dp-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+button.dp-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+button.dp-day:hover:not(:disabled):not(.selected) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+button.dp-day:active {
+  transform: none;
+}
+button.dp-day:disabled {
+  color: var(--text-3);
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.dp-day.empty {
+  background: transparent;
+  pointer-events: none;
+}
+.dp-day.today:not(.selected) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+button.dp-day.selected {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 650;
+}
+
+/* ---------- Filtros de vuelos ---------- */
+.filters {
+  border-bottom: 1px solid var(--border);
+}
+.filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 14px;
+  padding: 14px 18px;
+}
+.filters-row .fld {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.filters-row .fld select,
+.filters-row .fld input {
+  width: 150px;
+  height: 38px;
+  font-size: 13px;
+}
+.filters-row .fld select {
+  width: 140px;
+}
+.filters-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 7px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11px;
+  font-weight: 700;
+}
+.filters-more {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 22px;
+  padding: 4px 18px 18px;
+  animation: dpIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.filters-more .fgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.filters-more .fgroup > label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.filter-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+@media (max-width: 640px) {
+  .filters-more {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filters-actions {
+    margin-left: 0;
+  }
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.checkbox-row input {
+  width: auto;
+  height: auto;
+  accent-color: var(--accent);
+}
+
+/* ---------- Botones ---------- */
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 999px;
+  padding: 0 24px;
+  height: 44px;
+  font-size: 13.5px;
+  font-weight: 620;
+  background: var(--accent);
+  color: var(--accent-fg);
+  transition: background 150ms cubic-bezier(0.2, 0, 0, 1),
+    transform 90ms ease-out;
+}
+button:hover {
+  background: var(--accent-hover);
+}
+button:active {
+  transform: scale(0.97);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button:disabled:active {
+  transform: none;
+}
+
+button.secondary {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+button.secondary:hover {
+  background: var(--surface-2);
+}
+
+button.ghost {
+  background: transparent;
+  color: var(--text-2);
+  border: 1px solid var(--border-strong);
+}
+button.ghost:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+button.link {
+  background: transparent;
+  color: var(--text-2);
+  height: auto;
+  padding: 4px 8px;
+  font-weight: 550;
+  font-size: 12px;
+}
+button.link:hover {
+  background: transparent;
+  color: var(--accent);
+}
+
+button.sm {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.btn-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  align-items: center;
+}
+
+/* Bloque de opciones avanzadas */
+.advanced {
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+code {
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+/* ---------- Chips / pills seleccionables ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  background: var(--surface);
+  color: var(--text-2);
+  height: auto;
+  transition: all 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.chip:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.chip.on {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+.chip.on:hover {
+  background: var(--accent-hover);
+}
+
+/* Code chip (IATA / referencias mono) */
+.code-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+/* ---------- Badges ---------- */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.badge.cheapest {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* ============================================================
+   Mensajes
+   ============================================================ */
+.error {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  padding: 12px 16px;
+  border-radius: 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+
+.muted {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.muted-3 {
+  color: var(--text-3);
+}
+
+.empty {
+  padding: 56px 24px 60px;
+  text-align: center;
+  animation: fade 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.empty .icon {
+  width: 46px;
+  height: 46px;
+  margin: 0 auto;
+  border-radius: 14px;
+  border: 1px dashed var(--border-strong);
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+.empty .t1 {
+  margin-top: 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.empty .t2 {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+/* ============================================================
+   Métricas
+   ============================================================ */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.35fr);
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.metric {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 16px 18px;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.metric:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+}
+.metric .k {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-2);
+}
+.metric .v {
+  margin-top: 10px;
+  font-size: 26px;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.metric .s {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.metric.total {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.metric.total .v {
+  font-size: 40px;
+  font-weight: 720;
+  letter-spacing: -0.035em;
+}
+
+/* ============================================================
+   Resultados (vuelos / hoteles) — filas expandibles
+   ============================================================ */
+.rows {
+  padding: 8px;
+}
+.row {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 14px;
+  margin-bottom: 6px;
+  animation: rise 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.row.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.row-main {
+  display: grid;
+  gap: 14px;
+  align-items: center;
+  padding: 13px 12px;
+  cursor: pointer;
+  border-radius: 14px;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.row-main:hover {
+  transform: translateY(-2px);
+}
+.flight-main {
+  grid-template-columns: 44px 1fr auto 22px;
+}
+.hotel-main {
+  grid-template-columns: 1fr auto 22px;
+}
+
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.row-meta {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-price {
+  text-align: right;
+}
+.row-price .p {
+  font-size: 16.5px;
+  font-weight: 660;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.row-price .sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* neto / cliente (hoteles) */
+.pricepair {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 16px;
+}
+.pricepair .col {
+  text-align: right;
+}
+.pricepair .cap {
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.pricepair .cap.accent {
+  color: var(--accent);
+  font-weight: 600;
+}
+.pricepair .net {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.pricepair .gross {
+  margin-top: 2px;
+  font-size: 16.5px;
+  font-weight: 660;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  color: var(--text-3);
+  display: grid;
+  place-items: center;
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.chevron.open {
+  transform: rotate(180deg);
+}
+
+.row-expanded {
+  padding: 4px 14px 16px;
+  animation: expand 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tagrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.tag {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.row-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.row-foot .note {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.warn {
+  color: var(--warn);
+  font-size: 11.5px;
+  margin-top: 6px;
+}
+
+/* ---------- Detalle vuelo: timeline por segmento ---------- */
+.seg {
+  display: grid;
+  grid-template-columns: 150px 20px 1fr;
+  gap: 12px;
+  padding: 8px 0;
+}
+.seg .times {
+  text-align: right;
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.seg .rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 5px;
+}
+.seg .rail .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+}
+.seg .rail .line {
+  flex: 1;
+  width: 2px;
+  background: var(--accent-border);
+  margin: 3px 0;
+}
+.seg .rail .dot.fill {
+  border: 0;
+  background: var(--accent);
+}
+.seg .info .p {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.seg .info .m {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.leg-title {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 6px 0;
+}
+.layover {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 4px 40px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.bags {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.booking-list {
+  margin: 8px 0 0;
+  padding-left: 0;
+  list-style: none;
+}
+.booking-list li {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.booking-list a {
+  color: var(--accent);
+  font-weight: 550;
+}
+.booking-list a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Detalle hotel ---------- */
+.hotel-locbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.room {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  margin-top: 6px;
+}
+
+/* ============================================================
+   Calendario de precios (estilo Google Flights, monocromático)
+   ============================================================ */
+.cal-best {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.cal-best .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--accent);
+  display: inline-block;
+}
+.cal-best strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cal-best-date {
+  color: var(--text-3);
+  margin-left: 2px;
+}
+.cal-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 22px;
+  margin-top: 16px;
+}
+.cal-month-name {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin-bottom: 10px;
+}
+.cal-dow {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.cal-dow span {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  aspect-ratio: 1 / 1;
+  min-height: 46px;
+  padding: 6px 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  animation: cellIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+button.cal-cell {
+  cursor: pointer;
+  text-align: center;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+button.cal-cell:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--accent);
+}
+.cal-cell.empty {
+  border: 0;
+  background: transparent;
+  animation: none;
+  min-height: 0;
+}
+.cal-cell.out {
+  background: transparent;
+  border-color: transparent;
+  animation: none;
+}
+.cal-cell.out .d {
+  color: var(--text-3);
+  opacity: 0.45;
+}
+.cal-cell.no-price {
+  background: var(--surface);
+  border-style: dashed;
+  border-color: var(--border);
+}
+.cal-cell .d {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.cal-cell .p {
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cal-cell .no-price .p,
+.cal-cell.no-price .p {
+  color: var(--text-3);
+}
+/* barrita de carestía relativa (crece desde abajo) */
+.cal-cell .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--border-strong);
+  transform-origin: bottom center;
+}
+/* niveles de precio */
+.cal-cell.lvl-low {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.cal-cell.lvl-low .bar {
+  background: var(--accent-border);
+}
+.cal-cell.lvl-mid {
+  background: var(--surface-2);
+}
+.cal-cell.lvl-high {
+  background: var(--surface);
+}
+.cal-cell.is-cheap {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.cal-cell.is-cheap .d,
+.cal-cell.is-cheap .p {
+  color: var(--accent-fg);
+}
+.cal-cell.is-cheap .bar {
+  background: var(--accent-fg);
+  opacity: 0.6;
+}
+.cal-cell.selected {
+  box-shadow: 0 0 0 2px var(--accent);
+  border-color: var(--accent);
+}
+
+/* ============================================================
+   Matriz ida × vuelta (grid 2-D)
+   ============================================================ */
+.mx-scroll {
+  margin-top: 16px;
+  /* Scroll en AMBOS ejes con tope de alto: la forma "mes" (hasta ~30 filas) no
+     empuja la página; con pocas filas no aparece el scroll vertical. */
+  overflow: auto;
+  max-height: 70vh;
+  padding-bottom: 4px;
+}
+.mx-grid {
+  display: grid;
+  gap: 5px;
+  min-width: min-content;
+}
+.mx-corner {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 1px;
+  padding: 4px 6px;
+  font-size: 9.5px;
+  color: var(--text-3);
+  /* Esquina fija en las DOS direcciones (cruce de encabezados): la más alta. */
+  position: sticky;
+  left: 0;
+  top: 0;
+  background: var(--surface);
+  z-index: 3;
+}
+.mx-corner .ax-ret {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.mx-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 2px 6px;
+  /* Fila de encabezado fija al hacer scroll vertical (formas grandes). */
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 2;
+}
+.mx-head .dow,
+.mx-rowhead .dow {
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.mx-head .dm,
+.mx-rowhead .dm {
+  font-size: 11px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mx-rowhead {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 8px 4px 4px;
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+button.mx-cell {
+  height: 40px;
+  padding: 0 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+button.mx-cell:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-hover);
+  border-color: var(--accent);
+}
+button.mx-cell:active {
+  transform: none;
+}
+.mx-cell:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+.mx-cell.void {
+  border-color: transparent;
+  background: transparent;
+}
+.mx-cell.lvl-low {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+.mx-cell.lvl-mid {
+  background: var(--surface-2);
+}
+.mx-cell.lvl-high {
+  background: var(--surface);
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+button.mx-cell.is-cheap {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 650;
+}
+button.mx-cell.selected {
+  box-shadow: 0 0 0 2px var(--accent);
+  border-color: var(--accent);
+}
+
+/* ============================================================
+   Resumen del presupuesto
+   ============================================================ */
+.summary-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.summary-line .price {
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+.summary-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 16px;
+}
+.summary-total .cap {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.summary-total .sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.summary-total .amount {
+  font-size: 30px;
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.profit {
+  color: var(--success);
+  font-weight: 600;
+}
+
+/* ============================================================
+   Skeletons
+   ============================================================ */
+.skel {
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-a) 0%,
+    var(--skeleton-b) 50%,
+    var(--skeleton-a) 100%
+  );
+  background-size: 320px 100%;
+  animation: shimmer 1.15s linear infinite;
+}
+
+/* ============================================================
+   Columnas de resultados
+   ============================================================ */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+/* ============================================================
+   Responsivo
+   ============================================================ */
+@media (max-width: 1180px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metric.total {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 1000px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page,
+  .app-header {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .app-header {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .markup-control .label {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  .cal-months {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+@media (max-width: 640px) {
+  .metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page,
+  .app-header {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .matrix-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .flight-main {
+    grid-template-columns: 44px 1fr auto;
+  }
+  .seg {
+    grid-template-columns: 96px 20px 1fr;
+  }
+  .cal-cell .p {
+    font-size: 9.5px;
+  }
+}

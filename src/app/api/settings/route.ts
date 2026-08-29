@@ -1,0 +1,68 @@
+/**
+ * GET/PUT /api/settings — configuración editable del panel (/configuracion).
+ *
+ * GET  → config efectiva (override del panel aplicado sobre el .env) + qué campos
+ *        están overrideados.
+ * PUT  → guarda un patch de overrides (whitelisted). Devuelve la config efectiva.
+ *
+ * Los cambios impactan de inmediato (config.ts relee el override en cada request).
+ */
+
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { agencyConfig, flightsProviders, itamxConfig } from "@/lib/config";
+import { getSettings, saveSettings } from "@/lib/settings";
+
+function effective() {
+  const agency = agencyConfig();
+  return {
+    flightsProviders: flightsProviders(),
+    markupDefaultPercent: agency.defaultMarkupPercent,
+    flightMarkupPercent: agency.defaultFlightMarkupPercent,
+    defaultMarket: agency.defaultMarket,
+    defaultCurrency: agency.defaultCurrency,
+    cacheTtlMinutes: Math.round(agency.cacheTtlMs / 60000),
+    itamxSalesCity: itamxConfig().salesCity,
+  };
+}
+
+export async function GET() {
+  return NextResponse.json({ effective: effective(), overrides: getSettings() });
+}
+
+const patchSchema = z.object({
+  flightsProviders: z.array(z.string().trim().min(1)).optional(),
+  markupDefaultPercent: z.number().min(0).max(100).optional(),
+  flightMarkupPercent: z.number().min(0).max(100).optional(),
+  defaultMarket: z.string().trim().max(4).optional(),
+  defaultCurrency: z.string().trim().max(4).optional(),
+  cacheTtlMinutes: z.number().int().min(0).max(240).optional(),
+  itamxSalesCity: z.string().trim().max(4).optional(),
+});
+
+export async function PUT(req: Request) {
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: { code: "bad_request", message: "El cuerpo no es JSON válido." } },
+      { status: 400 },
+    );
+  }
+  const parsed = patchSchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "validation_error",
+          message: "Configuración inválida.",
+          details: parsed.error.flatten().fieldErrors,
+        },
+      },
+      { status: 422 },
+    );
+  }
+  saveSettings(parsed.data);
+  return NextResponse.json({ effective: effective(), overrides: getSettings() });
+}

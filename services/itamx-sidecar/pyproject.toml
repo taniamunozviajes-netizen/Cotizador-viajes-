@@ -1,0 +1,12 @@
+[project]
+name = "itamx-sidecar"
+version = "2.0.0"
+description = "Sidecar HTTP que expone itamx (ITA Matrix) al Cotizador, vía librería"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    # itamx NO está en PyPI: se instala del repo. La librería core soporta
+    # currency y sales_city (a diferencia del CLI `flex`).
+    "itamx @ git+https://github.com/yogevkr/itamx",
+]

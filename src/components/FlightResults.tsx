@@ -1,0 +1,601 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import type { BookingOption, FlightLeg, FlightResult } from "@/lib/flights/types";
+import {
+  activeFilterCount,
+  availableAirlines,
+  defaultFilterState,
+  filterAndSortFlights,
+  TIME_SLOT_LABELS,
+  type FlightFilterState,
+  type FlightSortBy,
+  type TimeSlot,
+} from "@/lib/flights/filter";
+import {
+  connectionAirports,
+  dateOnly,
+  dayOffset,
+  formatDuration,
+  layoverMinutes,
+  legEndpoints,
+  stopsLabel,
+  timeHM,
+} from "@/lib/flights/format";
+
+function money(n: number, currency: string) {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+  }).format(n);
+}
+
+/** Nombre para mostrar del proveedor de un itinerario. */
+function providerLabel(id: string): string {
+  switch (id) {
+    case "ignav":
+      return "Ignav";
+    case "liteapi":
+      return "LiteAPI";
+    case "itamx":
+      return "ITA Matrix";
+    case "gflights":
+      return "Google Flights";
+    case "apify-gflights":
+      return "Google Flights (Apify)";
+    default:
+      return id;
+  }
+}
+
+/** Iniciales de la aerolínea para el avatar. */
+function carrierCode(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+/** Detalle segmento por segmento de un tramo (timeline vertical). */
+function LegDetail({ leg, title }: { leg: FlightLeg; title: string }) {
+  return (
+    <div>
+      <div className="leg-title">
+        {title} · {formatDuration(leg.durationMinutes)} · {stopsLabel(leg.stops)}
+      </div>
+      {leg.segments.map((s, i) => {
+        const nextSeg = leg.segments[i + 1];
+        const lay = nextSeg ? layoverMinutes(s, nextSeg) : null;
+        const arrPlus = dayOffset(dateOnly(s.departsAt), s.arrivesAt);
+        const segKey = `${s.carrier}-${s.flightNumber ?? ""}-${s.from}-${s.to}-${s.departsAt}-${i}`;
+        return (
+          <div key={segKey}>
+            <div className="seg">
+              <div className="times">
+                <div>{timeHM(s.departsAt)}</div>
+                <div style={{ marginTop: 22, color: "var(--text-3)" }}>
+                  {timeHM(s.arrivesAt)}
+                  {arrPlus > 0 ? <sup> +{arrPlus}</sup> : null}
+                </div>
+              </div>
+              <div className="rail">
+                <span className="dot" />
+                <span className="line" />
+                <span className="dot fill" />
+              </div>
+              <div className="info">
+                <div className="p">
+                  {s.from} · {s.carrier}
+                  {s.flightNumber ? ` ${s.flightNumber}` : ""}
+                </div>
+                <div className="m">
+                  {formatDuration(s.durationMinutes)}
+                  {s.aircraft ? ` · ${s.aircraft}` : ""}
+                  {s.operatingCarrier && s.operatingCarrier !== s.carrier
+                    ? ` · op. ${s.operatingCarrier}`
+                    : ""}
+                </div>
+                <div className="p" style={{ marginTop: 5 }}>
+                  {s.to}
+                </div>
+              </div>
+            </div>
+            {lay != null && (
+              <div className="layover">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8" /><path d="M12 8v4.5l3 1.8" /></svg>
+                <span>Escala en {s.to} · {formatDuration(lay)}</span>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+interface Props {
+  results: FlightResult[];
+  selectedId?: string;
+  onSelect: (flight: FlightResult) => void;
+  onLoadBookingOptions: (flight: FlightResult) => Promise<BookingOption[]>;
+}
+
+export default function FlightResults({
+  results,
+  selectedId,
+  onSelect,
+  onLoadBookingOptions,
+}: Props) {
+  const [filters, setFilters] = useState<FlightFilterState>(defaultFilterState);
+  const [showMore, setShowMore] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [bookings, setBookings] = useState<
+    Record<string, { state: "loading" | "done" | "error"; options?: BookingOption[] }>
+  >({});
+
+  const airlines = useMemo(() => availableAirlines(results), [results]);
+  const shown = useMemo(() => filterAndSortFlights(results, filters), [results, filters]);
+  const cheapestId = useMemo(() => {
+    let best: FlightResult | null = null;
+    for (const f of shown) if (!best || f.price < best.price) best = f;
+    return best?.id;
+  }, [shown]);
+
+  function setFilter<K extends keyof FlightFilterState>(k: K, v: FlightFilterState[K]) {
+    setFilters((f) => ({ ...f, [k]: v }));
+  }
+
+  function toggleAirline(name: string) {
+    setFilters((f) => ({
+      ...f,
+      airlines: f.airlines.includes(name)
+        ? f.airlines.filter((a) => a !== name)
+        : [...f.airlines, name],
+    }));
+  }
+
+  function toggleSlot(kind: "departureSlots" | "arrivalSlots", slot: TimeSlot) {
+    setFilters((f) => ({
+      ...f,
+      [kind]: f[kind].includes(slot)
+        ? f[kind].filter((s) => s !== slot)
+        : [...f[kind], slot],
+    }));
+  }
+
+  const activeCount = activeFilterCount(filters);
+
+  // Capacidades del set de resultados: qué toggles tiene sentido mostrar.
+  const caps = useMemo(() => {
+    let hasReference = false;
+    let hasSelfTransfer = false;
+    let hasBags = false;
+    for (const r of results) {
+      if (!r.bookable) hasReference = true;
+      if (r.requiresSelfTransfer) hasSelfTransfer = true;
+      if (r.bags?.carryOn || r.bags?.checked) hasBags = true;
+    }
+    return { hasReference, hasSelfTransfer, hasBags };
+  }, [results]);
+
+  const SLOTS: TimeSlot[] = ["early", "morning", "afternoon", "evening"];
+
+  /** ¿Este itinerario resuelve links de reserva on-demand? Ignav (reservable) y
+   * Google Flights (referencia: links reales de OTA en round-trip). */
+  function resolvesBooking(flight: FlightResult): boolean {
+    return flight.bookable || flight.provider === "gflights";
+  }
+
+  async function expand(flight: FlightResult) {
+    const next = expandedId === flight.id ? null : flight.id;
+    setExpandedId(next);
+    if (next && resolvesBooking(flight) && !bookings[flight.id]) {
+      setBookings((b) => ({ ...b, [flight.id]: { state: "loading" } }));
+      try {
+        const options = await onLoadBookingOptions(flight);
+        setBookings((b) => ({ ...b, [flight.id]: { state: "done", options } }));
+      } catch {
+        setBookings((b) => ({ ...b, [flight.id]: { state: "error" } }));
+      }
+    }
+  }
+
+  if (!results.length) return null;
+
+  return (
+    <div className="card flush">
+      <div className="card-head">
+        <div className="title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15.5 20 9l-1.2 3.6-4.3 1.6-2.2 4.9-1.4-3.9" /><path d="M4 19.5h16" /></svg>
+          <h2>Vuelos</h2>
+          <span className="count">{shown.length}</span>
+        </div>
+        <span className="card-head-hint hint">tocá una opción para ver el detalle</span>
+      </div>
+
+      {/* Filtros y orden (client-side, instantáneo) */}
+      <div className="filters">
+        {/* Fila primaria */}
+        <div className="filters-row">
+          <div className="fld">
+            <label htmlFor="filter-max-stops">Escalas</label>
+            <select
+              id="filter-max-stops"
+              value={filters.maxStops ?? "any"}
+              onChange={(e) =>
+                setFilter("maxStops", e.target.value === "any" ? null : Number(e.target.value))
+              }
+            >
+              <option value="any">Cualquiera</option>
+              <option value="0">Directo</option>
+              <option value="1">Hasta 1</option>
+              <option value="2">Hasta 2</option>
+            </select>
+          </div>
+          <div className="fld">
+            <label htmlFor="filter-sort-by">Ordenar por</label>
+            <select
+              id="filter-sort-by"
+              value={filters.sortBy}
+              onChange={(e) => setFilter("sortBy", e.target.value as FlightSortBy)}
+            >
+              <option value="price">Precio</option>
+              <option value="duration">Duración</option>
+              <option value="departure">Hora de salida</option>
+            </select>
+          </div>
+          <div className="fld">
+            <label htmlFor="filter-sort-order">Sentido</label>
+            <select
+              id="filter-sort-order"
+              value={filters.sortOrder}
+              onChange={(e) => setFilter("sortOrder", e.target.value as "asc" | "desc")}
+            >
+              <option value="asc">Ascendente</option>
+              <option value="desc">Descendente</option>
+            </select>
+          </div>
+          <div className="fld">
+            <label htmlFor="filter-max-duration">Duración máx.</label>
+            <select
+              id="filter-max-duration"
+              value={filters.maxDurationMinutes ?? "any"}
+              onChange={(e) =>
+                setFilter(
+                  "maxDurationMinutes",
+                  e.target.value === "any" ? null : Number(e.target.value),
+                )
+              }
+            >
+              <option value="any">Cualquiera</option>
+              <option value="600">≤ 10 h</option>
+              <option value="900">≤ 15 h</option>
+              <option value="1200">≤ 20 h</option>
+              <option value="1800">≤ 30 h</option>
+            </select>
+          </div>
+          <div className="fld">
+            <label htmlFor="filter-max-price">Precio máx.</label>
+            <input
+              id="filter-max-price"
+              type="number"
+              min={0}
+              placeholder="—"
+              value={filters.maxPrice ?? ""}
+              onChange={(e) =>
+                setFilter("maxPrice", e.target.value === "" ? null : Number(e.target.value))
+              }
+            />
+          </div>
+          <div className="filters-actions">
+            <button
+              type="button"
+              className="sm secondary"
+              onClick={() => setShowMore((s) => !s)}
+            >
+              {showMore ? "Menos filtros" : "Más filtros"}
+              {activeCount > 0 && <span className="filter-count">{activeCount}</span>}
+            </button>
+            {activeCount > 0 && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => setFilters(defaultFilterState)}
+              >
+                Limpiar
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Panel avanzado */}
+        {showMore && (
+          <div className="filters-more">
+            <div className="fgroup">
+              <span className="flabel">Horario de salida (ida)</span>
+              <div className="chips">
+                {SLOTS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`chip ${filters.departureSlots.includes(s) ? "on" : ""}`}
+                    onClick={() => toggleSlot("departureSlots", s)}
+                  >
+                    {TIME_SLOT_LABELS[s]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="fgroup">
+              <span className="flabel">Horario de llegada (ida)</span>
+              <div className="chips">
+                {SLOTS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`chip ${filters.arrivalSlots.includes(s) ? "on" : ""}`}
+                    onClick={() => toggleSlot("arrivalSlots", s)}
+                  >
+                    {TIME_SLOT_LABELS[s]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {airlines.length > 1 && (
+              <div className="fgroup" style={{ gridColumn: "1 / -1" }}>
+                <span className="flabel">Aerolíneas</span>
+                <div className="chips">
+                  {airlines.map((a) => (
+                    <button
+                      key={a}
+                      type="button"
+                      className={`chip ${filters.airlines.includes(a) ? "on" : ""}`}
+                      onClick={() => toggleAirline(a)}
+                    >
+                      {a}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="fgroup" style={{ gridColumn: "1 / -1" }}>
+              <span className="flabel">Opciones</span>
+              <div className="filter-toggles">
+                {caps.hasSelfTransfer && (
+                  <label className="checkbox-row" htmlFor="filter-no-self-transfer">
+                    <input
+                      id="filter-no-self-transfer"
+                      type="checkbox"
+                      checked={filters.noSelfTransfer}
+                      onChange={(e) => setFilter("noSelfTransfer", e.target.checked)}
+                    />
+                    Sin autoconexión
+                  </label>
+                )}
+                {caps.hasBags && (
+                  <>
+                    <label className="checkbox-row" htmlFor="filter-require-carry-on">
+                      <input
+                        id="filter-require-carry-on"
+                        type="checkbox"
+                        checked={filters.requireCarryOn}
+                        onChange={(e) => setFilter("requireCarryOn", e.target.checked)}
+                      />
+                      Con carry-on
+                    </label>
+                    <label className="checkbox-row" htmlFor="filter-require-checked-bag">
+                      <input
+                        id="filter-require-checked-bag"
+                        type="checkbox"
+                        checked={filters.requireCheckedBag}
+                        onChange={(e) => setFilter("requireCheckedBag", e.target.checked)}
+                      />
+                      Con equipaje en bodega
+                    </label>
+                  </>
+                )}
+                {caps.hasReference && (
+                  <label className="checkbox-row" htmlFor="filter-bookable-only">
+                    <input
+                      id="filter-bookable-only"
+                      type="checkbox"
+                      checked={filters.bookableOnly}
+                      onChange={(e) => setFilter("bookableOnly", e.target.checked)}
+                    />
+                    Sólo reservables (ocultar referencia)
+                  </label>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Lista de resultados */}
+      <div className="rows">
+        {shown.map((f, idx) => {
+          const isSel = f.id === selectedId;
+          const isOpen = expandedId === f.id;
+          const booking = resolvesBooking(f) ? bookings[f.id] : undefined;
+          const out = f.outbound;
+          const { from, to } = legEndpoints(out);
+          const dep = out.segments[0]?.departsAt ?? "";
+          const arr = out.segments[out.segments.length - 1]?.arrivesAt ?? "";
+          const conns = connectionAirports(out);
+          const metaParts = [
+            `${from} → ${to}`,
+            out.stops === 0
+              ? "Directo"
+              : `${stopsLabel(out.stops)}${conns.length ? ` (${conns.join(", ")})` : ""}`,
+            formatDuration(out.durationMinutes),
+          ];
+          if (f.inbound) metaParts.push("ida y vuelta");
+          return (
+            <div key={f.id} className={`row ${isSel ? "selected" : ""}`} style={{ animationDelay: `${idx * 45}ms` }}>
+              <div className="row-main flight-main" onClick={() => expand(f)}>
+                <div className="avatar">{carrierCode(out.carrier)}</div>
+                <div style={{ minWidth: 0 }}>
+                  <div className="row-title">
+                    <span className="tnum">
+                      {timeHM(dep)} → {timeHM(arr)}
+                    </span>
+                    {f.id === cheapestId && <span className="badge cheapest">más barato</span>}
+                    {!f.bookable && (
+                      <span className="badge" title="Precio de mercado (Google Flights). No reservable desde acá.">
+                        referencia
+                      </span>
+                    )}
+                  </div>
+                  <div className="row-meta">
+                    {out.carrier} · {metaParts.join(" · ")} · {providerLabel(f.provider)}
+                  </div>
+                  {f.requiresSelfTransfer && (
+                    <div className="warn">⚠ Requiere autoconexión (la gestionás vos)</div>
+                  )}
+                </div>
+                <div className="row-price">
+                  <div className="p">{money(f.price, f.currency)}</div>
+                  {f.cabinClass && (
+                    <div className="sub" style={{ textTransform: "capitalize" }}>
+                      {f.cabinClass}
+                    </div>
+                  )}
+                </div>
+                <div className={`chevron ${isOpen ? "open" : ""}`}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9.5l6 6 6-6" /></svg>
+                </div>
+              </div>
+
+              {isOpen && (
+                <div className="row-expanded">
+                  <LegDetail leg={f.outbound} title="Ida" />
+                  {f.inbound && <LegDetail leg={f.inbound} title="Vuelta" />}
+
+                  {f.bags && (
+                    <div className="bags">
+                      Equipaje:{" "}
+                      {f.bags.carryOn ? `${f.bags.carryOn} de mano` : "sin carry-on"} ·{" "}
+                      {f.bags.checked ? `${f.bags.checked} en bodega` : "sin bodega"}
+                    </div>
+                  )}
+
+                  {f.bookable ? (
+                    <div style={{ marginTop: 6 }}>
+                      <div className="leg-title">Opciones de reserva</div>
+                      {!booking || booking.state === "loading" ? (
+                        <p className="muted">Buscando opciones…</p>
+                      ) : booking.state === "error" ? (
+                        <p className="muted">No se pudieron cargar las opciones de reserva.</p>
+                      ) : booking.options && booking.options.length > 0 ? (
+                        <ul className="booking-list">
+                          {booking.options.map((o, i) => (
+                            <li key={`${o.url}-${o.providerName}-${i}`}>
+                              <a href={o.url} target="_blank" rel="noopener noreferrer">
+                                {o.providerName || "Reservar"}
+                                {o.fareName ? ` · ${o.fareName}` : ""}
+                                {o.price != null
+                                  ? ` · ${money(o.price, o.currency ?? f.currency)}`
+                                  : ""}{" "}
+                                ↗
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="muted">No hay links de reserva disponibles para este vuelo.</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div style={{ marginTop: 6 }}>
+                      <div className="leg-title">Precio de referencia</div>
+                      <p className="muted">
+                        Precio de mercado obtenido de {providerLabel(f.provider)}.
+                        Es comparativo: <strong>no se cotiza al cliente</strong> desde acá (la emisión va por Ignav).
+                      </p>
+
+                      {f.provider === "gflights" ? (
+                        <div style={{ marginTop: 6 }}>
+                          <div className="leg-title">Opciones de reserva</div>
+                          {!booking || booking.state === "loading" ? (
+                            <p className="muted">Buscando opciones de reserva…</p>
+                          ) : booking.state === "done" && booking.options && booking.options.length > 0 ? (
+                            <ul className="booking-list">
+                              {booking.options.map((o, i) => (
+                                <li key={`${o.url}-${o.providerName}-${i}`}>
+                                  <a href={o.url} target="_blank" rel="noopener noreferrer">
+                                    {o.providerName || "Reservar"}
+                                    {o.fareName ? ` · ${o.fareName}` : ""}
+                                    {o.price != null ? ` · ${money(o.price, o.currency ?? f.currency)}` : ""}{" "}
+                                    ↗
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="muted">
+                              Sin links directos para este itinerario
+                              {f.inbound ? "" : " (Google no los da en one-way)"}.
+                              {f.bookingUrl && (
+                                <>
+                                  {" "}
+                                  <a href={f.bookingUrl} target="_blank" rel="noopener noreferrer">
+                                    Ver en Google Flights ↗
+                                  </a>
+                                </>
+                              )}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        f.bookingUrl && (
+                          <p>
+                            <a href={f.bookingUrl} target="_blank" rel="noopener noreferrer">
+                              Ver en Google Flights ↗
+                            </a>
+                          </p>
+                        )
+                      )}
+                    </div>
+                  )}
+
+                  <div className="row-foot">
+                    <div className="note">
+                      {f.bookable
+                        ? "Precio final al cliente · impuestos incluidos"
+                        : "Precio de mercado · referencia"}
+                    </div>
+                    <div className="spacer" style={{ flex: 1 }} />
+                    {f.bookable ? (
+                      <button
+                        type="button"
+                        className={`sm ${isSel ? "secondary" : ""}`}
+                        onClick={() => onSelect(f)}
+                      >
+                        {isSel ? "✓ Elegido" : "Elegir"}
+                      </button>
+                    ) : (
+                      <button type="button" className="sm secondary" disabled title="No reservable">
+                        Solo referencia
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {shown.length === 0 && (
+          <p className="muted" style={{ padding: "8px 4px" }}>
+            Ningún vuelo cumple los filtros. Ajustá los filtros.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,219 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { HotelRate } from "@/lib/hotels/types";
+
+function money(n: number, currency: string) {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+  }).format(n);
+}
+
+export interface HotelFormValues {
+  destination: string;
+  countryCode: string;
+  checkIn: string;
+  checkOut: string;
+  guests: number;
+  markupPercent: string; // vacío = usar default de la agencia
+}
+
+interface Props {
+  loading: boolean;
+  rates: HotelRate[];
+  selectedId?: string;
+  /** Margen global del header, usado como default del markup de hoteles. */
+  defaultMarkup?: number;
+  onSearch: (values: HotelFormValues) => void;
+  onSelect: (rate: HotelRate) => void;
+}
+
+const initial: HotelFormValues = {
+  destination: "Miami",
+  countryCode: "US",
+  checkIn: "",
+  checkOut: "",
+  guests: 2,
+  markupPercent: "",
+};
+
+export default function HotelResults({
+  loading,
+  rates,
+  selectedId,
+  defaultMarkup,
+  onSearch,
+  onSelect,
+}: Props) {
+  const [values, setValues] = useState<HotelFormValues>({
+    ...initial,
+    markupPercent: defaultMarkup != null ? String(defaultMarkup) : "",
+  });
+
+  // El margen global del header manda como default del markup de hoteles.
+  useEffect(() => {
+    if (defaultMarkup != null) {
+      setValues((v) => ({ ...v, markupPercent: String(defaultMarkup) }));
+    }
+  }, [defaultMarkup]);
+
+  function set<K extends keyof HotelFormValues>(key: K, value: HotelFormValues[K]) {
+    setValues((v) => ({ ...v, [key]: value }));
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    onSearch(values);
+  }
+
+  return (
+    <div className="card flush">
+      <div className="card-head">
+        <div className="title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12" /><circle cx="8.5" cy="10.5" r="2" /></svg>
+          <h2>Hoteles</h2>
+          {rates.length > 0 && <span className="count">{rates.length}</span>}
+        </div>
+        <div className="matrix-legend">
+          <span><i style={{ borderRadius: 999, background: "var(--text-3)" }} />neto</span>
+          <span><i style={{ borderRadius: 999, background: "var(--accent)" }} />cliente</span>
+        </div>
+      </div>
+
+      <form onSubmit={submit} style={{ padding: "16px 18px", borderBottom: "1px solid var(--border)" }}>
+        <div className="grid grid-form">
+          <div>
+            <label htmlFor="hdest">Destino (ciudad)</label>
+            <input
+              id="hdest"
+              value={values.destination}
+              onChange={(e) => set("destination", e.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="hcountry">País (ISO-2)</label>
+            <input
+              id="hcountry"
+              value={values.countryCode}
+              onChange={(e) => set("countryCode", e.target.value.toUpperCase())}
+              placeholder="US"
+              maxLength={2}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="checkIn">Check-in</label>
+            <input
+              id="checkIn"
+              type="date"
+              value={values.checkIn}
+              onChange={(e) => set("checkIn", e.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="checkOut">Check-out</label>
+            <input
+              id="checkOut"
+              type="date"
+              value={values.checkOut}
+              onChange={(e) => set("checkOut", e.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="hguests">Huéspedes</label>
+            <input
+              id="hguests"
+              type="number"
+              min={1}
+              max={12}
+              value={values.guests}
+              onChange={(e) => set("guests", Number(e.target.value))}
+            />
+          </div>
+          <div>
+            <label htmlFor="markup">Markup %</label>
+            <input
+              id="markup"
+              type="number"
+              min={0}
+              max={100}
+              placeholder="default"
+              value={values.markupPercent}
+              onChange={(e) => set("markupPercent", e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="btn-row" style={{ marginTop: 14, justifyContent: "flex-end" }}>
+          <button type="submit" className="secondary" disabled={loading}>
+            {loading ? "Buscando…" : "Buscar hoteles"}
+          </button>
+        </div>
+      </form>
+
+      {rates.length > 0 ? (
+        <div className="rows">
+          {rates.map((r, idx) => {
+            const isSel = r.id === selectedId;
+            return (
+              <div
+                key={`${r.id}-${idx}`}
+                className={`row ${isSel ? "selected" : ""}`}
+                style={{ animationDelay: `${idx * 45}ms` }}
+              >
+                <div className="row-main hotel-main" onClick={() => onSelect(r)}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row-title">
+                      <span>{r.hotelName}</span>
+                      {r.stars ? (
+                        <span style={{ color: "var(--warn)", letterSpacing: ".06em", fontSize: 11 }}>
+                          {"★".repeat(r.stars)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="row-meta">
+                      {[r.roomName, r.city].filter(Boolean).join(" · ") || "—"}
+                    </div>
+                  </div>
+                  <div className="pricepair">
+                    <div className="col">
+                      <div className="cap">neto</div>
+                      <div className="net">{money(r.price.net, r.price.currency)}</div>
+                    </div>
+                    <div className="col">
+                      <div className="cap accent">cliente</div>
+                      <div className="gross">{money(r.price.gross, r.price.currency)}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`sm ${isSel ? "secondary" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(r);
+                    }}
+                    title={`Ganancia ${money(r.price.markup, r.price.currency)} (${r.price.markupPercent}%)`}
+                  >
+                    {isSel ? "✓" : "Elegir"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="empty">
+          <div className="icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12" /><circle cx="8.5" cy="10.5" r="2" /></svg>
+          </div>
+          <div className="t1">Sin hoteles cargados</div>
+          <div className="t2">La búsqueda trae hoteles del destino y las fechas elegidas.</div>
+        </div>
+      )}
+    </div>
+  );
+}
