@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+/**
+ * Servidor MCP del Cotizador (Travel One) — Fase F4.
+ *
+ * Expone las capacidades REALES del cotizador como tools para Claude Desktop
+ * (u otro cliente MCP). NO duplica lógica: cada tool llama la MISMA API HTTP que
+ * usa la web. "Dos superficies, un cerebro determinista":
+ *
+ *     Web UI  ─┐
+ *              ├─► API HTTP ─► scoring + exploración + providers
+ *  Claude MCP ─┘
+ *
+ * La app Next debe estar corriendo. Base URL: env COTIZADOR_BASE_URL
+ * (default http://localhost:3000). Transporte: stdio.
+ */
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+
+const BASE = process.env.COTIZADOR_BASE_URL || "http://localhost:3000";
+
+/** POST JSON a la API del cotizador; lanza con el mensaje de error amigable. */
+async function post(path, body) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `HTTP ${res.status} en ${path}`);
+  }
+  return data;
+}
+
+const ok = (obj) => ({ content: [{ type: "text", text: JSON.stringify(obj, null, 2) }] });
+const fail = (e) => ({ content: [{ type: "text", text: `Error: ${e?.message || e}` }], isError: true });
+
+/** Compacta un FlightResult a lo esencial (para no inundar el contexto). */
+function compactFlight(r) {
+  const stops = (r.outbound?.stops ?? 0) + (r.inbound?.stops ?? 0);
+  const durationMinutes =
+    (r.outbound?.durationMinutes ?? 0) + (r.inbound?.durationMinutes ?? 0) || null;
+  return {
+    id: r.id,
+    priceUsd: r.priceUsd ?? null,
+    price: r.price,
+    currency: r.currency,
+    provider: r.provider,
+    bookable: r.bookable,
+    confidence: r.confidence ?? null,
+    stops,
+    durationMinutes,
+    requiresSelfTransfer: !!r.requiresSelfTransfer,
+  };
+}
+
+const server = new McpServer({ name: "cotizador-travelone", version: "0.1.0" });
+
+// ---- search_flights --------------------------------------------------------
+server.registerTool(
+  "search_flights",
+  {
+    title: "Buscar vuelos",
+    description:
+      "Busca vuelos reales (Ignav/LiteAPI vendibles + referencia). Devuelve precio en USD, escalas, duración y procedencia (confirmed/estimated). Los precios son del sistema, no inventados.",
+    inputSchema: {
+      origin: z.string().describe("IATA de origen, ej. EZE"),
+      destination: z.string().describe("IATA de destino, ej. MIA"),
+      departureDate: z.string().describe("Fecha de ida YYYY-MM-DD"),
+      returnDate: z.string().optional().describe("Fecha de vuelta YYYY-MM-DD (omitir para one-way)"),
+      adults: z.number().int().min(1).max(9).optional(),
+      children: z.number().int().min(0).max(9).optional().describe("Menores (2-11 años)"),
+      infantsInSeat: z.number().int().min(0).max(9).optional(),
+      infantsOnLap: z.number().int().min(0).max(9).optional(),
+      cabinClass: z.enum(["economy", "premium_economy", "business", "first"]).optional(),
+    },
+  },
+  async (a) => {
+    try {
+      const data = await post("/api/flights", {
+        origins: [a.origin],
+        destinations: [a.destination],
+        departureDate: a.departureDate,
+        returnDate: a.returnDate,
+        adults: a.adults ?? 1,
+        children: a.children ?? 0,
+        infantsInSeat: a.infantsInSeat ?? 0,
+        infantsOnLap: a.infantsOnLap ?? 0,
+        cabinClass: a.cabinClass ?? "economy",
+      });
+      const flights = (data.results ?? []).map(compactFlight).slice(0, 30);
+      return ok({
+        baseCurrency: data.envelope?.baseCurrency ?? "USD",
+        count: data.results?.length ?? 0,
+        providers: (data.envelope?.perProviderStatus ?? []).map((p) => ({ id: p.id, health: p.health })),
+        flights,
+      });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+// ---- explore_dates ---------------------------------------------------------
+server.registerTool(
+  "explore_dates",
+  {
+    title: "Explorar fechas (mes × noches)",
+    description:
+      "Barre una ventana de salida × rango de noches y devuelve la mejor combinación (la más barata y la de mejor relación). Ideal para 'lo más barato en octubre entre 7 y 10 noches'.",
+    inputSchema: {
+      origin: z.string(),
+      destination: z.string(),
+      startDate: z.string().describe("Primer día de la ventana YYYY-MM-DD"),
+      windowDays: z.number().int().min(1).max(60).describe("Cuántos días de salida barrer"),
+      nightsMin: z.number().int().min(1).max(60),
+      nightsMax: z.number().int().min(1).max(60),
+      adults: z.number().int().min(1).max(9).optional(),
+      children: z.number().int().min(0).max(9).optional(),
+      cabinClass: z.enum(["economy", "premium_economy", "business", "first"]).optional(),
+    },
+  },
+  async (a) => {
+    try {
+      const data = await post("/api/flights/discovery", {
+        origin: a.origin,
+        destination: a.destination,
+        departureDate: a.startDate,
+        startDate: a.startDate,
+        windowDays: a.windowDays,
+        nightsMin: a.nightsMin,
+        nightsMax: a.nightsMax,
+        adults: a.adults ?? 1,
+        children: a.children ?? 0,
+        cabinClass: a.cabinClass ?? "economy",
+      });
+      const cellsWithPrice = (data.cells ?? []).filter((c) => c.price !== null).length;
+      return ok({
+        source: data.source,
+        currency: data.currency ?? "USD",
+        cheapest: data.cheapest,
+        bestValue: data.bestValue,
+        cellsWithPrice,
+        totalCells: data.cells?.length ?? 0,
+      });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+// ---- search_hotels ---------------------------------------------------------
+server.registerTool(
+  "search_hotels",
+  {
+    title: "Buscar hoteles",
+    description: "Busca hoteles del destino y fechas (LiteAPI) con el markup de la agencia. Precios en la moneda de cotización.",
+    inputSchema: {
+      destination: z.string().describe("Ciudad destino, ej. Miami"),
+      countryCode: z.string().length(2).describe("País ISO-2, ej. US"),
+      checkIn: z.string().describe("YYYY-MM-DD"),
+      checkOut: z.string().describe("YYYY-MM-DD"),
+      guests: z.number().int().min(1).max(12).optional(),
+    },
+  },
+  async (a) => {
+    try {
+      const data = await post("/api/hotels", {
+        destination: a.destination,
+        countryCode: a.countryCode,
+        checkIn: a.checkIn,
+        checkOut: a.checkOut,
+        guests: a.guests ?? 2,
+      });
+      const rates = (data.rates ?? data ?? []).slice?.(0, 30) ?? [];
+      return ok({
+        count: Array.isArray(data.rates) ? data.rates.length : rates.length,
+        hotels: rates.map((h) => ({
+          id: h.id,
+          hotelName: h.hotelName,
+          stars: h.stars ?? null,
+          price: h.price?.gross ?? null,
+          currency: h.price?.currency ?? null,
+          roomName: h.roomName ?? null,
+        })),
+      });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+// ---- score_options ---------------------------------------------------------
+server.registerTool(
+  "score_options",
+  {
+    title: "Rankear opciones (determinista, USD)",
+    description:
+      "Rankea candidatos (ya en USD) con el motor determinista: devuelve las 4 vistas nombradas Cheapest / Best Value / Best Schedule / Best Overall. Los pesos son porcentajes; las restricciones filtran. El cálculo es reproducible, no lo decide la IA.",
+    inputSchema: {
+      candidates: z
+        .array(
+          z.object({
+            id: z.string(),
+            priceUsd: z.number(),
+            durationMinutes: z.number().nullable(),
+            stops: z.number().int().min(0),
+            overnight: z.boolean().optional(),
+            selfTransfer: z.boolean().optional(),
+            confidence: z.enum(["estimated", "confirmed"]).optional(),
+          }),
+        )
+        .describe("Candidatos a rankear (usá los de search_flights: id, priceUsd, stops, durationMinutes)"),
+      weights: z
+        .object({
+          price: z.number().optional(),
+          duration: z.number().optional(),
+          stops: z.number().optional(),
+          schedule: z.number().optional(),
+          hotel: z.number().optional(),
+        })
+        .optional()
+        .describe("Pesos % (0-100). Omitir para el default de la agencia."),
+      constraints: z
+        .object({
+          maxStops: z.number().nullable().optional(),
+          maxLayoverHours: z.number().nullable().optional(),
+          budgetUsdMax: z.number().nullable().optional(),
+          noSelfTransfer: z.boolean().optional(),
+          noOvernight: z.boolean().optional(),
+        })
+        .optional()
+        .describe("Filtros duros (eliminan opciones)."),
+    },
+  },
+  async (a) => {
+    try {
+      const data = await post("/api/flights/score", {
+        candidates: a.candidates.map((c) => ({
+          overnight: false,
+          selfTransfer: false,
+          ...c,
+        })),
+        weights: a.weights,
+        constraints: a.constraints,
+      });
+      const pick = (p) =>
+        p
+          ? {
+              id: p.candidate.id,
+              priceUsd: p.candidate.priceUsd,
+              deltaVsCheapestUsd: p.deltaVsCheapestUsd,
+              stops: p.candidate.stops,
+              durationMinutes: p.candidate.durationMinutes,
+              premium: p.premium,
+              overall: Math.round(p.overall * 1000) / 1000,
+            }
+          : null;
+      return ok({
+        consideredCount: data.consideredCount,
+        filteredOutCount: data.filteredOutCount,
+        cheapest: pick(data.cheapest),
+        bestValue: pick(data.bestValue),
+        bestSchedule: pick(data.bestSchedule),
+        bestOverall: pick(data.bestOverall),
+      });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+const transport = new StdioServerTransport();
+await server.connect(transport);
+// Log a stderr (no interfiere con el protocolo por stdout).
+console.error(`[cotizador-mcp] listo. Base=${BASE}`);

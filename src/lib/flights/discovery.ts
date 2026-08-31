@@ -57,6 +57,18 @@ export interface DiscoveryCell {
   priceSellable?: number | null;
   /** Fuente que produjo el precio de ESTA celda (provenance a nivel celda). */
   source?: string;
+  /**
+   * Precio normalizado a USD (base del sistema). Lo trae la fila (del FlightResult
+   * ya anotado, o convertido en la ruta para sweeps). Es el valor con el que se
+   * COMPARA y RANKEA. Si falta y la moneda no es USD → celda no comparable.
+   */
+  priceUsd?: number | null;
+  /**
+   * Confiabilidad del precio de la celda (Fase F0):
+   *  - "confirmed": verificado con fuente reservable (top-K Ignav) → vendible real.
+   *  - "estimated": referencia (sweep ITA/gflights) → orientativo, suele estar arriba.
+   */
+  confidence?: "estimated" | "confirmed";
 }
 
 export interface DiscoveryGrid {
@@ -99,6 +111,22 @@ export interface DiscoveryPriceRow {
   overnight?: boolean;
   selfTransfer?: boolean;
   source?: string;
+  /** Precio normalizado a USD (del FlightResult anotado o convertido en la ruta). */
+  priceUsd?: number | null;
+  /** Confiabilidad: "confirmed" (reservable) | "estimated" (referencia). */
+  confidence?: "estimated" | "confirmed";
+}
+
+/**
+ * Valor USD COMPARABLE de una celda (base del sistema). Usa `priceUsd` si vino de
+ * arriba; si no, asume que un precio en USD (o sin moneda) ya está en USD; una
+ * moneda extranjera SIN `priceUsd` no es comparable → null (queda fuera del ranking).
+ */
+function usdValueOf(c: { price: number | null; priceUsd?: number | null; currency: string | null }): number | null {
+  if (typeof c.priceUsd === "number") return c.priceUsd;
+  if (c.price === null) return null;
+  const cur = (c.currency || "").trim().toUpperCase();
+  return cur === "" || cur === "USD" ? c.price : null;
 }
 
 /** Hoy en YYYY-MM-DD (UTC). */
@@ -208,6 +236,8 @@ export function assembleDiscoveryGrid(
         overnight: hit?.overnight,
         selfTransfer: hit?.selfTransfer,
         source: hit?.source,
+        priceUsd: price !== null ? hit?.priceUsd ?? null : null,
+        confidence: hit?.confidence,
       });
     }
   }
@@ -226,56 +256,38 @@ export function assembleDiscoveryGrid(
 }
 
 /**
- * Moneda DOMINANTE entre las celdas con precio (la de la grilla). Se usa para no
- * comparar peras con manzanas: una celda en otra moneda no entra al mínimo.
- */
-function dominantCurrency(cells: DiscoveryCell[]): string | null {
-  const count = new Map<string, number>();
-  for (const c of cells) {
-    if (c.price !== null && c.currency) count.set(c.currency, (count.get(c.currency) ?? 0) + 1);
-  }
-  let best: string | null = null;
-  let bestN = 0;
-  for (const [cur, n] of count) {
-    if (n > bestN) {
-      best = cur;
-      bestN = n;
-    }
-  }
-  return best;
-}
-
-/**
- * (Re)calcula moneda de grilla, mismatches de moneda, `cheapest` y `bestValue` a
- * partir de las celdas. NORMALIZA MONEDA: solo compara celdas en la moneda de la
- * grilla (las de otra moneda se marcan `currencyMismatch` y NO entran al mínimo).
- * Devuelve las celdas con `currencyMismatch` seteado. Puro (Fase 3).
+ * (Re)calcula mismatches de moneda, `cheapest` y `bestValue` a partir de las
+ * celdas. NORMALIZA A USD (base del sistema): compara sobre el valor USD de cada
+ * celda (`usdValueOf`). Una celda con precio pero SIN valor USD (moneda extranjera
+ * sin tasa) se marca `currencyMismatch` y NO entra al mínimo. La moneda de la
+ * grilla es siempre USD. Puro (Fase F0).
  */
 function recomputeAggregates(
   cells: DiscoveryCell[],
   _baseDeparture: string,
   _baseNights: number,
 ): { cells: DiscoveryCell[]; cheapest: DiscoveryGrid["cheapest"]; bestValue: DiscoveryGrid["bestValue"]; currency: string | null } {
-  const gridCurrency = dominantCurrency(cells);
-
   const marked = cells.map((c) => ({
     ...c,
-    currencyMismatch: c.price !== null && !!c.currency && !!gridCurrency && c.currency !== gridCurrency,
+    currencyMismatch: c.price !== null && usdValueOf(c) === null,
   }));
 
-  // Comparables = con precio, en la moneda de la grilla.
+  // Comparables = con precio y con valor USD (en la base del sistema).
   const comparable = marked.filter((c) => c.price !== null && !c.currencyMismatch);
 
   let cheapest: DiscoveryGrid["cheapest"] = null;
+  let cheapestUsd = Infinity;
   for (const c of comparable) {
-    if (cheapest === null || (c.price as number) < cheapest.price) {
+    const usd = usdValueOf(c) as number;
+    if (usd < cheapestUsd) {
+      cheapestUsd = usd;
       cheapest = { departureDate: c.departureDate, nights: c.nights, returnDate: c.returnDate, price: c.price as number };
     }
   }
 
   const bestValue = computeBestValue(comparable);
 
-  return { cells: marked, cheapest, bestValue, currency: gridCurrency };
+  return { cells: marked, cheapest, bestValue, currency: "USD" };
 }
 
 /**
@@ -295,8 +307,10 @@ function computeBestValue(cells: DiscoveryCell[]): DiscoveryGrid["bestValue"] {
 
   let best: DiscoveryGrid["bestValue"] = null;
   for (const c of priced) {
+    // Score en USD (base del sistema); cae al precio original si no hay valor USD.
+    const usd = usdValueOf(c) ?? (c.price as number);
     const score = scoreCell(
-      c.price as number,
+      usd,
       { stops: c.stops, durationMinutes: c.durationMinutes, overnight: c.overnight, selfTransfer: c.selfTransfer },
       DEFAULT_SCORE_WEIGHTS,
       minDuration,
@@ -316,6 +330,8 @@ export interface VerifiedCell {
   nights: number;
   /** Precio VENDIBLE (con markup), o null si se buscó y no hay vuelos. */
   priceSellable: number | null;
+  /** Precio vendible normalizado a USD (base del sistema). */
+  priceUsdSellable?: number | null;
   currency: string | null;
   stops?: number;
   durationMinutes?: number | null;
@@ -338,7 +354,7 @@ export function topKDepartureNights(
     .filter((c) => c.price !== null && !c.currencyMismatch)
     .sort(
       (a, b) =>
-        (a.price as number) - (b.price as number) ||
+        (usdValueOf(a) as number) - (usdValueOf(b) as number) ||
         a.departureDate.localeCompare(b.departureDate) ||
         a.nights - b.nights,
     )
@@ -362,10 +378,14 @@ export function applyVerification(grid: DiscoveryGrid, verified: VerifiedCell[])
       // Se buscó y NO hay vuelos vendibles: estado "empty" (conserva referencia si había).
       return { ...c, state: "empty", source: v.source };
     }
+    // Verificado con fuente reservable → precio CONFIRMADO. El USD vendible pasa a
+    // ser el valor comparable de la celda (pisa el estimado de referencia).
     return {
       ...c,
       state: "priced",
+      confidence: "confirmed",
       priceSellable: v.priceSellable,
+      priceUsd: v.priceUsdSellable ?? c.priceUsd,
       currency: v.currency ?? c.currency,
       stops: v.stops,
       durationMinutes: v.durationMinutes,
@@ -525,6 +545,9 @@ export async function fillDiscoveryGridAxes(
         nights: pairs[i].nights,
         price: cheapest.price,
         currency: cheapest.currency,
+        priceUsd: cheapest.priceUsd ?? null,
+        // Fan-out reservable → precio vendible confirmado.
+        confidence: "confirmed",
         stops: q.stops,
         durationMinutes: q.durationMinutes,
         overnight: q.overnight,

@@ -18,6 +18,7 @@ import { NextResponse } from "next/server";
 import { agencyConfig, flightsProviders } from "@/lib/config";
 import { mapIgnavError, toFriendlyError } from "@/lib/errors";
 import { aggregateSearcher } from "@/lib/flights/aggregate";
+import { buildEnvelope } from "@/lib/flights/envelope";
 import {
   enabledFlightProviders,
   flightProviderById,
@@ -101,7 +102,8 @@ export async function POST(req: Request) {
       referenceTtlMs: agency.cacheTtlMs * 3,
     });
     const result = await runMultiSearch(client, params, effectiveCap);
-    return NextResponse.json(result);
+    const envelope = buildEnvelope("search", providers.map((p) => p.id));
+    return NextResponse.json({ ...result, envelope });
   } catch (err) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });

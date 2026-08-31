@@ -445,6 +445,15 @@ export default function FlightResults({
                       {timeHM(dep)} → {timeHM(arr)}
                     </span>
                     {f.id === cheapestId && <span className="badge cheapest">más barato</span>}
+                    {f.confidence === "estimated" && (
+                      <span
+                        className="badge"
+                        title="Precio estimado (referencia). El precio real se confirma al cotizar."
+                        style={{ background: "var(--warn-soft)", color: "var(--warn)" }}
+                      >
+                        estimado
+                      </span>
+                    )}
                     {!f.bookable && (
                       <span className="badge" title="Precio de mercado (Google Flights). No reservable desde acá.">
                         referencia

@@ -18,6 +18,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
+import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
+import { buildEnvelope } from "@/lib/flights/envelope";
+import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
 import { cached } from "@/lib/cache";
 import { mapIgnavError, toFriendlyError } from "@/lib/errors";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
@@ -87,6 +90,31 @@ function hasPrices(g: DiscoveryGrid): boolean {
   return g.cells.some((c) => c.price !== null);
 }
 
+/** Respuesta de discovery con el envelope uniforme (meta + estado por proveedor). */
+function discoveryJson(body: Record<string, unknown>, providers: FlightProvider[]): NextResponse {
+  return NextResponse.json({
+    ...body,
+    envelope: buildEnvelope("discovery", providers.map((p) => p.id)),
+  });
+}
+
+/**
+ * Normaliza filas de fuentes que solo dan precio+moneda (sweeps nativos, matriz) a
+ * USD (base del sistema) y les etiqueta la confiabilidad. Determinista (tabla FX).
+ * Las filas del fan-out reservable ya traen `priceUsd`/`confidence` del FlightResult.
+ */
+function withUsdRows(
+  rows: DiscoveryPriceRow[],
+  confidence: "estimated" | "confirmed",
+): DiscoveryPriceRow[] {
+  const table = getFxTable();
+  const now = Date.now();
+  return rows.map((r) => {
+    const fx = convertToUsd(table, r.price, r.currency ?? "USD", now);
+    return { ...r, priceUsd: fx.amountUsd, confidence: r.confidence ?? confidence };
+  });
+}
+
 /** Fuentes de matriz nativa por id (cómo llamar a cada una). El QUÉ lo dice `capabilities`. */
 const NATIVE_MATRIX: Record<string, (p: FlightSearchParams, flex: number) => Promise<FlightMatrixResult>> = {
   liteapi: (p, flex) => liteApiMatrix(p, flex),
@@ -132,6 +160,7 @@ async function verifyTopK(
       departureDate,
       nights,
       priceSellable: cheapest.price,
+      priceUsdSellable: cheapest.priceUsd ?? null,
       currency: cheapest.currency,
       stops: q.stops,
       durationMinutes: q.durationMinutes,
@@ -193,22 +222,26 @@ async function monthDiscovery(
     }
 
     for (const sweep of nativeSweeps) {
-      try {
-        const rows = await sweep.run();
-        const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows);
-        if (hasPrices(grid)) {
-          // Capa 2: verificar top-K vendible con la 1ª fuente reservable (Ignav).
-          const reservable = providers.find((p) => p.capabilities.reservableSearch);
-          if (reservable) {
-            const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
-            const verified = await verifyTopK(searcher, grid, params, reservable.id, MONTH_TOP_K);
-            const merged = applyVerification(grid, verified);
-            return NextResponse.json({ ...merged, source: `${sweep.id}+${reservable.id}` });
-          }
-          return NextResponse.json({ ...grid, source: sweep.id });
+      // Orquestador: breaker + métricas + timeout backstop (P4). null = circuito
+      // abierto / sin filas / falló → probar la siguiente fuente nativa.
+      const rawRows = await tryDateSource({
+        id: sweep.id,
+        run: sweep.run,
+        hasData: (rows) => rows.length > 0,
+      });
+      if (!rawRows) continue;
+      const rows = withUsdRows(rawRows, "estimated");
+      const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows);
+      if (hasPrices(grid)) {
+        // Capa 2: verificar top-K vendible con la 1ª fuente reservable (Ignav).
+        const reservable = providers.find((p) => p.capabilities.reservableSearch);
+        if (reservable) {
+          const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
+          const verified = await verifyTopK(searcher, grid, params, reservable.id, MONTH_TOP_K);
+          const merged = applyVerification(grid, verified);
+          return discoveryJson({ ...merged, source: `${sweep.id}+${reservable.id}` }, providers);
         }
-      } catch {
-        // esta fuente nativa no respondió → probar la siguiente
+        return discoveryJson({ ...grid, source: sweep.id }, providers);
       }
     }
 
@@ -223,7 +256,7 @@ async function monthDiscovery(
       agency.cacheTtlMs,
       () => fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights),
     );
-    return NextResponse.json({ ...grid, source: sourceIds.join("+") || "ignav" });
+    return discoveryJson({ ...grid, source: sourceIds.join("+") || "ignav" }, providers);
   } catch (err) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
@@ -278,19 +311,21 @@ export async function POST(req: Request) {
       providers.some((p) => p.id === id && p.capabilities.nativeMatrix),
     );
     for (const id of nativeCandidates) {
-      try {
-        const flex = Math.min(3, Math.max(1, depFlex, nightsFlex));
-        const matrix = await cached(
-          `${id}-matrix|${flightCacheKey(params)}|f${flex}`,
-          agency.cacheTtlMs * 3,
-          () => NATIVE_MATRIX[id](params, flex),
-        );
-        const rows = matrixToDurationRows(matrix);
-        const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nightsOptions, rows);
-        if (hasPrices(grid)) return NextResponse.json({ ...grid, source: id });
-      } catch {
-        // fuente nativa no disponible (ej. LiteAPI matrix 403, gflights walled) → siguiente
-      }
+      const flex = Math.min(3, Math.max(1, depFlex, nightsFlex));
+      // Orquestador: breaker + métricas + timeout backstop (P4). null = circuito
+      // abierto / matriz sin precios / falló (ej. LiteAPI 403, gflights walled) → siguiente.
+      const matrix = await tryDateSource({
+        id,
+        run: () =>
+          cached(`${id}-matrix|${flightCacheKey(params)}|f${flex}`, agency.cacheTtlMs * 3, () =>
+            NATIVE_MATRIX[id](params, flex),
+          ),
+        hasData: (m) => m.cells.some((c) => c.price !== null),
+      });
+      if (!matrix) continue;
+      const rows = withUsdRows(matrixToDurationRows(matrix), "estimated");
+      const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nightsOptions, rows);
+      if (hasPrices(grid)) return discoveryJson({ ...grid, source: id }, providers);
     }
 
     // 2) Fan-out reservable MERGE (capability reservableSearch): Ignav + LiteAPI.
@@ -304,7 +339,7 @@ export async function POST(req: Request) {
       agency.cacheTtlMs,
       () => fillDiscoveryGrid(searchers, params, depFlex, nightsFlex),
     );
-    return NextResponse.json({ ...grid, source: sourceIds.join("+") || "ignav" });
+    return discoveryJson({ ...grid, source: sourceIds.join("+") || "ignav" }, providers);
   } catch (err) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });

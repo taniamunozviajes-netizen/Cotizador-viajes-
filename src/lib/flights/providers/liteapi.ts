@@ -166,13 +166,17 @@ export const liteApiFlightsProvider: FlightProvider = {
   id: "liteapi",
   label: "LiteAPI",
   bookable: true,
-  // Reservable + matriz nativa (searchFlightsMatrix, requiere "matrix enablement";
-  // hoy 403). Sirve para calendario (loop), matriz nativa y fan-out reservable.
+  // Capacidades EFECTIVAS (honestas, Fase F0/P8): calendario (loop) y fan-out
+  // reservable funcionan. La matriz nativa requiere "matrix enablement" (add-on):
+  // hoy devuelve 403 → nativeMatrix EFECTIVO = false. No implementa getBookingLinks
+  // (los links de reserva se resuelven por otra vía) → bookingLinks = false.
   capabilities: {
     priceCalendar: true,
-    nativeMatrix: true,
+    nativeMatrix: false,
     reservableSearch: true,
-    bookingLinks: true,
+    bookingLinks: false,
+    // La API SÍ soporta matriz nativa; solo falta habilitar el add-on en la cuenta.
+    supportedNotEnabled: { nativeMatrix: true },
   },
 
   async search(params: FlightSearchParams): Promise<FlightResult[]> {

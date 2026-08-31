@@ -173,6 +173,79 @@ export function liteApiFlightsConfig() {
   };
 }
 
+/**
+ * Configuración de FX (tasas a USD). Fuente HÍBRIDA: panel
+ * (`.runtime-settings.json`) → env `FX_RATES_USD` (JSON `{"ARS":0.00083,...}`,
+ * USD por unidad) → default incorporado en `pricing/fx.ts`. `asOf` es la fecha de
+ * las tasas (ISO); vacío = ahora. La agencia controla el número; la IA nunca convierte.
+ */
+export function fxConfig(): { ratesUsd: Record<string, number>; asOf: string } {
+  const s = getSettings();
+  let ratesUsd: Record<string, number> = {};
+  if (s.fxRatesUsd && typeof s.fxRatesUsd === "object") {
+    ratesUsd = s.fxRatesUsd;
+  } else {
+    const raw = str("FX_RATES_USD");
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") ratesUsd = parsed as Record<string, number>;
+      } catch {
+        // JSON inválido en el env → se ignora, cae al default de fx.ts.
+      }
+    }
+  }
+  return { ratesUsd, asOf: s.fxAsOf ?? str("FX_RATES_AS_OF") };
+}
+
+/**
+ * Configuración del scoring: pesos por defecto (parciales) + cap premium. Fuente:
+ * panel (`.runtime-settings.json`) → env (`SCORING_WEIGHTS` JSON, `SCORING_PREMIUM_UPLIFT`)
+ * → default de `scoring/weights.ts`. Los pesos son DATOS; la IA puede proponerlos por
+ * búsqueda, pero el default vive acá. El motor de scoring es siempre determinista.
+ */
+export function scoringConfig(): { weights: Record<string, number>; premiumUplift?: number } {
+  const s = getSettings();
+  let weights: Record<string, number> = {};
+  if (s.scoringWeights && typeof s.scoringWeights === "object") {
+    weights = s.scoringWeights;
+  } else {
+    const raw = str("SCORING_WEIGHTS");
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") weights = parsed as Record<string, number>;
+      } catch {
+        // JSON inválido en el env → se ignora, cae al default de weights.ts.
+      }
+    }
+  }
+  const upliftEnv = str("SCORING_PREMIUM_UPLIFT");
+  const premiumUplift =
+    s.scoringPremiumUplift ?? (upliftEnv ? Number(upliftEnv) : undefined);
+  return {
+    weights,
+    premiumUplift:
+      typeof premiumUplift === "number" && Number.isFinite(premiumUplift)
+        ? premiumUplift
+        : undefined,
+  };
+}
+
+/**
+ * Configuración del LLM (OpenRouter + Kimi K2) para la capa de IA que EXPLICA
+ * (Fase F2). La key vive solo en el server. `useMock` (o falta de key) hace que la
+ * explicación caiga al fallback determinista. La IA nunca es fuente de precio.
+ */
+export function openRouterConfig() {
+  return {
+    apiKey: str("OPENROUTER_API_KEY"),
+    model: str("OPENROUTER_MODEL", "moonshotai/kimi-k2"),
+    baseUrl: str("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1/chat/completions"),
+    useMock: bool("OPENROUTER_USE_MOCK", false),
+  };
+}
+
 /** Configuración de negocio de la agencia. Override del panel → env → default. */
 export function agencyConfig() {
   const s = getSettings();

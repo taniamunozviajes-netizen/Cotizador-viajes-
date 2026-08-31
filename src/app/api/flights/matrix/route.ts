@@ -20,6 +20,8 @@ import { ignavProvider } from "@/lib/flights/providers/ignav";
 import { gflightsMatrix } from "@/lib/flights/providers/gflightsMatrix";
 import { liteApiMatrix } from "@/lib/flights/providers/liteApiMatrix";
 import { fanoutMatrix } from "@/lib/flights/matrixFanout";
+import { buildEnvelope } from "@/lib/flights/envelope";
+import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
 import type { FlightSearcher } from "@/lib/flights/cheapest";
 import { flightSearchSchema, paramsFromInput, flightCacheKey } from "@/lib/flights/request";
@@ -43,6 +45,14 @@ function cachedIgnavSearcher(ttlMs: number): FlightSearcher {
 /** true si la grilla tiene al menos una celda con precio. */
 function hasPrices(m: FlightMatrixResult): boolean {
   return m.cells.some((c) => c.price !== null);
+}
+
+/** Respuesta de matriz con el envelope uniforme (meta + estado por proveedor). */
+function matrixJson(body: Record<string, unknown>, providerIds: string[]): NextResponse {
+  return NextResponse.json({
+    ...body,
+    envelope: buildEnvelope("matrix", providerIds),
+  });
 }
 
 export async function POST(req: Request) {
@@ -79,38 +89,39 @@ export async function POST(req: Request) {
   try {
     // 1) LiteAPI matrix NATIVO (reservable, filtrable). LiteAPI usa una ventana
     //    simétrica (flexDays 1–3): tomamos el mayor de los dos flex, capeado a 3.
+    // Cada fuente nativa pasa por el orquestador: breaker + métricas + timeout
+    // backstop (P4). null = circuito abierto / sin precios / falló → siguiente.
     if (providers.includes("liteapi")) {
-      try {
-        const flex = Math.min(3, Math.max(1, outFlex, retFlex));
-        const result = await cached(
-          `liteapi-matrix|${flightCacheKey(params)}|f${flex}`,
-          refTtl,
-          () => liteApiMatrix(params, flex),
-        );
-        if (hasPrices(result)) return NextResponse.json({ ...result, source: "liteapi" });
-      } catch {
-        // fuente no disponible (ej. 403 sin matrix enablement) → siguiente
-      }
+      const flex = Math.min(3, Math.max(1, outFlex, retFlex));
+      const result = await tryDateSource({
+        id: "liteapi",
+        bookable: true,
+        run: () =>
+          cached(`liteapi-matrix|${flightCacheKey(params)}|f${flex}`, refTtl, () =>
+            liteApiMatrix(params, flex),
+          ),
+        hasData: hasPrices,
+      });
+      if (result) return matrixJson({ ...result, source: "liteapi" }, providers);
     }
 
     // 2) gflights (sidecar `fli`), si respondió con precios (a veces walled).
     if (providers.includes("gflights")) {
-      try {
-        const result = await cached(
-          `gflights-matrix|${flightCacheKey(params)}|o${outFlex}r${retFlex}`,
-          refTtl,
-          () => gflightsMatrix(params, outFlex, retFlex),
-        );
-        if (hasPrices(result)) return NextResponse.json({ ...result, source: "gflights" });
-      } catch {
-        // sidecar caído/walled → fallback Ignav abajo
-      }
+      const result = await tryDateSource({
+        id: "gflights",
+        run: () =>
+          cached(`gflights-matrix|${flightCacheKey(params)}|o${outFlex}r${retFlex}`, refTtl, () =>
+            gflightsMatrix(params, outFlex, retFlex),
+          ),
+        hasData: hasPrices,
+      });
+      if (result) return matrixJson({ ...result, source: "gflights" }, providers);
     }
 
     // 3) Fallback GARANTIZADO hoy: fan-out reservable (Ignav). Loop pago, capeado.
     const searcher = cachedIgnavSearcher(agency.cacheTtlMs);
     const result = await fanoutMatrix(searcher, params, outFlex, retFlex);
-    return NextResponse.json({ ...result, source: "ignav" });
+    return matrixJson({ ...result, source: "ignav" }, providers);
   } catch (err) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });

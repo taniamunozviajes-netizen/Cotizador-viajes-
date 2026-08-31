@@ -158,6 +158,43 @@ describe("normalización de moneda (Fase 3)", () => {
   });
 });
 
+describe("normalización a USD + confidence (Fase F0)", () => {
+  const deps = ["2027-03-10", "2027-03-11"];
+  const nights = [7];
+
+  it("compara sobre priceUsd: una celda en ARS con priceUsd bajo puede ser la más barata", () => {
+    const rows: DiscoveryPriceRow[] = [
+      { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD", priceUsd: 500, confidence: "confirmed" },
+      // 1.5M ARS pero priceUsd 420 (convertido arriba) → SÍ comparable y más barata.
+      { departureDate: "2027-03-11", nights: 7, price: 1_500_000, currency: "ARS", priceUsd: 420, confidence: "estimated" },
+    ];
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    expect(g.currency).toBe("USD");
+    const ars = g.cells.find((c) => c.currency === "ARS");
+    expect(ars?.currencyMismatch).toBe(false); // tiene priceUsd → comparable
+    expect(g.cheapest?.departureDate).toBe("2027-03-11"); // la de ARS gana por USD
+  });
+
+  it("moneda extranjera SIN priceUsd queda fuera (currencyMismatch)", () => {
+    const rows: DiscoveryPriceRow[] = [
+      { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD" },
+      { departureDate: "2027-03-11", nights: 7, price: 90000, currency: "ARS" }, // sin priceUsd
+    ];
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    const ars = g.cells.find((c) => c.currency === "ARS");
+    expect(ars?.currencyMismatch).toBe(true);
+    expect(g.cheapest?.price).toBe(500);
+  });
+
+  it("propaga confidence de la fila a la celda", () => {
+    const rows: DiscoveryPriceRow[] = [
+      { departureDate: "2027-03-10", nights: 7, price: 500, currency: "USD", confidence: "estimated" },
+    ];
+    const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
+    expect(g.cells.find((c) => c.price !== null)?.confidence).toBe("estimated");
+  });
+});
+
 describe("topKDepartureNights (Fase 3)", () => {
   it("devuelve las K más baratas, determinista", () => {
     const deps = ["2027-03-10", "2027-03-11", "2027-03-12"];
@@ -187,7 +224,7 @@ describe("applyVerification (Fase 3)", () => {
   it("superpone precio vendible + calidad + fuente y conserva la referencia", () => {
     const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
     const verified: VerifiedCell[] = [
-      { departureDate: "2027-03-10", nights: 7, priceSellable: 560, currency: "USD", stops: 0, durationMinutes: 700, overnight: false, selfTransfer: false, source: "ignav" },
+      { departureDate: "2027-03-10", nights: 7, priceSellable: 560, priceUsdSellable: 560, currency: "USD", stops: 0, durationMinutes: 700, overnight: false, selfTransfer: false, source: "ignav" },
     ];
     const m = applyVerification(g, verified);
     const cell = m.cells.find((c) => c.departureDate === "2027-03-10" && c.nights === 7);
@@ -195,6 +232,7 @@ describe("applyVerification (Fase 3)", () => {
     expect(cell?.priceSellable).toBe(560); // vendible agregado
     expect(cell?.source).toBe("ignav");
     expect(cell?.state).toBe("priced");
+    expect(cell?.confidence).toBe("confirmed"); // verificado → confirmado
     // ahora hay calidad → bestValue deja de ser null
     expect(m.bestValue).not.toBeNull();
   });

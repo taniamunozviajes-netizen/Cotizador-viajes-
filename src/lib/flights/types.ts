@@ -113,6 +113,31 @@ export interface FlightResult {
    * aparte con el ignavId (ver getBookingLinks). Vacío hasta ese momento.
    */
   bookingUrl: string;
+
+  // --- Procedencia + normalización a USD (Fase F0, IA-ready) -----------------
+  // Todos OPCIONALES: los puebla el decorador central del registry
+  // (`withAnnotations`) sobre CUALQUIER resultado, sin tocar cada provider.
+  /** Momento en que se obtuvo el dato (ISO). Frescura para la IA. */
+  fetchedAt?: string;
+  /**
+   * Confiabilidad del precio:
+   *  - "confirmed": precio VENDIBLE real de una fuente reservable (Ignav/LiteAPI).
+   *  - "estimated": precio de REFERENCIA (itamx/gflights/searchapi): orientativo,
+   *    no vendible. El estimado de ITA suele estar arriba de la tarifa real.
+   */
+  confidence?: "estimated" | "confirmed";
+  /** Naturaleza del ítem: "sellable" (entra a cotización) | "reference" (comparar). */
+  kind?: "sellable" | "reference";
+  /** Precio normalizado a USD (base del sistema para comparar/scorear/rankear). */
+  priceUsd?: number | null;
+  /** Tasa usada (USD por unidad de `currency`), o null si no se pudo convertir. */
+  fxRate?: number | null;
+  /** Fecha de la tasa FX usada (ISO), o null. */
+  fxAsOf?: string | null;
+  /** true si la tasa FX usada está vieja (> umbral). */
+  fxStale?: boolean;
+  /** Moneda original antes de normalizar (si `currency` != USD). */
+  currencyNormalizedFrom?: string;
 }
 
 /** Una opción de reserva devuelta por Ignav para un itinerario. */
@@ -153,6 +178,15 @@ export interface FlightCapabilities {
   reservableSearch: boolean;
   /** Resuelve links / reserva de un itinerario. */
   bookingLinks: boolean;
+  /**
+   * Capacidades SOPORTADAS por la API pero NO habilitadas hoy (add-on/cuenta/no
+   * implementadas). Los booleans de arriba son la capacidad EFECTIVA (lo que
+   * realmente funciona) — la orquestación se guía por ellos. Esto es solo
+   * informativo para el panel (transparencia: "podría, pero hoy no"). Fase F0 (P8).
+   */
+  supportedNotEnabled?: Partial<
+    Record<"priceCalendar" | "nativeMatrix" | "reservableSearch" | "bookingLinks", true>
+  >;
 }
 
 /**

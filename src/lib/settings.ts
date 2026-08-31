@@ -27,6 +27,14 @@ export interface RuntimeSettings {
   cacheTtlMinutes?: number;
   /** Punto de venta (sales city) de ITA Matrix, ej. "NYC". */
   itamxSalesCity?: string;
+  /** Tasas FX a USD (USD por 1 unidad de moneda), ej. {"ARS":0.00083,"EUR":1.08}. */
+  fxRatesUsd?: Record<string, number>;
+  /** Fecha de referencia de las tasas FX (ISO), ej. "2026-08-30T00:00:00.000Z". */
+  fxAsOf?: string;
+  /** Pesos por defecto del scoring (%), ej. {"price":50,"duration":15,...}. Parcial. */
+  scoringWeights?: Record<string, number>;
+  /** Cap de sobreprecio (fracción) para marcar "premium", ej. 0.25. */
+  scoringPremiumUplift?: number;
 }
 
 const FILE = path.join(process.cwd(), ".runtime-settings.json");
@@ -63,6 +71,10 @@ const KEYS: (keyof RuntimeSettings)[] = [
   "defaultCurrency",
   "cacheTtlMinutes",
   "itamxSalesCity",
+  "fxRatesUsd",
+  "fxAsOf",
+  "scoringWeights",
+  "scoringPremiumUplift",
 ];
 
 /** Mergea un patch sobre el override actual, lo persiste y devuelve el resultado. */

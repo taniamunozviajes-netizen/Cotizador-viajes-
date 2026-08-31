@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import SearchForm, { type FlightFormValues } from "@/components/SearchForm";
 import FlightResults from "@/components/FlightResults";
+import ScoringPanel from "@/components/ScoringPanel";
 import FlightCalendar from "@/components/FlightCalendar";
 import DiscoveryGrid from "@/components/DiscoveryGrid";
 import FlightMatrix from "@/components/FlightMatrix";
@@ -505,6 +506,8 @@ export default function Home() {
             </p>
           </div>
         )}
+
+        <ScoringPanel results={flights} onSelect={setSelectedFlight} />
 
         <FlightResults
           results={flights}

@@ -4,6 +4,7 @@
  */
 
 import { flightsProviders, searchApiConfig } from "@/lib/config";
+import { withAnnotations } from "../annotate";
 import type { FlightProvider, FlightResult, FlightSearchParams } from "../types";
 import { ignavProvider } from "./ignav";
 import { itamxProvider } from "./itamx";
@@ -21,9 +22,10 @@ const ALL: Record<string, FlightProvider> = {
   "apify-gflights": apifyGoogleFlightsProvider,
 };
 
-/** Devuelve un proveedor por id (o undefined si no existe). */
+/** Devuelve un proveedor por id (o undefined si no existe), con anotación central. */
 export function flightProviderById(id: string): FlightProvider | undefined {
-  return ALL[id];
+  const p = ALL[id];
+  return p ? withAnnotations(p) : undefined;
 }
 
 /**
@@ -81,7 +83,8 @@ export function enabledFlightProviders(): FlightProvider[] {
   const base = flightsProviders()
     .map((id) => ALL[id])
     .filter((p): p is FlightProvider => Boolean(p));
-  return applyGoogleFlightsHybrid(base);
+  // Anota (procedencia + USD) DESPUÉS del híbrido, para envolver la búsqueda final.
+  return applyGoogleFlightsHybrid(base).map(withAnnotations);
 }
 
 /** Solo los proveedores reservables habilitados (para cheapest/calendar). */
