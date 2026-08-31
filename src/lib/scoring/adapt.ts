@@ -5,7 +5,7 @@
  * decorador central `annotate`); si no hay USD, el candidato no es comparable → null.
  */
 
-import { flightQualityOf } from "@/lib/flights/score";
+import { flightQualityOf } from "@/lib/flights/cellQuality";
 import type { FlightResult } from "@/lib/flights/types";
 import type { ScoreCandidate } from "./types";
 

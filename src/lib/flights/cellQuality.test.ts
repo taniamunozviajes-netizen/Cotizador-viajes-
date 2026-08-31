@@ -5,7 +5,7 @@ import {
   isOvernight,
   scoreCell,
   type ScoreWeights,
-} from "./score";
+} from "./cellQuality";
 import type { FlightLeg, FlightResult } from "./types";
 
 function leg(partial: Partial<FlightLeg> & { segments?: FlightLeg["segments"] }): FlightLeg {

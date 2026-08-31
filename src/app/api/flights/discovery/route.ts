@@ -44,7 +44,8 @@ import {
   type DiscoveryGrid,
   type VerifiedCell,
 } from "@/lib/flights/discovery";
-import { flightQualityOf } from "@/lib/flights/score";
+import { flightQualityOf } from "@/lib/flights/cellQuality";
+import { cachedSearcher, hasPricesGrid } from "@/lib/flights/dateSources";
 import { shiftDate, type FlightSearcher } from "@/lib/flights/cheapest";
 import { flightSearchSchema, paramsFromInput, flightCacheKey } from "@/lib/flights/request";
 import type { FlightProvider, FlightSearchParams } from "@/lib/flights/types";
@@ -74,20 +75,6 @@ const bodySchema = flightSearchSchema
 /** true si el body pide la forma "mes × noches". */
 function isMonthMode(d: z.infer<typeof bodySchema>): boolean {
   return d.windowDays != null && d.nightsMin != null && d.nightsMax != null;
-}
-
-/** Envuelve un provider como searcher cacheado (clave = providerId + búsqueda). */
-function cachedSearcher(provider: FlightProvider, ttlMs: number): FlightSearcher {
-  return {
-    search(params: FlightSearchParams) {
-      return cached(`${provider.id}|${flightCacheKey(params)}`, ttlMs, () => provider.search(params));
-    },
-  };
-}
-
-/** true si la grilla tiene al menos una celda con precio. */
-function hasPrices(g: DiscoveryGrid): boolean {
-  return g.cells.some((c) => c.price !== null);
 }
 
 /** Respuesta de discovery con el envelope uniforme (meta + estado por proveedor). */
@@ -232,7 +219,7 @@ async function monthDiscovery(
       if (!rawRows) continue;
       const rows = withUsdRows(rawRows, "estimated");
       const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows);
-      if (hasPrices(grid)) {
+      if (hasPricesGrid(grid)) {
         // Capa 2: verificar top-K vendible con la 1ª fuente reservable (Ignav).
         const reservable = providers.find((p) => p.capabilities.reservableSearch);
         if (reservable) {
@@ -325,7 +312,7 @@ export async function POST(req: Request) {
       if (!matrix) continue;
       const rows = withUsdRows(matrixToDurationRows(matrix), "estimated");
       const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nightsOptions, rows);
-      if (hasPrices(grid)) return discoveryJson({ ...grid, source: id }, providers);
+      if (hasPricesGrid(grid)) return discoveryJson({ ...grid, source: id }, providers);
     }
 
     // 2) Fan-out reservable MERGE (capability reservableSearch): Ignav + LiteAPI.

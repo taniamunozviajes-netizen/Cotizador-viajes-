@@ -15,7 +15,7 @@
 
 import { shiftDate, type FlightSearcher } from "./cheapest";
 import type { FlightMatrixResult } from "./matrix";
-import { DEFAULT_SCORE_WEIGHTS, flightQualityOf, scoreCell } from "./score";
+import { DEFAULT_SCORE_WEIGHTS, flightQualityOf, scoreCell } from "./cellQuality";
 import type { FlightSearchParams } from "./types";
 
 /**

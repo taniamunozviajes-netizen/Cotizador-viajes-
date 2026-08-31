@@ -1,5 +1,14 @@
 /**
- * Calidad de vuelo y SCORING de celdas (Fase 2).
+ * Calidad de un itinerario como PENALIZACIÓN ADITIVA en USD (menor = mejor), usada
+ * DENTRO de las grillas de descubrimiento para `bestValue`.
+ *
+ * NO confundir con `src/lib/scoring/` (motor de rankings 0..1 multi-criterio,
+ * porcentual, del panel de recomendación). Son conceptos distintos: acá el "score"
+ * es un precio-equivalente que penaliza mala calidad de vuelo para desempatar
+ * celdas del calendario; allá es un ranking normalizado de opciones. Único puente:
+ * `scoring/adapt.ts` reusa `flightQualityOf` de este módulo. (Antes este archivo se
+ * llamaba `score.ts`; renombrado a `cellQuality.ts` en Fase 0 para deshacer la
+ * ambigüedad de vocabulario — P1.3 de la auditoría. Los exports no cambiaron.)
  *
  * Las grillas de descubrimiento hoy resaltan solo el precio mínimo. Pero "el más
  * barato" puede ser un mal viaje (2 escalas, autoconexión, red-eye). Este módulo:
