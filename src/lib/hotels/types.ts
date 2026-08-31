@@ -37,6 +37,19 @@ export interface HotelRate {
   price: PriceBreakdown;
   /** ID de oferta para el paso de prebook (futuro). */
   offerId?: string;
+
+  // --- Normalización a USD (base del sistema, IA-ready) ----------------------
+  // Análogo a `FlightResult.priceUsd`: lo puebla la RUTA /api/hotels (server, donde
+  // vive la tabla FX) sobre `price.gross`. Permite armar paquetes vuelo+hotel y
+  // comparar en USD desde el cliente sin necesitar la tabla FX (server-only).
+  /** Precio de venta (gross) normalizado a USD, o null si no hubo tasa. */
+  priceUsd?: number | null;
+  /** Tasa usada (USD por unidad de la moneda del hotel), o null. */
+  fxRate?: number | null;
+  /** Fecha de la tasa FX usada (ISO), o null. */
+  fxAsOf?: string | null;
+  /** true si la tasa FX usada está vieja (> umbral). */
+  fxStale?: boolean;
 }
 
 /** Interfaz del cliente de hoteles, para poder mockearlo en tests. */

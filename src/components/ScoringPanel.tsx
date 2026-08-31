@@ -2,19 +2,23 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FlightResult } from "@/lib/flights/types";
+import type { HotelRate } from "@/lib/hotels/types";
 import { score } from "@/lib/scoring/engine";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
-import { candidatesFromFlights } from "@/lib/scoring/adapt";
+import { candidateFromFlight, candidatesFromFlights, type HotelLeg } from "@/lib/scoring/adapt";
 import type { Constraints, ScoredCandidate } from "@/lib/scoring/types";
 import { formatDuration, legEndpoints, stopsLabel, timeHM } from "@/lib/flights/format";
 
-/** Criterios con slider (hotel se omite: es solo-vuelo). */
-const SLIDERS: { key: "price" | "duration" | "stops" | "schedule"; label: string }[] = [
+type SliderKey = "price" | "duration" | "stops" | "schedule" | "hotel";
+
+/** Criterios con slider. `hotel` solo aparece cuando hay un hotel elegido (paquete). */
+const BASE_SLIDERS: { key: SliderKey; label: string }[] = [
   { key: "price", label: "Precio" },
   { key: "duration", label: "Duración" },
   { key: "stops", label: "Escalas" },
   { key: "schedule", label: "Horarios" },
 ];
+const HOTEL_SLIDER: { key: SliderKey; label: string } = { key: "hotel", label: "Hotel" };
 
 function usd(n: number) {
   return new Intl.NumberFormat("es-AR", {
@@ -123,6 +127,8 @@ function RankCard({
 
 interface Props {
   results: FlightResult[];
+  /** Hotel elegido (opcional): activa el ranking de PAQUETE (vuelo+hotel en USD). */
+  hotel?: HotelRate | null;
   onSelect?: (f: FlightResult) => void;
 }
 
@@ -132,12 +138,13 @@ interface Props {
  * Mejor valor / Mejores horarios / Mejor en general). El cálculo es del sistema; acá
  * solo se ajustan prioridades y se ven los resultados.
  */
-export default function ScoringPanel({ results, onSelect }: Props) {
+export default function ScoringPanel({ results, hotel, onSelect }: Props) {
   const [weights, setWeights] = useState({
     price: DEFAULT_WEIGHTS.price,
     duration: DEFAULT_WEIGHTS.duration,
     stops: DEFAULT_WEIGHTS.stops,
     schedule: DEFAULT_WEIGHTS.schedule,
+    hotel: DEFAULT_WEIGHTS.hotel,
   });
 
   const [explanation, setExplanation] = useState<{ text: string; source: string } | null>(null);
@@ -147,14 +154,27 @@ export default function ScoringPanel({ results, onSelect }: Props) {
   const [parsingBrief, setParsingBrief] = useState(false);
 
   // Se rankea sobre lo VENDIBLE (lo que se puede cotizar); si no hay, sobre todo.
+  // Con hotel elegido, cada candidato es un PAQUETE (vuelo+hotel en USD): el precio
+  // pasa a ser vuelo+hotel y entra el sub-score de hotel (estrellas/precio).
   const candidates = useMemo(() => {
     const sellable = results.filter((r) => r.bookable);
-    return candidatesFromFlights(sellable.length ? sellable : results);
-  }, [results]);
+    const base = sellable.length ? sellable : results;
+    if (hotel) {
+      const hotelLeg: HotelLeg = { stars: hotel.stars ?? null, priceUsd: hotel.priceUsd ?? null };
+      const out = [];
+      for (const r of base) {
+        const c = candidateFromFlight(r, hotelLeg);
+        if (c) out.push(c);
+      }
+      return out;
+    }
+    return candidatesFromFlights(base);
+  }, [results, hotel]);
 
+  // El peso `hotel` solo cuenta cuando hay hotel (si no, no penaliza a los vuelos solos).
   const scored = useMemo(
-    () => score(candidates, { weights: { ...weights, hotel: 0 }, constraints }),
-    [candidates, weights, constraints],
+    () => score(candidates, { weights: { ...weights, hotel: hotel ? weights.hotel : 0 }, constraints }),
+    [candidates, weights, constraints, hotel],
   );
 
   const byId = useMemo(() => new Map(results.map((r) => [r.id, r])), [results]);
@@ -179,6 +199,7 @@ export default function ScoringPanel({ results, onSelect }: Props) {
           duration: data.weights.duration ?? weights.duration,
           stops: data.weights.stops ?? weights.stops,
           schedule: data.weights.schedule ?? weights.schedule,
+          hotel: data.weights.hotel ?? weights.hotel,
         });
         setConstraints(data.constraints ?? {});
       }
@@ -195,7 +216,10 @@ export default function ScoringPanel({ results, onSelect }: Props) {
       const res = await fetch("/api/ai/explain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ candidates, weights: { ...weights, hotel: 0 } }),
+        body: JSON.stringify({
+          candidates,
+          weights: { ...weights, hotel: hotel ? weights.hotel : 0 },
+        }),
       });
       const data = await res.json();
       if (res.ok && typeof data.text === "string") {
@@ -270,7 +294,7 @@ export default function ScoringPanel({ results, onSelect }: Props) {
           padding: "4px 2px 14px",
         }}
       >
-        {SLIDERS.map((s) => (
+        {(hotel ? [...BASE_SLIDERS, HOTEL_SLIDER] : BASE_SLIDERS).map((s) => (
           <div key={s.key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-2)" }}>
               <span>{s.label}</span>

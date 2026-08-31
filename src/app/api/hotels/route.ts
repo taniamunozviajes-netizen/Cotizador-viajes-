@@ -8,7 +8,8 @@ import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
 import { mapLiteApiError, toFriendlyError } from "@/lib/errors";
 import { liteApiClient } from "@/lib/hotels/client";
-import type { HotelSearchParams } from "@/lib/hotels/types";
+import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
+import type { HotelRate, HotelSearchParams } from "@/lib/hotels/types";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)");
 
@@ -22,6 +23,22 @@ const bodySchema = z.object({
   currency: z.string().optional(),
   market: z.string().optional(),
 });
+
+/** Anota `priceUsd` + traza FX sobre cada tarifa (usa el precio de venta gross). */
+function annotateHotelsUsd(rates: HotelRate[]): HotelRate[] {
+  const table = getFxTable();
+  const now = Date.now();
+  return rates.map((r) => {
+    const fx = convertToUsd(table, r.price.gross, r.price.currency, now);
+    return {
+      ...r,
+      priceUsd: fx.amountUsd,
+      fxRate: fx.rate,
+      fxAsOf: fx.asOf,
+      fxStale: fx.stale,
+    };
+  });
+}
 
 export async function POST(req: Request) {
   let json: unknown;
@@ -74,7 +91,10 @@ export async function POST(req: Request) {
 
   try {
     const rates = await liteApiClient.searchRates(params);
-    return NextResponse.json({ rates });
+    // Anotar priceUsd (base del sistema) sobre el precio de venta. Se hace acá,
+    // en el server, donde vive la tabla FX; el cliente arma paquetes en USD sin ella.
+    const ratesUsd = annotateHotelsUsd(rates);
+    return NextResponse.json({ rates: ratesUsd });
   } catch (err) {
     const friendly = toFriendlyError(err, mapLiteApiError);
     return NextResponse.json({ error: friendly }, { status: 502 });

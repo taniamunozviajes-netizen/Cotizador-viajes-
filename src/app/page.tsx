@@ -10,6 +10,7 @@ import DiscoveryGrid from "@/components/DiscoveryGrid";
 import FlightMatrix from "@/components/FlightMatrix";
 import HotelResults, { type HotelFormValues } from "@/components/HotelResults";
 import QuoteSummary from "@/components/QuoteSummary";
+import { QuoteProvider, useQuote } from "@/lib/quote/context";
 import type { BookingOption, FlightResult } from "@/lib/flights/types";
 import type { MultiSearchResult } from "@/lib/flights/multiSearch";
 import type { FlightCalendarResult } from "@/lib/flights/calendar";
@@ -112,7 +113,37 @@ function Header({
   );
 }
 
+/** Default de margen de agencia (base del QuoteSession y del panel de hoteles). */
+const DEFAULT_MARKUP = 25;
+
 export default function Home() {
+  return (
+    <QuoteProvider defaultMarkupPercent={DEFAULT_MARKUP}>
+      <HomeInner />
+    </QuoteProvider>
+  );
+}
+
+function HomeInner() {
+  // Estado de cotización central (vuelo/hotel/paquete + markup). Reemplaza los
+  // slots sueltos selectedFlight/selectedHotel/globalMarkup (Fase 1, aditivo).
+  const { session, dispatch } = useQuote();
+  const selectedFlight = session.selection.flight;
+  const selectedHotel = session.selection.hotel;
+  const globalMarkup = session.commercial.markupPercent;
+  const selectFlight = useCallback(
+    (f: FlightResult | null) => dispatch({ type: "SELECT_FLIGHT", flight: f }),
+    [dispatch],
+  );
+  const selectHotel = useCallback(
+    (h: HotelRate | null) => dispatch({ type: "SELECT_HOTEL", hotel: h }),
+    [dispatch],
+  );
+  const setGlobalMarkup = useCallback(
+    (n: number) => dispatch({ type: "SET_MARKUP", percent: n }),
+    [dispatch],
+  );
+
   const [flightLoading, setFlightLoading] = useState(false);
   const [refLoading, setRefLoading] = useState(false);
   const [hotelLoading, setHotelLoading] = useState(false);
@@ -135,9 +166,6 @@ export default function Home() {
   const [matrix, setMatrix] = useState<FlightMatrixResult | null>(null);
   const [hotels, setHotels] = useState<HotelRate[]>([]);
 
-  const [selectedFlight, setSelectedFlight] = useState<FlightResult | null>(null);
-  const [selectedHotel, setSelectedHotel] = useState<HotelRate | null>(null);
-
   // Proveedores RESERVABLES habilitados (Ignav + LiteAPI si está activo). Se
   // resuelve del server (respeta el panel de configuración). Default: Ignav.
   const bookableProvidersRef = useRef<string[]>(["ignav"]);
@@ -151,9 +179,8 @@ export default function Home() {
       .catch(() => {});
   }, []);
 
-  // Tema (persistido) y margen global (default para hoteles).
+  // Tema (persistido). El margen global vive ahora en el QuoteSession.
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [globalMarkup, setGlobalMarkup] = useState(25);
 
   useEffect(() => {
     const saved = (localStorage.getItem("to-theme") as "light" | "dark") || "light";
@@ -347,7 +374,7 @@ export default function Home() {
     const base = calendarFormRef.current;
     if (!base) {
       // Sin contexto del calendario: mostramos al menos el vuelo de la celda.
-      setSelectedFlight(_flight);
+      selectFlight(_flight);
       setFlights([_flight]);
       return;
     }
@@ -406,6 +433,12 @@ export default function Home() {
         markupPercent: v.markupPercent === "" ? undefined : Number(v.markupPercent),
       });
       setHotels(rates);
+      // Guardar las fechas del hotel en el session: el HotelRate no las trae y el
+      // paquete las necesita para reconciliar vuelo↔hotel (aviso de dateMismatch).
+      dispatch({
+        type: "SET_HOTEL_SEARCH",
+        search: { checkIn: v.checkIn, checkOut: v.checkOut, guests: v.guests },
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error al buscar hoteles.");
     } finally {
@@ -507,12 +540,12 @@ export default function Home() {
           </div>
         )}
 
-        <ScoringPanel results={flights} onSelect={setSelectedFlight} />
+        <ScoringPanel results={flights} hotel={selectedHotel} onSelect={selectFlight} />
 
         <FlightResults
           results={flights}
           selectedId={selectedFlight?.id}
-          onSelect={setSelectedFlight}
+          onSelect={selectFlight}
           onLoadBookingOptions={loadBookingOptions}
         />
 
@@ -522,10 +555,14 @@ export default function Home() {
           selectedId={selectedHotel?.id}
           defaultMarkup={globalMarkup}
           onSearch={searchHotels}
-          onSelect={setSelectedHotel}
+          onSelect={selectHotel}
         />
 
-        <QuoteSummary flight={selectedFlight} hotel={selectedHotel} />
+        <QuoteSummary
+          flight={selectedFlight}
+          hotel={selectedHotel}
+          pkg={session.selection.package}
+        />
       </main>
     </>
   );
