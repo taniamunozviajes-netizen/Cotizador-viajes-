@@ -1,0 +1,235 @@
+/**
+ * Interpretación del brief COMPLETO del cliente → intención de viaje (F3 ampliado).
+ *
+ * Evolución de `parseBrief`: además de los pesos/restricciones para el ranking,
+ * extrae la intención estructurada (ruta, ventana de fechas, noches, pax). El
+ * vendedor escribe "Córdoba a Madrid, 2 adultos, entre el 10 y 15 de octubre, 7 a
+ * 10 noches, barato sin escalas largas, ~USD 5000" y el sistema arma un
+ * `QuoteIntent` + `PreferenceProfile` para planificar y disparar la búsqueda masiva.
+ *
+ * Mismo patrón probado que `parseBrief`/`explain`:
+ *   - LLM primario (JSON estructurado) → Zod (valida FORMATO) → fallback heurístico
+ *     determinista si el LLM falla, no hay key, o devuelve algo inválido.
+ *   - `callLLM` inyectable → testeable sin red.
+ *
+ * GUARDA ANTI-ALUCINACIÓN: a diferencia de `explain` (que usa un FactSheet CERRADO
+ * porque el universo de números es acotado, ver [factsheet.ts]), acá la salida es
+ * estructurada sobre un universo ABIERTO (cualquier aeropuerto/fecha). Por eso la
+ * guarda es doble: (1) Zod valida SOLO el formato (IATA = 3 letras, fecha
+ * YYYY-MM-DD, enteros sanos) y (2) el HUMANO CONFIRMA la interpretación (los chips
+ * "Qué entendí" de la UI) antes de que se dispare cualquier búsqueda paga (Ignav).
+ * La IA nunca reserva ni fija precios; solo propone parámetros de búsqueda.
+ */
+
+import { z } from "zod";
+import type { LLMCaller } from "./explain";
+import {
+  constraintsSchema,
+  extractJson,
+  heuristicProfile,
+  profileFromLlm,
+  weightsSchema,
+} from "./parseBrief";
+import type { QuoteIntent } from "@/lib/quote/session";
+import type { PreferenceProfile } from "@/lib/scoring/types";
+
+export type IntentSource = "ai" | "heuristic";
+
+export interface ParsedIntent {
+  /** Ruta, ventana, noches, pax + `preferences` (pesos/restricciones). */
+  intent: QuoteIntent;
+  /** Perfil de ranking (pesos + restricciones). Igual que `parseBrief`. */
+  profile: PreferenceProfile;
+  source: IntentSource;
+}
+
+/** IATA de 3 letras (formato solamente). Rechaza "MADRID"; acepta "MAD". */
+const iata3 = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z]{3}$/, "IATA debe ser 3 letras")
+  .transform((s) => s.toUpperCase());
+
+/** Esquema del JSON que debe devolver el LLM. Todo opcional: "omití lo no dicho". */
+const llmIntentSchema = z.object({
+  route: z
+    .object({
+      origins: z.array(iata3),
+      destinations: z.array(iata3),
+    })
+    .partial()
+    .optional(),
+  dateWindow: z
+    .object({
+      start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      windowDays: z.number().int().min(1).max(60),
+    })
+    .partial()
+    .optional(),
+  nightsRange: z
+    .object({
+      min: z.number().int().min(1).max(60),
+      max: z.number().int().min(1).max(60),
+    })
+    .partial()
+    .optional(),
+  passengers: z
+    .object({
+      adults: z.number().int().min(1).max(9),
+      children: z.number().int().min(0).max(9),
+      infantsInSeat: z.number().int().min(0).max(9),
+      infantsOnLap: z.number().int().min(0).max(9),
+    })
+    .partial()
+    .optional(),
+  weights: weightsSchema.optional(),
+  constraints: constraintsSchema.optional(),
+});
+
+const SYSTEM_PROMPT = [
+  "Sos el asistente de una agencia de viajes argentina.",
+  "Convertí el pedido en lenguaje natural de un vendedor en una intención de viaje estructurada.",
+  "Respondé SOLO con JSON válido, sin markdown ni texto extra, con esta forma:",
+  '{"route":{"origins":["COR"],"destinations":["MAD"]},"dateWindow":{"start":"2026-10-10","windowDays":6},"nightsRange":{"min":7,"max":10},"passengers":{"adults":2,"children":0,"infantsInSeat":0,"infantsOnLap":0},"weights":{"price":60,"duration":15,"stops":15,"schedule":10,"hotel":0},"constraints":{"maxLayoverHours":null,"budgetUsdMax":5000,"noSelfTransfer":false,"noOvernight":false}}',
+  "REGLAS:",
+  "- route: proponé el código IATA de aeropuerto de cada ciudad (ej. Madrid→MAD, Córdoba→COR). Si NO estás seguro del código, dejá el array VACÍO (el humano lo completa). Nunca inventes un IATA dudoso.",
+  "- dateWindow.start: primera fecha posible de salida (YYYY-MM-DD). windowDays: cuántos días de salida abarca el pedido (ej. 'entre el 10 y 15 de octubre' → start 2026-10-10, windowDays 6).",
+  "- nightsRange: rango de noches de estadía ('7 a 10 noches' → min 7, max 10).",
+  "- passengers: cantidad por tipo. Adultos 18+, niños 2-11, bebés <2.",
+  "- weights: porcentajes 0-100 según prioridad (price alto = prioriza precio barato).",
+  "- constraints: filtros duros. budgetUsdMax = presupuesto en USD. maxStops, maxLayoverHours (horas), noSelfTransfer, noOvernight.",
+  "- Omití (o dejá null/vacío) TODO lo que el cliente no mencionó. No inventes datos.",
+].join("\n");
+
+/**
+ * Códigos de 3 letras que NO son aeropuertos (falsos positivos comunes en un brief):
+ * monedas y siglas. Evita que "~USD 5000" se lea como origen "USD".
+ */
+const NON_IATA = new Set([
+  "USD", "EUR", "GBP", "ARS", "BRL", "CLP", "MXN", "COP", "UYU", "PEN", "BOB",
+  "USS", "IVA", "PAX", "IDA", "MÁS", "MAS", "AÑO", "SÍN", "SIN", "CON", "POR",
+]);
+
+/** IATAs sueltos escritos EXPLÍCITAMENTE en el texto (mayúsculas, 3 letras). */
+function explicitIatas(text: string): string[] {
+  const seen = new Set<string>();
+  for (const m of text.matchAll(/\b([A-Z]{3})\b/g)) {
+    if (!NON_IATA.has(m[1])) seen.add(m[1]);
+  }
+  return [...seen];
+}
+
+/**
+ * Fallback heurístico DETERMINISTA (nunca falla). Extrae del texto lo que puede con
+ * regex en español (pax, noches, presupuesto, pares de IATA explícitos) y reusa
+ * `heuristicProfile` para pesos/restricciones. Las fechas relativas NO se inventan:
+ * si no hay una fecha ISO explícita, `dateWindow` queda vacío para que el humano lo
+ * complete (ver guarda en el header).
+ */
+export function heuristicIntent(brief: string): ParsedIntent {
+  const t = brief.toLowerCase();
+  const intent: QuoteIntent = {};
+
+  // --- Pasajeros ---
+  const adults = t.match(/(\d+)\s*adult/);
+  const children = t.match(/(\d+)\s*(?:niñ|nin|chic|menor)/);
+  const infants = t.match(/(\d+)\s*(?:beb[eé]|infant)/);
+  if (adults || children || infants) {
+    intent.passengers = {
+      adults: adults ? Math.max(1, Number(adults[1])) : 1,
+      children: children ? Number(children[1]) : 0,
+      infantsInSeat: 0,
+      infantsOnLap: infants ? Number(infants[1]) : 0,
+    };
+  }
+
+  // --- Noches ("entre 7 y 10 noches" | "7 a 10 noches" | "10 noches") ---
+  const nightsRange = t.match(/(?:entre\s*)?(\d{1,2})\s*(?:a|y|-|hasta)\s*(\d{1,2})\s*noch/);
+  const nightsSingle = t.match(/(\d{1,2})\s*noch/);
+  if (nightsRange) {
+    const min = Number(nightsRange[1]);
+    const max = Number(nightsRange[2]);
+    intent.nightsRange = { min: Math.min(min, max), max: Math.max(min, max) };
+  } else if (nightsSingle) {
+    const n = Number(nightsSingle[1]);
+    intent.nightsRange = { min: n, max: n };
+  }
+
+  // --- Fecha ISO explícita (única fecha que NO se inventa) ---
+  const isoStart = brief.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (isoStart) {
+    intent.dateWindow = { start: isoStart[1], windowDays: 30 };
+  }
+
+  // --- Ruta: pares de IATA EXPLÍCITOS en mayúscula (ej. "COR a MAD") ---
+  const codes = explicitIatas(brief);
+  if (codes.length >= 2) {
+    intent.route = { origins: [codes[0]], destinations: [codes[1]] };
+  } else if (codes.length === 1) {
+    intent.route = { origins: [codes[0]], destinations: [] };
+  }
+
+  // --- Pesos + restricciones (incluye presupuesto USD) reusando parseBrief ---
+  const profile = heuristicProfile(brief);
+  intent.preferences = profile;
+
+  return { intent, profile, source: "heuristic" };
+}
+
+/** Arma el `QuoteIntent` desde el JSON validado del LLM + el perfil derivado. */
+function intentFromLlm(
+  parsed: z.infer<typeof llmIntentSchema>,
+  profile: PreferenceProfile,
+): QuoteIntent {
+  const intent: QuoteIntent = { preferences: profile };
+
+  if (parsed.route && (parsed.route.origins?.length || parsed.route.destinations?.length)) {
+    intent.route = {
+      origins: parsed.route.origins ?? [],
+      destinations: parsed.route.destinations ?? [],
+    };
+  }
+  if (parsed.dateWindow?.start) {
+    intent.dateWindow = {
+      start: parsed.dateWindow.start,
+      windowDays: parsed.dateWindow.windowDays ?? 30,
+    };
+  }
+  if (parsed.nightsRange?.min != null || parsed.nightsRange?.max != null) {
+    const min = parsed.nightsRange.min ?? parsed.nightsRange.max ?? 1;
+    const max = parsed.nightsRange.max ?? parsed.nightsRange.min ?? min;
+    intent.nightsRange = { min: Math.min(min, max), max: Math.max(min, max) };
+  }
+  if (parsed.passengers && Object.keys(parsed.passengers).length > 0) {
+    intent.passengers = {
+      adults: parsed.passengers.adults ?? 1,
+      children: parsed.passengers.children ?? 0,
+      infantsInSeat: parsed.passengers.infantsInSeat ?? 0,
+      infantsOnLap: parsed.passengers.infantsOnLap ?? 0,
+    };
+  }
+  return intent;
+}
+
+/**
+ * Interpreta el brief completo. LLM primario (JSON validado por FORMATO) → si
+ * falla/inválido, heurística determinista. Nunca queda sin resultado.
+ */
+export async function parseIntent(brief: string, callLLM?: LLMCaller): Promise<ParsedIntent> {
+  if (callLLM) {
+    try {
+      const raw = await callLLM(SYSTEM_PROMPT, brief);
+      const parsed = llmIntentSchema.parse(extractJson(raw));
+      const profile = profileFromLlm({ weights: parsed.weights, constraints: parsed.constraints });
+      // Sin señales de pesos/constraints del LLM → completá con la heurística del
+      // brief (el default de pesos es genérico; la heurística lee "barato", etc.).
+      const finalProfile =
+        parsed.weights || parsed.constraints ? profile : heuristicProfile(brief);
+      const intent = intentFromLlm(parsed, finalProfile);
+      return { intent, profile: finalProfile, source: "ai" };
+    } catch {
+      // LLM caído / JSON inválido / formato inválido → heurística.
+    }
+  }
+  return heuristicIntent(brief);
+}

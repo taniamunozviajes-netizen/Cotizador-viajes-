@@ -272,6 +272,32 @@ server.registerTool(
   },
 );
 
+// ---- parse_intent ----------------------------------------------------------
+server.registerTool(
+  "parse_intent",
+  {
+    title: "Interpretar pedido (intención de viaje)",
+    description:
+      "Convierte un pedido en lenguaje natural ('Córdoba a Madrid, 2 adultos, entre el 10 y 15 de octubre, 7 a 10 noches, barato sin escalas largas, ~USD 5000') en una intención estructurada: ruta (IATA), ventana de fechas, rango de noches, pasajeros + pesos/restricciones para el ranking. La IA solo interpreta; el humano confirma antes de buscar. Los IATA son propuestos y pueden requerir corrección.",
+    inputSchema: {
+      brief: z.string().describe("Pedido del cliente en lenguaje natural"),
+    },
+  },
+  async (a) => {
+    try {
+      const data = await post("/api/ai/parse-intent", { brief: a.brief });
+      return ok({
+        source: data.source,
+        intent: data.intent,
+        weights: data.weights,
+        constraints: data.constraints,
+      });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
 const transport = new StdioServerTransport();
 await server.connect(transport);
 // Log a stderr (no interfiere con el protocolo por stdout).

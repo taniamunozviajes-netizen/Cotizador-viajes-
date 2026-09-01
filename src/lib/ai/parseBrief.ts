@@ -27,28 +27,34 @@ export interface ParsedBrief {
   source: ProfileSource;
 }
 
+/**
+ * Sub-schemas de pesos y restricciones, reusados por `parseIntent` (F3 ampliado)
+ * para no duplicar la forma. Todo opcional/parcial: "omití lo no mencionado".
+ */
+export const weightsSchema = z
+  .object({
+    price: z.number(),
+    duration: z.number(),
+    stops: z.number(),
+    schedule: z.number(),
+    hotel: z.number(),
+  })
+  .partial();
+
+export const constraintsSchema = z
+  .object({
+    maxStops: z.number().nullable(),
+    maxLayoverHours: z.number().nullable(),
+    budgetUsdMax: z.number().nullable(),
+    noSelfTransfer: z.boolean(),
+    noOvernight: z.boolean(),
+  })
+  .partial();
+
 /** Esquema del JSON que debe devolver el LLM (todo opcional/parcial). */
 const llmSchema = z.object({
-  weights: z
-    .object({
-      price: z.number(),
-      duration: z.number(),
-      stops: z.number(),
-      schedule: z.number(),
-      hotel: z.number(),
-    })
-    .partial()
-    .optional(),
-  constraints: z
-    .object({
-      maxStops: z.number().nullable(),
-      maxLayoverHours: z.number().nullable(),
-      budgetUsdMax: z.number().nullable(),
-      noSelfTransfer: z.boolean(),
-      noOvernight: z.boolean(),
-    })
-    .partial()
-    .optional(),
+  weights: weightsSchema.optional(),
+  constraints: constraintsSchema.optional(),
 });
 
 const SYSTEM_PROMPT = [
@@ -62,12 +68,15 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 /** Acota un peso a 0..100. */
-function clampWeight(n: number): number {
+export function clampWeight(n: number): number {
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
-/** Normaliza el output del LLM a un PreferenceProfile válido. */
-function profileFromLlm(parsed: z.infer<typeof llmSchema>): PreferenceProfile {
+/** Normaliza pesos+constraints (crudos del LLM) a un PreferenceProfile válido. */
+export function profileFromLlm(parsed: {
+  weights?: Partial<Weights>;
+  constraints?: Partial<Constraints>;
+}): PreferenceProfile {
   const wOverride: Partial<Weights> = {};
   if (parsed.weights) {
     for (const k of Object.keys(parsed.weights) as (keyof Weights)[]) {
@@ -80,7 +89,7 @@ function profileFromLlm(parsed: z.infer<typeof llmSchema>): PreferenceProfile {
 }
 
 /** Acota constraints a rangos sanos; descarta lo inválido. */
-function sanitizeConstraints(c?: Partial<Constraints>): Constraints {
+export function sanitizeConstraints(c?: Partial<Constraints>): Constraints {
   const out: Constraints = {};
   if (!c) return out;
   if (typeof c.maxStops === "number" && c.maxStops >= 0) out.maxStops = Math.floor(c.maxStops);
@@ -93,7 +102,7 @@ function sanitizeConstraints(c?: Partial<Constraints>): Constraints {
 }
 
 /** Extrae el primer objeto JSON de un texto (por si el LLM agrega ruido). */
-function extractJson(text: string): unknown {
+export function extractJson(text: string): unknown {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start === -1 || end <= start) throw new Error("sin JSON");

@@ -13,9 +13,15 @@
 
 import type { FlightResult } from "@/lib/flights/types";
 import type { HotelRate } from "@/lib/hotels/types";
+import type { PreferenceProfile } from "@/lib/scoring/types";
 import { buildPackage, type PackageCandidate } from "./package";
 
-/** Intención de viaje estructurada. Stub por ahora; la llena la IA en F3. */
+/**
+ * Intención de viaje estructurada. La llena la IA (`parseIntent`, F3): ruta,
+ * ventana, noches y pax salen del brief; `preferences` son los pesos+restricciones
+ * para el ranking (el presupuesto vive en `preferences.constraints.budgetUsdMax`,
+ * única fuente de verdad — no se duplica).
+ */
 export interface QuoteIntent {
   route?: { origins: string[]; destinations: string[] };
   dateWindow?: { start: string; windowDays: number };
@@ -26,6 +32,7 @@ export interface QuoteIntent {
     infantsInSeat: number;
     infantsOnLap: number;
   };
+  preferences?: PreferenceProfile;
 }
 
 /** Fechas + huéspedes con que se buscó el hotel (el HotelRate no las trae). */
