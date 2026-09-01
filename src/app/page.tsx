@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import SearchForm, { type FlightFormValues } from "@/components/SearchForm";
+import TripBrief from "@/components/TripBrief";
 import FlightResults from "@/components/FlightResults";
 import ScoringPanel from "@/components/ScoringPanel";
 import FlightCalendar from "@/components/FlightCalendar";
@@ -155,6 +156,10 @@ function HomeInner() {
   // Contexto de la última búsqueda (pax, cabina, market) para resolver links de
   // reserva de fuentes que re-ejecutan la búsqueda (gflights).
   const lastSearchRef = useRef<FlightFormValues | null>(null);
+
+  // Prefill del SearchForm desde el brief interpretado por la IA (F3). Cuando el
+  // TripBrief planifica una búsqueda, prefila el form avanzado para "afinar a mano".
+  const [prefill, setPrefill] = useState<Partial<FlightFormValues> | undefined>(undefined);
 
   const [flights, setFlights] = useState<FlightResult[]>([]);
   // true una vez que corrió al menos una búsqueda de vuelos (para distinguir
@@ -468,7 +473,15 @@ function HomeInner() {
 
         {error && <div className="error">{error}</div>}
 
-        <SearchForm loading={flightLoading} onSearch={searchFlights} />
+        {/* Front door F3: "Contame el viaje" → interpretar → confirmar → buscar. */}
+        <TripBrief
+          loading={flightLoading}
+          onSearch={searchFlights}
+          onPrefill={setPrefill}
+          defaultMarket="US"
+        />
+
+        <SearchForm loading={flightLoading} onSearch={searchFlights} prefill={prefill} />
 
         {calendar && (
           <FlightCalendar
@@ -540,7 +553,12 @@ function HomeInner() {
           </div>
         )}
 
-        <ScoringPanel results={flights} hotel={selectedHotel} onSelect={selectFlight} />
+        <ScoringPanel
+          results={flights}
+          hotel={selectedHotel}
+          onSelect={selectFlight}
+          profile={session.intent.preferences}
+        />
 
         <FlightResults
           results={flights}

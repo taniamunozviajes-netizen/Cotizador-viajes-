@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import DateField from "@/components/DateField";
 import type { CabinClass } from "@/lib/flights/types";
 
@@ -58,6 +58,12 @@ export interface FlightFormValues {
 interface Props {
   loading: boolean;
   onSearch: (values: FlightFormValues) => void;
+  /**
+   * Valores para prefilar el formulario (F3: la IA prefila desde el brief). Cada vez
+   * que cambia, se mergean sobre los valores actuales sin pisar lo que el humano ya
+   * tocó de más (merge superficial). Aditivo: si no se pasa, el form es 100% manual.
+   */
+  prefill?: Partial<FlightFormValues>;
 }
 
 const initial: FlightFormValues = {
@@ -116,9 +122,15 @@ function countCodes(s: string): number {
   ).size;
 }
 
-export default function SearchForm({ loading, onSearch }: Props) {
+export default function SearchForm({ loading, onSearch, prefill }: Props) {
   const [values, setValues] = useState<FlightFormValues>(initial);
   const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // Prefill de la IA (F3): mergea lo interpretado sobre los valores actuales cuando
+  // llega un nuevo objeto `prefill`. No pisa el resto de lo que el humano cargó.
+  useEffect(() => {
+    if (prefill) setValues((v) => ({ ...v, ...prefill }));
+  }, [prefill]);
 
   function set<K extends keyof FlightFormValues>(key: K, value: FlightFormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));

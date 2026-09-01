@@ -6,7 +6,7 @@ import type { HotelRate } from "@/lib/hotels/types";
 import { score } from "@/lib/scoring/engine";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import { candidateFromFlight, candidatesFromFlights, type HotelLeg } from "@/lib/scoring/adapt";
-import type { Constraints, ScoredCandidate } from "@/lib/scoring/types";
+import type { Constraints, PreferenceProfile, ScoredCandidate } from "@/lib/scoring/types";
 import { formatDuration, legEndpoints, stopsLabel, timeHM } from "@/lib/flights/format";
 
 type SliderKey = "price" | "duration" | "stops" | "schedule" | "hotel";
@@ -130,6 +130,12 @@ interface Props {
   /** Hotel elegido (opcional): activa el ranking de PAQUETE (vuelo+hotel en USD). */
   hotel?: HotelRate | null;
   onSelect?: (f: FlightResult) => void;
+  /**
+   * Perfil inicial (F3): pesos + restricciones que la IA interpretó del brief (en
+   * TripBrief). Siembra los sliders/filtros; el humano los sigue overrideando a mano.
+   * Cuando cambia (nueva interpretación), re-siembra.
+   */
+  profile?: PreferenceProfile | null;
 }
 
 /**
@@ -138,20 +144,32 @@ interface Props {
  * Mejor valor / Mejores horarios / Mejor en general). El cálculo es del sistema; acá
  * solo se ajustan prioridades y se ven los resultados.
  */
-export default function ScoringPanel({ results, hotel, onSelect }: Props) {
+export default function ScoringPanel({ results, hotel, onSelect, profile }: Props) {
   const [weights, setWeights] = useState({
-    price: DEFAULT_WEIGHTS.price,
-    duration: DEFAULT_WEIGHTS.duration,
-    stops: DEFAULT_WEIGHTS.stops,
-    schedule: DEFAULT_WEIGHTS.schedule,
-    hotel: DEFAULT_WEIGHTS.hotel,
+    price: profile?.weights.price ?? DEFAULT_WEIGHTS.price,
+    duration: profile?.weights.duration ?? DEFAULT_WEIGHTS.duration,
+    stops: profile?.weights.stops ?? DEFAULT_WEIGHTS.stops,
+    schedule: profile?.weights.schedule ?? DEFAULT_WEIGHTS.schedule,
+    hotel: profile?.weights.hotel ?? DEFAULT_WEIGHTS.hotel,
   });
 
   const [explanation, setExplanation] = useState<{ text: string; source: string } | null>(null);
   const [explaining, setExplaining] = useState(false);
-  const [constraints, setConstraints] = useState<Constraints>({});
-  const [brief, setBrief] = useState("");
-  const [parsingBrief, setParsingBrief] = useState(false);
+  const [constraints, setConstraints] = useState<Constraints>(profile?.constraints ?? {});
+
+  // Re-siembra pesos + restricciones cuando la IA reinterpreta el brief (F3). El
+  // humano sigue pudiendo overridear con los sliders/filtros después.
+  useEffect(() => {
+    if (!profile) return;
+    setWeights({
+      price: profile.weights.price,
+      duration: profile.weights.duration,
+      stops: profile.weights.stops,
+      schedule: profile.weights.schedule,
+      hotel: profile.weights.hotel,
+    });
+    setConstraints(profile.constraints ?? {});
+  }, [profile]);
 
   // Se rankea sobre lo VENDIBLE (lo que se puede cotizar); si no hay, sobre todo.
   // Con hotel elegido, cada candidato es un PAQUETE (vuelo+hotel en USD): el precio
@@ -181,34 +199,6 @@ export default function ScoringPanel({ results, hotel, onSelect }: Props) {
 
   // La narrativa se invalida cuando cambian pesos, restricciones o resultados.
   useEffect(() => setExplanation(null), [candidates, weights, constraints]);
-
-  /** Interpreta el brief del cliente → aplica pesos + restricciones (Fase F3). */
-  async function askBrief() {
-    if (!brief.trim()) return;
-    setParsingBrief(true);
-    try {
-      const res = await fetch("/api/ai/parse-brief", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief }),
-      });
-      const data = await res.json();
-      if (res.ok && data.weights) {
-        setWeights({
-          price: data.weights.price ?? weights.price,
-          duration: data.weights.duration ?? weights.duration,
-          stops: data.weights.stops ?? weights.stops,
-          schedule: data.weights.schedule ?? weights.schedule,
-          hotel: data.weights.hotel ?? weights.hotel,
-        });
-        setConstraints(data.constraints ?? {});
-      }
-    } catch {
-      // silencioso
-    } finally {
-      setParsingBrief(false);
-    }
-  }
 
   async function askExplanation() {
     setExplaining(true);
@@ -243,22 +233,6 @@ export default function ScoringPanel({ results, hotel, onSelect }: Props) {
           <span className="count">{scored.consideredCount}</span>
         </div>
         <span className="card-head-hint hint">ranking en USD · ajustá las prioridades</span>
-      </div>
-
-      {/* Brief del cliente → pesos + restricciones (IA que interpreta, F3) */}
-      <div style={{ display: "flex", gap: 8, padding: "4px 2px 10px", flexWrap: "wrap" }}>
-        <input
-          type="text"
-          value={brief}
-          onChange={(e) => setBrief(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && askBrief()}
-          placeholder="Pedido del cliente: ej. barato pero sin escalas largas y buenos horarios"
-          style={{ flex: 1, minWidth: 220 }}
-          aria-label="Pedido del cliente"
-        />
-        <button type="button" className="sm" onClick={askBrief} disabled={parsingBrief || !brief.trim()}>
-          {parsingBrief ? "Interpretando…" : "Interpretar"}
-        </button>
       </div>
 
       {/* Restricciones activas (filtros duros) */}
