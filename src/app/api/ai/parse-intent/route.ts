@@ -15,6 +15,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseIntent } from "@/lib/ai/parseIntent";
 import { callOpenRouter } from "@/lib/ai/openrouter";
+import type { LLMCaller } from "@/lib/ai/explain";
+
+/**
+ * Caller de IA para la INTENCIÓN: JSON estructurado, no una frase. Necesita más
+ * tokens (un brief largo/complejo trunca los 220 default de `explain` → JSON roto →
+ * heurística) y más timeout (Novita/Kimi puede tardar en respuestas más largas).
+ */
+const intentLLM: LLMCaller = (system, user) =>
+  callOpenRouter(system, user, { maxTokens: 900, timeoutMs: 30_000 });
 
 const bodySchema = z.object({
   brief: z.string().min(1).max(1000),
@@ -45,7 +54,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { intent, profile, source } = await parseIntent(parsed.data.brief, callOpenRouter);
+  const { intent, profile, source } = await parseIntent(parsed.data.brief, intentLLM);
   return NextResponse.json({
     intent,
     weights: profile.weights,

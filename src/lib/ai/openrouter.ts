@@ -8,15 +8,34 @@
 
 import { openRouterConfig } from "@/lib/config";
 
-/** Timeout de la llamada al LLM (ms). Fuera del hot-path igual, pero acotado. */
+/** Timeout por defecto de la llamada al LLM (ms). Acotado. */
 const LLM_TIMEOUT_MS = 12_000;
+/** Tope de tokens por defecto (afinado para la narración corta de `explain`). */
+const LLM_MAX_TOKENS = 220;
+
+/** Opciones por-llamada. `parseIntent` pide más tokens/tiempo que `explain`. */
+export interface OpenRouterOptions {
+  /** Tope de tokens de salida. Subilo para JSON estructurado grande (intención). */
+  maxTokens?: number;
+  /** Timeout en ms de esta llamada. */
+  timeoutMs?: number;
+}
 
 /**
  * Llama al chat de OpenRouter con (system, user) y devuelve el texto de la
  * respuesta. Lanza si no hay key, si el HTTP falla, o si se pasa del timeout.
- * Compatible con la firma `LLMCaller` de `explain.ts`.
+ * Compatible con la firma `LLMCaller` de `explain.ts` (el 3er arg es opcional).
+ *
+ * IMPORTANTE: `explain` narra en pocas frases (220 tokens alcanzan), pero
+ * `parseIntent` devuelve JSON estructurado que en briefs largos/complejos supera
+ * ese tope y se TRUNCA → JSON inválido → fallback heurístico. Por eso los llamadores
+ * de JSON deben pasar un `maxTokens` más alto.
  */
-export async function callOpenRouter(system: string, user: string): Promise<string> {
+export async function callOpenRouter(
+  system: string,
+  user: string,
+  opts?: OpenRouterOptions,
+): Promise<string> {
   const cfg = openRouterConfig();
   if (cfg.useMock) {
     // Mock determinista para dev/test sin red: devuelve algo que valida (sin números).
@@ -25,7 +44,7 @@ export async function callOpenRouter(system: string, user: string): Promise<stri
   if (!cfg.apiKey) throw new Error("OPENROUTER_API_KEY no configurada");
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), LLM_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), opts?.timeoutMs ?? LLM_TIMEOUT_MS);
   try {
     const res = await fetch(cfg.baseUrl, {
       method: "POST",
@@ -36,7 +55,7 @@ export async function callOpenRouter(system: string, user: string): Promise<stri
       body: JSON.stringify({
         model: cfg.model,
         temperature: 0.3,
-        max_tokens: 220,
+        max_tokens: opts?.maxTokens ?? LLM_MAX_TOKENS,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
