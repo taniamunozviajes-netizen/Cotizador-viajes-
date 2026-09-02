@@ -16,6 +16,7 @@ import { z } from "zod";
 import { parseIntent } from "@/lib/ai/parseIntent";
 import { callOpenRouter } from "@/lib/ai/openrouter";
 import type { LLMCaller } from "@/lib/ai/explain";
+import { openRouterConfig } from "@/lib/config";
 
 /**
  * Caller de IA para la INTENCIÓN: JSON estructurado, no una frase. Necesita más
@@ -54,11 +55,18 @@ export async function POST(req: Request) {
     );
   }
 
+  // ¿Está la IA disponible? (hay key y no está en modo mock). Sirve para que la UI
+  // distinga "la IA no respondió esta vez" de "falta configurar la key" cuando la
+  // interpretación cae a heurística — nunca degradar en silencio.
+  const cfg = openRouterConfig();
+  const aiConfigured = !!cfg.apiKey && !cfg.useMock;
+
   const { intent, profile, source } = await parseIntent(parsed.data.brief, intentLLM);
   return NextResponse.json({
     intent,
     weights: profile.weights,
     constraints: profile.constraints ?? {},
     source,
+    aiConfigured,
   });
 }

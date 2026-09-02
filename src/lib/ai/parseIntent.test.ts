@@ -91,6 +91,19 @@ describe("parseIntent", () => {
     expect(r.intent.route).toEqual({ origins: ["COR"], destinations: ["MAD"] });
   });
 
+  it("reintenta: la 1ª llamada falla, la 2ª responde → source ai", async () => {
+    let calls = 0;
+    const flaky = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("timeout transitorio");
+      return JSON.stringify({ route: { origins: ["COR"], destinations: ["MAD"] } });
+    };
+    const r = await parseIntent("COR a MAD", flaky);
+    expect(calls).toBe(2);
+    expect(r.source).toBe("ai");
+    expect(r.intent.route).toEqual({ origins: ["COR"], destinations: ["MAD"] });
+  });
+
   it("LLM que lanza → heurística", async () => {
     const r = await parseIntent("2 adultos, 7 noches", async () => {
       throw new Error("timeout");

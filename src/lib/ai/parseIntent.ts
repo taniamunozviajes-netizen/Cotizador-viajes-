@@ -215,20 +215,28 @@ function intentFromLlm(
  * Interpreta el brief completo. LLM primario (JSON validado por FORMATO) → si
  * falla/inválido, heurística determinista. Nunca queda sin resultado.
  */
+/** Intentos del LLM antes de rendirse a la heurística (resiliencia ante fallos transitorios). */
+const LLM_ATTEMPTS = 2;
+
 export async function parseIntent(brief: string, callLLM?: LLMCaller): Promise<ParsedIntent> {
   if (callLLM) {
-    try {
-      const raw = await callLLM(SYSTEM_PROMPT, brief);
-      const parsed = llmIntentSchema.parse(extractJson(raw));
-      const profile = profileFromLlm({ weights: parsed.weights, constraints: parsed.constraints });
-      // Sin señales de pesos/constraints del LLM → completá con la heurística del
-      // brief (el default de pesos es genérico; la heurística lee "barato", etc.).
-      const finalProfile =
-        parsed.weights || parsed.constraints ? profile : heuristicProfile(brief);
-      const intent = intentFromLlm(parsed, finalProfile);
-      return { intent, profile: finalProfile, source: "ai" };
-    } catch {
-      // LLM caído / JSON inválido / formato inválido → heurística.
+    // Reintenta ante fallos TRANSITORIOS (timeout/5xx/JSON truncado ocasional): el
+    // LLM es confiable ~7s, pero una llamada lenta o rota no debe degradar a
+    // heurística sin darle una segunda chance. Recién si TODOS fallan, heurística.
+    for (let attempt = 0; attempt < LLM_ATTEMPTS; attempt++) {
+      try {
+        const raw = await callLLM(SYSTEM_PROMPT, brief);
+        const parsed = llmIntentSchema.parse(extractJson(raw));
+        const profile = profileFromLlm({ weights: parsed.weights, constraints: parsed.constraints });
+        // Sin señales de pesos/constraints del LLM → completá con la heurística del
+        // brief (el default de pesos es genérico; la heurística lee "barato", etc.).
+        const finalProfile =
+          parsed.weights || parsed.constraints ? profile : heuristicProfile(brief);
+        const intent = intentFromLlm(parsed, finalProfile);
+        return { intent, profile: finalProfile, source: "ai" };
+      } catch {
+        // LLM caído / JSON inválido / formato inválido → reintenta; si es el último, heurística.
+      }
     }
   }
   return heuristicIntent(brief);

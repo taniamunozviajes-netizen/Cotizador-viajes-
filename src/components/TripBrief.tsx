@@ -78,6 +78,7 @@ export default function TripBrief({ loading, onSearch, onPrefill, defaultMarket 
   const [brief, setBrief] = useState("");
   const [interpreting, setInterpreting] = useState(false);
   const [source, setSource] = useState<"ai" | "heuristic" | null>(null);
+  const [aiConfigured, setAiConfigured] = useState(true);
   const [pendingPlan, setPendingPlan] = useState<SearchPlan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -124,6 +125,7 @@ export default function TripBrief({ loading, onSearch, onPrefill, defaultMarket 
           },
         });
         setSource(data.source ?? "heuristic");
+        setAiConfigured(data.aiConfigured !== false);
       } else {
         setMsg(data?.error?.message ?? "No pude interpretar el pedido.");
       }
@@ -243,6 +245,33 @@ export default function TripBrief({ loading, onSearch, onPrefill, defaultMarket 
               revisá y corregí los IATA propuestos antes de buscar
             </span>
           </div>
+
+          {/* No degradar en silencio: si cayó a heurística, decí por qué. */}
+          {source === "heuristic" && (
+            <div
+              style={{
+                border: "1px solid var(--warn-soft, var(--border))",
+                borderRadius: 10,
+                padding: "8px 10px",
+                background: "var(--warn-soft, var(--surface-2))",
+                fontSize: 12,
+                color: "var(--warn, var(--text-2))",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <span>
+                {aiConfigured
+                  ? "⚠ La IA no respondió esta vez — interpretación básica (no mapea nombres de ciudad a IATA). Completá los chips en rojo o reintentá."
+                  : "⚠ Falta configurar la IA (OPENROUTER_API_KEY en .env.local y reiniciar el server). Mientras tanto, interpretación básica."}
+              </span>
+              <button type="button" className="link" onClick={interpret} disabled={interpreting}>
+                Reintentar
+              </button>
+            </div>
+          )}
 
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <ChipInput
