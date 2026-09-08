@@ -199,6 +199,25 @@ export default function TripBrief({
     onSearch(values);
   }
 
+  // Acción principal INTELIGENTE (rutea por cantidad de destinos):
+  //   - 2+ destinos → research/bot (compara destinos, explora fechas/aeropuertos, IA).
+  //   - 1 destino  → grilla determinista mes×noches (más barata; confirm de costo).
+  // Antes eran dos botones y el primario colapsaba silenciosamente a UN destino.
+  const willResearch = !!onResearch && destinations.length >= 2;
+  function runPrimary() {
+    if (willResearch) {
+      if (!intent.dateWindow?.start) {
+        setMsg("Para comparar destinos, cargá la fecha de salida (chip 'Desde').");
+        return;
+      }
+      setMsg(null);
+      setPendingPlan(null);
+      onResearch!(intent, hybrid);
+      return;
+    }
+    requestSearch(); // 1 destino (o ninguno) → grilla + confirm de costo
+  }
+
   const budget = intent.preferences?.constraints?.budgetUsdMax ?? null;
 
   return (
@@ -399,34 +418,19 @@ export default function TripBrief({
           </div>
 
           <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={requestSearch} disabled={loading || researchLoading}>
-              {loading ? "Buscando…" : "Buscar las mejores combinaciones"}
+            <button type="button" onClick={runPrimary} disabled={loading || researchLoading}>
+              {loading ? "Buscando…" : researchLoading ? "Comparando destinos…" : "Buscar las mejores combinaciones"}
             </button>
-            {onResearch && (
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => onResearch(intent, hybrid)}
-                disabled={loading || researchLoading || destinations.length === 0 || !intent.dateWindow?.start}
-                title={
-                  destinations.length === 0
-                    ? "Cargá al menos un destino"
-                    : !intent.dateWindow?.start
-                      ? "Cargá la fecha de salida (chip 'Desde')"
-                      : "Busca cada destino y compara las mejores combinaciones (modo mes)"
-                }
-              >
-                {researchLoading ? "Investigando…" : "Comparar destinos (research)"}
-              </button>
-            )}
-            {onResearch && (
+            {willResearch && (
               <label className="checkbox-row" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-2)" }} title="La IA reordena y poda las estrategias del bot (no fija precios).">
                 <input type="checkbox" checked={hybrid} onChange={(e) => setHybrid(e.target.checked)} disabled={researchLoading} />
                 IA dirige la estrategia
               </label>
             )}
             <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-              modo: {planSearch(intent, { market: defaultMarket }).shape === "month" ? "mes × noches (barrido masivo)" : "búsqueda puntual"}
+              {willResearch
+                ? "modo: comparar destinos (bot + IA) — explora fechas y aeropuertos"
+                : `modo: ${planSearch(intent, { market: defaultMarket }).shape === "month" ? "mes × noches (un destino)" : "búsqueda puntual"}`}
             </span>
           </div>
 
