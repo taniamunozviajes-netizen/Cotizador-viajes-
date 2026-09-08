@@ -13,6 +13,7 @@
  */
 
 import { useState } from "react";
+import PriceChart from "./PriceChart";
 import type { DestinationRanking, ResearchChampion, ResearchDisplay } from "@/lib/quote/researchPool";
 import type { BudgetSnapshot } from "@/lib/quote/researchBudget";
 
@@ -211,6 +212,20 @@ export default function ResearchResults({ data, loading, onPick, onRefine, refin
               </div>
             ))}
           </div>
+
+          {/* Recurso gráfico: campeones por destino (números reales, fundamenta a la IA). */}
+          {champions.length > 1 && (
+            <div style={{ padding: "0 2px 14px" }}>
+              <PriceChart
+                title="Campeón por destino (USD)"
+                items={champions.map((c: ResearchChampion) => ({
+                  label: c.destination,
+                  usd: c.scored.candidate.priceUsd,
+                  note: `${(c.display?.stops ?? c.scored.candidate.stops ?? 0) === 0 ? "directo" : `${c.display?.stops ?? c.scored.candidate.stops} esc.`}`,
+                }))}
+              />
+            </div>
+          )}
 
           {/* 2) Por destino: cada uno con su propio ranking (top opciones). */}
           {byDestination.map((d: DestinationRanking) => {

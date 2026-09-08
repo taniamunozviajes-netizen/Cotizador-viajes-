@@ -709,8 +709,8 @@ function HomeInner() {
           <GridInsight
             grid={discovery}
             destination={firstCode(calendarFormRef.current.destination)}
-            onDeepen={deepenFromGrid}
-            deepenLoading={researchLoading}
+            onDeploy={deepenFromGrid}
+            deployLoading={researchLoading}
           />
         )}
 

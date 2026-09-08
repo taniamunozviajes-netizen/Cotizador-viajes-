@@ -267,8 +267,8 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
       {hasPrices && trimmedRows > 0 && (
         <p className="muted" style={{ marginTop: 12, fontSize: 12 }}>
           Grilla acotada por costo: mostramos las <strong>{shownDepartures.length}</strong> salidas
-          más cercanas a tu fecha (de {departureDates.length}). Para explorar el mes entero
-          (ampliar fechas y aeropuertos), <strong>profundizá con el bot</strong>.
+          más cercanas a tu fecha (de {departureDates.length}). Para el mes entero (ampliar fechas
+          y aeropuertos), pedile a la <strong>IA</strong> que explore y ella despliega el bot.
         </p>
       )}
 

@@ -1,22 +1,21 @@
 "use client";
 
 /**
- * GridInsight — IA + escalada sobre la GRILLA de un destino (flujo barato).
+ * GridInsight — IA sobre la GRILLA de un destino (flujo barato), con recursos gráficos.
  *
- * "Punto medio": con un solo destino mostramos la grilla determinista (barata) y acá
- * abajo va (1) la IA que recomienda qué combinación (salida × noches) conviene —
- * on-demand, para no gastar en cada búsqueda — y (2) el botón "Profundizar con el
- * bot", que ESCALA al research (explora fechas/aeropuertos alternativos + su chat IA)
- * sobre ese mismo destino. Así hay IA en los dos flujos: acá recomienda, allá conversa.
+ * La IA acá NO solo recomienda: puede DESPLEGAR el bot. Según lo que pida el vendedor
+ * en el chat, la IA (via /api/ai/grid-chat) decide entre responder con los datos de la
+ * grilla o desplegar el research (ampliar fechas / aeropuertos alternativos). Por eso
+ * ya no hay botón manual "Profundizar con el bot": esa acción la dispara la IA.
  *
- * La guarda anti-alucinación vive en el server (/api/ai/explain-grid): la IA solo cita
- * números del FactSheet de la grilla. La grilla NO cambia sola; para ajustar hay que
- * profundizar con el bot (que sí re-corre).
+ * Además, un GRÁFICO de precios (determinista, de los números reales de la grilla)
+ * FUNDAMENTA visualmente lo que la IA explica. La IA razona; el gráfico respalda.
  */
 
 import { useState } from "react";
 import type { DiscoveryGrid } from "@/lib/flights/discovery";
 import type { GridOption } from "@/lib/ai/explainGrid";
+import PriceChart from "./PriceChart";
 
 interface Turn {
   role: "user" | "bot";
@@ -27,10 +26,19 @@ interface Props {
   grid: DiscoveryGrid;
   /** Código de destino (para el FactSheet de la IA). */
   destination: string;
-  /** Escala al research/bot sobre este destino. */
-  onDeepen: () => void;
-  /** true mientras arranca/corre el bot (deshabilita el botón). */
-  deepenLoading?: boolean;
+  /** Ejecuta el despliegue del bot (research) sobre este destino. Lo decide la IA. */
+  onDeploy: () => void;
+  /** true mientras arranca/corre el bot. */
+  deployLoading?: boolean;
+}
+
+const MONTHS_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+function shortDate(iso: string): string {
+  const [, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS_SHORT[(m ?? 1) - 1]}`;
+}
+function stopsLabel(stops: number): string {
+  return stops === 0 ? "directo" : stops === 1 ? "1 escala" : `${stops} escalas`;
 }
 
 /** Valor USD comparable de una celda (mismo criterio que el motor). */
@@ -41,8 +49,8 @@ function usdOf(c: { price: number | null; priceUsd?: number | null; currency: st
   return cur === "" || cur === "USD" ? c.price : null;
 }
 
-/** Extrae las N combinaciones más baratas de la grilla como opciones para la IA. */
-function topOptions(grid: DiscoveryGrid, n = 8): GridOption[] {
+/** Extrae las N combinaciones más baratas de la grilla como opciones para la IA/gráfico. */
+function topOptions(grid: DiscoveryGrid, n = 6): GridOption[] {
   const priced = grid.cells
     .map((c) => ({ c, usd: usdOf(c) }))
     .filter((x): x is { c: (typeof grid.cells)[number]; usd: number } => typeof x.usd === "number")
@@ -59,7 +67,7 @@ function topOptions(grid: DiscoveryGrid, n = 8): GridOption[] {
   }));
 }
 
-export default function GridInsight({ grid, destination, onDeepen, deepenLoading = false }: Props) {
+export default function GridInsight({ grid, destination, onDeploy, deployLoading = false }: Props) {
   const [thread, setThread] = useState<Turn[]>([]);
   const [phrase, setPhrase] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,21 +75,28 @@ export default function GridInsight({ grid, destination, onDeepen, deepenLoading
   const options = topOptions(grid);
   if (options.length === 0) return null; // grilla sin precios → nada que analizar
 
-  async function ask(question: string) {
-    const q = question.trim();
-    if (!q || busy) return;
+  const chartItems = options.map((o) => ({
+    label: shortDate(o.departureDate),
+    usd: o.priceUsd,
+    note: `${o.nights}n · ${stopsLabel(o.stops)}`,
+  }));
+
+  async function send(message: string) {
+    const q = message.trim();
+    if (!q || busy || deployLoading) return;
     setThread((prev) => [...prev, { role: "user", text: q }]);
     setPhrase("");
     setBusy(true);
     try {
-      const res = await fetch("/api/ai/explain-grid", {
+      const res = await fetch("/api/ai/grid-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ destination, options, question: q }),
+        body: JSON.stringify({ destination, options, message: q }),
       });
       const d = await res.json();
-      if (res.ok && typeof d.text === "string") setThread((prev) => [...prev, { role: "bot", text: d.text }]);
-      else throw new Error("bad");
+      if (!res.ok || typeof d.text !== "string") throw new Error("bad");
+      setThread((prev) => [...prev, { role: "bot", text: d.text }]);
+      if (d.action === "deploy_bot") onDeploy(); // la IA decidió desplegar el bot
     } catch {
       setThread((prev) => [...prev, { role: "bot", text: "No pude analizarlo ahora. Probá de nuevo." }]);
     } finally {
@@ -90,34 +105,26 @@ export default function GridInsight({ grid, destination, onDeepen, deepenLoading
   }
 
   return (
-    <div className="card pad" style={{ marginBottom: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>
-          Analizá {destination} con la IA
-        </span>
+    <div className="card pad" style={{ marginBottom: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>Analizá {destination} con la IA</span>
         <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-          recomienda sobre esta grilla · para explorar fechas y aeropuertos, profundizá con el bot
+          la IA recomienda sobre esta grilla y, si hace falta explorar más (fechas, aeropuertos), despliega el bot sola
         </span>
-        <div style={{ flex: 1 }} />
-        <button
-          type="button"
-          onClick={onDeepen}
-          disabled={deepenLoading}
-          title="Corre el bot: explora ampliar fechas y aeropuertos alternativos, y compara con IA (más llamadas a Ignav)."
-        >
-          {deepenLoading ? "Profundizando…" : "🤖 Profundizar con el bot"}
-        </button>
       </div>
 
+      {/* Recurso gráfico: precios reales de la grilla (fundamenta a la IA). */}
+      <PriceChart items={chartItems} title="Combinaciones más baratas (USD)" />
+
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {["¿Qué me conviene?", "¿La fecha más barata?", "¿Conviene estirar noches?"].map((q) => (
+        {["¿Qué me conviene?", "¿Conviene estirar noches?", "Buscá algo más barato en todo el mes", "Probá otros aeropuertos"].map((q) => (
           <button
             key={q}
             type="button"
             className="chip"
-            onClick={() => ask(q)}
-            disabled={busy}
-            style={{ fontSize: 12, cursor: busy ? "default" : "pointer" }}
+            onClick={() => send(q)}
+            disabled={busy || deployLoading}
+            style={{ fontSize: 12, cursor: busy || deployLoading ? "default" : "pointer" }}
           >
             {q}
           </button>
@@ -144,6 +151,11 @@ export default function GridInsight({ grid, destination, onDeepen, deepenLoading
               {t.text}
             </div>
           ))}
+          {deployLoading && (
+            <div style={{ alignSelf: "flex-start", fontSize: 12, color: "var(--text-3)", padding: "2px 4px" }}>
+              🤖 Desplegando el bot…
+            </div>
+          )}
         </div>
       )}
 
@@ -152,13 +164,13 @@ export default function GridInsight({ grid, destination, onDeepen, deepenLoading
           type="text"
           value={phrase}
           onChange={(e) => setPhrase(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && ask(phrase)}
-          placeholder="Preguntale a la IA sobre esta grilla (ej.: ¿qué me conviene?)"
+          onKeyDown={(e) => e.key === "Enter" && send(phrase)}
+          placeholder="Preguntale a la IA (ej.: ¿qué me conviene? · buscá más barato en el mes)"
           style={{ flex: 1, minWidth: 220 }}
           aria-label="Preguntá a la IA sobre la grilla"
-          disabled={busy}
+          disabled={busy || deployLoading}
         />
-        <button type="button" onClick={() => ask(phrase)} disabled={busy || !phrase.trim()}>
+        <button type="button" onClick={() => send(phrase)} disabled={busy || deployLoading || !phrase.trim()}>
           {busy ? "Pensando…" : "Preguntar"}
         </button>
       </div>
