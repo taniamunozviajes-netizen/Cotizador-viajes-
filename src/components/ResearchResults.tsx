@@ -12,7 +12,7 @@
  * motor determinista; acá solo se pinta. Clic en una opción → búsqueda real (onPick).
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { DestinationRanking, ResearchChampion, ResearchDisplay } from "@/lib/quote/researchPool";
 import type { BudgetSnapshot } from "@/lib/quote/researchBudget";
 
@@ -141,41 +141,11 @@ function ComboCard({
 }
 
 export default function ResearchResults({ data, loading, onPick, onRefine, refineThread = [], refining = false }: Props) {
-  const [narrative, setNarrative] = useState<{ text: string; source: string } | null>(null);
-  const [narrating, setNarrating] = useState(false);
   const [refinePhrase, setRefinePhrase] = useState("");
 
-  // La narrativa se invalida cuando cambian los datos (nuevo research).
-  useEffect(() => setNarrative(null), [data]);
-
-  async function askNarrative(champions: ResearchChampion[]) {
-    setNarrating(true);
-    try {
-      const res = await fetch("/api/ai/explain-research", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          champions: champions.map((c) => ({
-            destination: c.destination,
-            priceUsd: c.scored.candidate.priceUsd,
-            stops: c.display?.stops ?? c.scored.candidate.stops,
-            durationMinutes: c.display?.durationMinutes ?? c.scored.candidate.durationMinutes,
-            confidence: c.scored.candidate.confidence ?? null,
-          })),
-        }),
-      });
-      const d = await res.json();
-      if (res.ok && typeof d.text === "string") setNarrative({ text: d.text, source: d.source ?? "fallback" });
-    } catch {
-      // silencioso: el vendedor puede reintentar
-    } finally {
-      setNarrating(false);
-    }
-  }
-
-  function submitRefine() {
-    const p = refinePhrase.trim();
-    if (!p || !onRefine) return;
+  function submitRefine(phrase?: string) {
+    const p = (phrase ?? refinePhrase).trim();
+    if (!p || !onRefine || refining) return;
     onRefine(p);
     setRefinePhrase("");
   }
@@ -242,38 +212,6 @@ export default function ResearchResults({ data, loading, onPick, onRefine, refin
             ))}
           </div>
 
-          {/* Narrativa IA: compara los campeones (guarda anti-alucinación en el server). */}
-          <div style={{ padding: "0 2px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
-            {!narrative ? (
-              <button
-                type="button"
-                className="sm secondary"
-                onClick={() => askNarrative(champions)}
-                disabled={narrating || champions.length < 1}
-                style={{ alignSelf: "flex-start" }}
-              >
-                {narrating ? "Analizando…" : "Explicar comparación"}
-              </button>
-            ) : (
-              <div
-                style={{
-                  border: "1px solid var(--accent-border)",
-                  borderRadius: 12,
-                  padding: "10px 12px",
-                  background: "var(--surface-2)",
-                  display: "flex",
-                  gap: 8,
-                  alignItems: "flex-start",
-                }}
-              >
-                <span className="badge" title={narrative.source === "ai" ? "Redactado por IA sobre los datos del sistema" : "Resumen determinista del sistema"}>
-                  {narrative.source === "ai" ? "IA" : "cálculo"}
-                </span>
-                <p style={{ margin: 0, fontSize: 13, color: "var(--text)", lineHeight: 1.5 }}>{narrative.text}</p>
-              </div>
-            )}
-          </div>
-
           {/* 2) Por destino: cada uno con su propio ranking (top opciones). */}
           {byDestination.map((d: DestinationRanking) => {
             const top = d.ranking.ranked.slice(0, 3);
@@ -308,11 +246,27 @@ export default function ResearchResults({ data, loading, onPick, onRefine, refin
         </>
       )}
 
-      {/* Refinamiento conversacional: pedile un ajuste al bot y re-corre el research.
+      {/* Chat con el bot: preguntá qué conviene (la IA analiza) o pedí un ajuste (re-corre).
           Se muestra SIEMPRE (incluso si el ajuste dejó el resultado vacío, para poder aflojar). */}
       {onRefine && (
         <div style={{ borderTop: "1px solid var(--border)", padding: "12px 2px 4px", display: "flex", flexDirection: "column", gap: 8 }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-2)" }}>Ajustar con el bot</span>
+          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-2)" }}>Preguntá o ajustá con el bot</span>
+          {!nothing && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {["¿Qué me conviene?", "¿Cuál recomendás?", "Compará las opciones"].map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className="chip"
+                  onClick={() => submitRefine(q)}
+                  disabled={refining}
+                  style={{ fontSize: 12, cursor: refining ? "default" : "pointer" }}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
           {refineThread.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {refineThread.map((turn, i) => (
@@ -340,17 +294,17 @@ export default function ResearchResults({ data, loading, onPick, onRefine, refin
               value={refinePhrase}
               onChange={(e) => setRefinePhrase(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && submitRefine()}
-              placeholder="Ej.: bajá a USD 4000 · sin escalas · una semana antes · sumá FCO"
+              placeholder="Ej.: ¿qué me conviene? · bajá a USD 4000 · sin escalas · una semana antes · sumá FCO"
               style={{ flex: 1, minWidth: 220 }}
-              aria-label="Ajuste para el bot"
+              aria-label="Preguntá o ajustá para el bot"
               disabled={refining}
             />
-            <button type="button" onClick={submitRefine} disabled={refining || !refinePhrase.trim()}>
-              {refining ? "Ajustando…" : "Ajustar"}
+            <button type="button" onClick={() => submitRefine()} disabled={refining || !refinePhrase.trim()}>
+              {refining ? "Pensando…" : "Enviar"}
             </button>
           </div>
           <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-            Entiende: presupuesto, escalas, escalas largas, nocturnos, autoconexión, noches, fechas (± días), sumar/sacar destino.
+            Preguntá qué conviene (la IA analiza) o pedí un ajuste: presupuesto, escalas, escalas largas, nocturnos, autoconexión, noches, fechas (± días), sumar/sacar destino.
           </span>
         </div>
       )}

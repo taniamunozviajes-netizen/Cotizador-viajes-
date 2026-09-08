@@ -62,13 +62,17 @@ function confLabel(c: ResearchFactPick["confidence"]): string {
   return c === "confirmed" ? "confirmado" : c === "estimated" ? "estimado" : "";
 }
 
-/** Explicación DETERMINISTA (fallback). Nombra destinos y expone el delta en USD. */
+/**
+ * Explicación DETERMINISTA (fallback). Recomienda por precio, expone el delta USD de
+ * los otros destinos y, si alguno es MÁS RÁPIDO que el más barato, lo señala como
+ * alternativa (trade-off precio vs horas de vuelo). Solo usa números del FactSheet.
+ */
 export function templateResearchExplanation(fs: ResearchFactSheet): string {
   const cheap = fs.cheapest;
   if (!cheap) return "No hay combinaciones confirmadas para comparar.";
-  const head = `El destino más barato es ${cheap.destination}: US$${cheap.priceUsd} (${stopsLabel(cheap.stops)}${
+  const head = `Por precio conviene ${cheap.destination}: US$${cheap.priceUsd} (${stopsLabel(cheap.stops)}${
     cheap.durationMinutes ? `, ${durationLabel(cheap.durationMinutes)}` : ""
-  }${confLabel(cheap.confidence) ? `, ${confLabel(cheap.confidence)}` : ""}).`;
+  }${confLabel(cheap.confidence) ? `, ${confLabel(cheap.confidence)}` : ""}) — es el más barato.`;
   const rest = fs.picks
     .slice(1)
     .map((p) =>
@@ -76,22 +80,49 @@ export function templateResearchExplanation(fs: ResearchFactSheet): string {
         ? `${p.destination} cuesta US$${p.deltaVsCheapestUsd} más (US$${p.priceUsd})`
         : `${p.destination} US$${p.priceUsd}`,
     );
-  if (rest.length === 0) return head;
-  return `${head} ${rest.join("; ")}.`;
+
+  // Alternativa por tiempo: el destino MÁS RÁPIDO si le gana al más barato por ≥1h.
+  let tradeoff = "";
+  if (typeof cheap.durationMinutes === "number") {
+    const faster = fs.picks
+      .slice(1)
+      .filter((p) => typeof p.durationMinutes === "number" && p.durationMinutes! <= cheap.durationMinutes! - 60)
+      .sort((a, b) => (a.durationMinutes! - b.durationMinutes!))[0];
+    if (faster) {
+      tradeoff = ` Si preferís menos horas de vuelo, ${faster.destination} es más rápido (${durationLabel(faster.durationMinutes)}) por US$${faster.deltaVsCheapestUsd} más.`;
+    }
+  }
+
+  const body = rest.length ? `${head} ${rest.join("; ")}.` : head;
+  return `${body}${tradeoff}`;
 }
 
 /** Enteros que la IA PUEDE mencionar (precios, deltas, escalas, duración, conteos). */
 export function allowedResearchNumbers(fs: ResearchFactSheet): Set<number> {
   const allow = new Set<number>();
   for (let i = 0; i <= Math.max(4, fs.destinationsCount); i++) allow.add(i);
+  const durationsMin: number[] = [];
   for (const p of fs.picks) {
     allow.add(p.priceUsd);
     allow.add(p.deltaVsCheapestUsd);
     allow.add(p.stops);
     if (typeof p.durationMinutes === "number") {
       allow.add(p.durationMinutes);
+      // Horas redondeadas hacia abajo/normal/arriba: la IA suele decir "~19h" o "18 horas".
       allow.add(Math.floor(p.durationMinutes / 60));
+      allow.add(Math.round(p.durationMinutes / 60));
+      allow.add(Math.ceil(p.durationMinutes / 60));
       allow.add(p.durationMinutes % 60);
+      durationsMin.push(p.durationMinutes);
+    }
+  }
+  // Diferencias de duración entre destinos (en horas): "BCN te ahorra ~2 horas".
+  for (let i = 0; i < durationsMin.length; i++) {
+    for (let j = i + 1; j < durationsMin.length; j++) {
+      const diffH = Math.abs(durationsMin[i] - durationsMin[j]) / 60;
+      allow.add(Math.floor(diffH));
+      allow.add(Math.round(diffH));
+      allow.add(Math.ceil(diffH));
     }
   }
   return allow;
@@ -99,31 +130,38 @@ export function allowedResearchNumbers(fs: ResearchFactSheet): Set<number> {
 
 const SYSTEM_PROMPT = [
   "Sos un asistente de una agencia de viajes argentina.",
-  "Compará, en 1 o 2 frases en español rioplatense, los destinos del research para el vendedor.",
+  "Recomendá al vendedor, en 2 a 4 frases en español rioplatense, qué destino/opción le conviene y por qué.",
   "REGLAS ESTRICTAS:",
   "- Nombrá los destinos por su código (ej. BCN, MAD).",
-  "- Usá ÚNICAMENTE los números del FactSheet (precios USD, deltas, escalas, duración). No inventes.",
+  "- Usá ÚNICAMENTE los números del FactSheet (precios USD, deltas, escalas, duración). No inventes ni calcules números nuevos.",
   "- No menciones fechas ni horarios.",
   "- Distinguí 'confirmado' (vendible) de 'estimado' si aparece.",
-  "- Conciso, sin markdown ni listas.",
+  "- Si el vendedor hace una pregunta puntual, respondéla directamente con esos datos.",
+  "- Conciso y accionable, sin markdown ni listas.",
 ].join("\n");
 
-function buildUserPrompt(fs: ResearchFactSheet): string {
+function buildUserPrompt(fs: ResearchFactSheet, question?: string): string {
+  const ask = question?.trim()
+    ? `Pregunta del vendedor: "${question.trim()}"\nRespondé esa pregunta recomendando qué conviene y el trade-off vs los otros, usando SOLO los números del FactSheet.`
+    : "Recomendá qué destino conviene y el trade-off vs los otros (ej. 'BCN es el más barato; MAD cuesta US$X más pero es directo').";
   return [
     "FactSheet (únicos datos que podés citar):",
     JSON.stringify(fs),
     "",
-    "Decí qué destino conviene y el trade-off vs los otros (ej. 'BCN es el más barato; MAD cuesta US$X más pero es directo').",
+    ask,
   ].join("\n");
 }
 
 /**
- * Narra la comparación del research. Sin `callLLM` (o si falla/valida mal) devuelve el
- * fallback determinista. `source` indica de dónde salió el texto.
+ * Narra/recomienda sobre la comparación del research. `question` (opcional) es el
+ * pedido libre del vendedor en el chat ("¿qué me conviene?", "por qué MAD"): la IA
+ * lo responde usando SOLO los números del FactSheet. Sin `callLLM` (o si falla/valida
+ * mal) devuelve el fallback determinista. `source` indica de dónde salió el texto.
  */
 export async function explainResearch(
   champions: ChampionInput[],
   callLLM?: LLMCaller,
+  question?: string,
 ): Promise<{ text: string; source: ExplanationSource; factSheet: ResearchFactSheet }> {
   const factSheet = buildResearchFactSheet(champions);
   if (!factSheet.cheapest) {
@@ -132,7 +170,7 @@ export async function explainResearch(
   const fallback = templateResearchExplanation(factSheet);
   if (!callLLM) return { text: fallback, source: "fallback", factSheet };
   try {
-    const raw = (await callLLM(SYSTEM_PROMPT, buildUserPrompt(factSheet))).trim();
+    const raw = (await callLLM(SYSTEM_PROMPT, buildUserPrompt(factSheet, question))).trim();
     if (raw && validateNumbers(raw, allowedResearchNumbers(factSheet))) {
       return { text: raw, source: "ai", factSheet };
     }

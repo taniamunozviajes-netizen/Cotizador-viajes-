@@ -53,6 +53,17 @@ describe("explainResearch — IA con guarda numérica", () => {
     expect(r.source).toBe("fallback");
   });
 
+  it("pasa la pregunta del vendedor al prompt del LLM", async () => {
+    let seenUser = "";
+    const llm = async (_sys: string, user: string) => {
+      seenUser = user;
+      return "BCN es el más barato a US$1604; conviene por precio.";
+    };
+    const r = await explainResearch(champs, llm, "¿qué me conviene?");
+    expect(r.source).toBe("ai");
+    expect(seenUser).toContain("¿qué me conviene?");
+  });
+
   it("allowedResearchNumbers incluye precios y deltas", () => {
     const allow = allowedResearchNumbers(buildResearchFactSheet(champs));
     expect(allow.has(1604)).toBe(true);

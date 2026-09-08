@@ -22,6 +22,8 @@ const championSchema = z.object({
 
 const bodySchema = z.object({
   champions: z.array(championSchema).min(1).max(20),
+  /** Pregunta libre del vendedor en el chat (opcional). La IA la responde sobre los datos. */
+  question: z.string().max(500).optional(),
 });
 
 export async function POST(req: Request) {
@@ -49,6 +51,10 @@ export async function POST(req: Request) {
     );
   }
 
-  const result = await explainResearch(parsed.data.champions as ChampionInput[], callOpenRouter);
+  const result = await explainResearch(
+    parsed.data.champions as ChampionInput[],
+    callOpenRouter,
+    parsed.data.question,
+  );
   return NextResponse.json({ text: result.text, source: result.source });
 }

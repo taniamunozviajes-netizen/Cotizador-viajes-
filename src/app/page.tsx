@@ -181,6 +181,8 @@ function HomeInner() {
   // Fase 3: cerebro híbrido (IA dirige el ladder). Se recuerda para los refinamientos.
   const [researchHybrid, setResearchHybrid] = useState(false);
   const [researchPlan, setResearchPlan] = useState<DirectorPlan | null>(null);
+  // Chat del research pensando una respuesta de análisis (no re-corre el bot).
+  const [researchChatBusy, setResearchChatBusy] = useState(false);
 
   const [flights, setFlights] = useState<FlightResult[]>([]);
   // true una vez que corrió al menos una búsqueda de vuelos (para distinguir
@@ -455,21 +457,53 @@ function HomeInner() {
     void runResearchStream(intent, hybrid);
   }
 
-  // Aplica un ajuste conversacional y re-corre el research conservando el hilo.
+  // Chat del research. Dos caminos, decididos por `refineIntent`:
+  //   - AJUSTE reconocido ("sin escalas", "bajá a USD 4000", "sumá FCO") → aplica al
+  //     intent y RE-CORRE el bot conservando el modo IA-dirige.
+  //   - Cualquier otra cosa (pregunta / pedido de análisis: "¿qué me conviene?") → la
+  //     IA ANALIZA los resultados actuales y responde en el hilo (no re-corre).
   function handleRefine(phrase: string) {
     const current = session.intent;
-    const { intent, changes, understood } = refineIntent(current, phrase);
     setRefineThread((prev) => [...prev, { role: "user", text: phrase }]);
-    if (!understood) {
+    const { intent, changes, understood } = refineIntent(current, phrase);
+    if (understood) {
+      dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
+      setRefineThread((prev) => [...prev, { role: "bot", text: `Apliqué: ${changes.join(" · ")}. Re-buscando…` }]);
+      void runResearchStream(intent, researchHybrid); // conserva el modo IA-dirige
+      return;
+    }
+    // No es un ajuste → es una pregunta → la IA explica sobre los campeones actuales.
+    if (!research || research.champions.length === 0) {
       setRefineThread((prev) => [
         ...prev,
-        { role: "bot", text: "No entendí ese ajuste. Probá: 'bajá a USD 4000', 'sin escalas', 'una semana antes', 'sumá FCO'." },
+        { role: "bot", text: "Todavía no hay combinaciones para analizar. Corré una comparación de destinos primero." },
       ]);
       return;
     }
-    dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
-    setRefineThread((prev) => [...prev, { role: "bot", text: `Apliqué: ${changes.join(" · ")}. Re-buscando…` }]);
-    void runResearchStream(intent, researchHybrid); // conserva el modo IA-dirige
+    void explainResearchChat(phrase, research);
+  }
+
+  // Pide a la IA que analice/recomiende sobre los campeones del research (sin re-correr
+  // el bot). La guarda anti-alucinación (solo números del FactSheet) vive en el server.
+  async function explainResearchChat(question: string, current: ResearchResponse) {
+    setResearchChatBusy(true);
+    try {
+      const { text } = await postJson<{ text: string; source: string }>("/api/ai/explain-research", {
+        question,
+        champions: current.champions.map((c) => ({
+          destination: c.destination,
+          priceUsd: c.scored.candidate.priceUsd,
+          stops: c.display?.stops ?? c.scored.candidate.stops,
+          durationMinutes: c.display?.durationMinutes ?? c.scored.candidate.durationMinutes,
+          confidence: c.scored.candidate.confidence ?? null,
+        })),
+      });
+      setRefineThread((prev) => [...prev, { role: "bot", text }]);
+    } catch {
+      setRefineThread((prev) => [...prev, { role: "bot", text: "No pude analizarlo ahora. Probá de nuevo." }]);
+    } finally {
+      setResearchChatBusy(false);
+    }
   }
 
   async function runResearchStream(intent: QuoteIntent, hybrid: boolean) {
@@ -616,7 +650,7 @@ function HomeInner() {
           onPick={pickResearchCell}
           onRefine={handleRefine}
           refineThread={refineThread}
-          refining={researchLoading}
+          refining={researchLoading || researchChatBusy}
         />
 
         <SearchForm loading={flightLoading} onSearch={searchFlights} prefill={prefill} />
