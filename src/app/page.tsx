@@ -13,6 +13,7 @@ import ScoringPanel from "@/components/ScoringPanel";
 import FlightCalendar from "@/components/FlightCalendar";
 import DiscoveryGrid from "@/components/DiscoveryGrid";
 import FlightMatrix from "@/components/FlightMatrix";
+import GridInsight from "@/components/GridInsight";
 import HotelResults, { type HotelFormValues } from "@/components/HotelResults";
 import QuoteSummary from "@/components/QuoteSummary";
 import { QuoteProvider, useQuote } from "@/lib/quote/context";
@@ -457,6 +458,30 @@ function HomeInner() {
     void runResearchStream(intent, hybrid);
   }
 
+  // "Profundizar con el bot" desde la grilla (un destino): escala al research sobre
+  // esa MISMA ruta/fechas, corriendo el bot aunque haya un solo destino (opt-in
+  // explícito al costo del bot). Reconstruye el intent desde el form del calendario
+  // + las preferencias del brief, limpia la grilla y arranca el bot.
+  function deepenFromGrid() {
+    const base = calendarFormRef.current;
+    if (!base) return;
+    const split = (s: string) => s.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+    const intent: QuoteIntent = {
+      route: { origins: split(base.origin), destinations: split(base.destination) },
+      dateWindow: { start: base.departureDate, windowDays: base.windowDays },
+      nightsRange: { min: base.nightsMin, max: base.nightsMax },
+      passengers: {
+        adults: base.adults,
+        children: base.children,
+        infantsInSeat: base.infantsInSeat,
+        infantsOnLap: base.infantsOnLap,
+      },
+      preferences: session.intent.preferences,
+    };
+    setDiscovery(null); // el foco pasa al bot (research runner + resultados)
+    runResearch(intent, researchHybrid);
+  }
+
   // Chat del research. Dos caminos, decididos por `refineIntent`:
   //   - AJUSTE reconocido ("sin escalas", "bajá a USD 4000", "sumá FCO") → aplica al
   //     intent y RE-CORRE el bot conservando el modo IA-dirige.
@@ -675,6 +700,17 @@ function HomeInner() {
                 : undefined
             }
             onPick={pickDiscoveryCell}
+          />
+        )}
+
+        {/* IA + escalada sobre la grilla (flujo barato de un destino). "IA en los 2":
+            acá recomienda; con "Profundizar con el bot" pasás al research (que conversa). */}
+        {discovery && calendarFormRef.current && (
+          <GridInsight
+            grid={discovery}
+            destination={firstCode(calendarFormRef.current.destination)}
+            onDeepen={deepenFromGrid}
+            deepenLoading={researchLoading}
           />
         )}
 

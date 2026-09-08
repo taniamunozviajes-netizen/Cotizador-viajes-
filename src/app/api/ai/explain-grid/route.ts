@@ -1,0 +1,62 @@
+/**
+ * POST /api/ai/explain-grid — recomendación IA sobre la grilla de UN destino.
+ *
+ * Recibe las combinaciones (salida × noches) de la grilla, arma el FactSheet cerrado
+ * en el server, pide a la IA que recomiende qué combinación conviene y VALIDA que no
+ * invente números; si algo falla, devuelve el fallback determinista. La IA solo narra.
+ */
+
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { explainGrid, type GridOption } from "@/lib/ai/explainGrid";
+import { callOpenRouter } from "@/lib/ai/openrouter";
+
+const optionSchema = z.object({
+  departureDate: z.string().min(1).max(10),
+  returnDate: z.string().min(1).max(10).optional(),
+  nights: z.number().int().min(0).max(60),
+  priceUsd: z.number(),
+  stops: z.number().int().min(0),
+  durationMinutes: z.number().nullable(),
+  confidence: z.enum(["estimated", "confirmed"]).nullable().optional(),
+});
+
+const bodySchema = z.object({
+  destination: z.string().min(1).max(8),
+  options: z.array(optionSchema).min(1).max(40),
+  question: z.string().max(500).optional(),
+});
+
+export async function POST(req: Request) {
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: { code: "bad_request", message: "El cuerpo del pedido no es JSON válido." } },
+      { status: 400 },
+    );
+  }
+
+  const parsed = bodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "validation_error",
+          message: "Datos inválidos para recomendar sobre la grilla.",
+          details: parsed.error.flatten().fieldErrors,
+        },
+      },
+      { status: 422 },
+    );
+  }
+
+  const result = await explainGrid(
+    parsed.data.destination,
+    parsed.data.options as GridOption[],
+    callOpenRouter,
+    parsed.data.question,
+  );
+  return NextResponse.json({ text: result.text, source: result.source });
+}
