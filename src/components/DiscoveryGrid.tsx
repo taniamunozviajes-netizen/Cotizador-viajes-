@@ -84,6 +84,20 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
   const cellByKey = new Map<string, DiscoveryCell>();
   for (const c of cells) cellByKey.set(`${c.departureDate}|${c.nights}`, c);
 
+  // El barrido se CAPEA por costo (solo las ~N combinaciones más cercanas a tu
+  // fecha se cotizan; el resto queda "uncomputed"). Mostrar la ventana entera con
+  // decenas de celdas en "·" parece que "no completó la grilla". Ocultamos las
+  // filas de salida que quedaron ENTERAS sin calcular y avisamos cuántas.
+  const rowComputed = (dep: string): boolean =>
+    nightsOptions.some((n) => {
+      const c = cellByKey.get(`${dep}|${n}`);
+      if (!c) return false;
+      const state = c.state ?? (c.price !== null ? "priced" : "uncomputed");
+      return state !== "uncomputed";
+    });
+  const shownDepartures = departureDates.filter(rowComputed);
+  const trimmedRows = departureDates.length - shownDepartures.length;
+
   const prices = cells.filter((c) => c.price !== null).map((c) => c.price as number);
   const hasPrices = prices.length > 0;
   const min = prices.length ? Math.min(...prices) : 0;
@@ -110,7 +124,7 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
         <div className="title">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3M12 13v4M9 15h6" /></svg>
           <h2>Salida × duración</h2>
-          <span className="count">{departureDates.length}×{nightsOptions.length}</span>
+          <span className="count">{shownDepartures.length}×{nightsOptions.length}</span>
           {srcLabel && <span className="count">{srcLabel}</span>}
         </div>
         {cheapest && currency && (
@@ -156,8 +170,8 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
             </div>
           ))}
 
-          {/* Filas: encabezado de salida + celdas */}
-          {departureDates.map((dep) => {
+          {/* Filas: encabezado de salida + celdas (solo las salidas efectivamente cotizadas) */}
+          {shownDepartures.map((dep) => {
             const l = shortLabel(dep);
             return (
               <div key={`row-${dep}`} className="mx-row" style={{ display: "contents" }}>
@@ -248,6 +262,14 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
           })}
         </div>
       </div>
+      )}
+
+      {hasPrices && trimmedRows > 0 && (
+        <p className="muted" style={{ marginTop: 12, fontSize: 12 }}>
+          Grilla acotada por costo: mostramos las <strong>{shownDepartures.length}</strong> salidas
+          más cercanas a tu fecha (de {departureDates.length}). Para explorar el mes entero
+          (ampliar fechas y aeropuertos), <strong>profundizá con el bot</strong>.
+        </p>
       )}
 
       {hasPrices && (
