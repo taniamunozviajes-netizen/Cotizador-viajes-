@@ -62,14 +62,18 @@ const llmIntentSchema = z.object({
   dateWindow: z
     .object({
       start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      windowDays: z.number().int().min(1).max(60),
+      // El LLM devuelve 0 para pedidos ABIERTOS ("desde el 10", sin fin). Se acepta
+      // (min 0) y `intentFromLlm` lo normaliza a un default sano — antes 0 hacía
+      // fallar el parse y degradaba TODO a heurística (chips vacíos).
+      windowDays: z.number().int().min(0).max(60),
     })
     .partial()
     .optional(),
   nightsRange: z
     .object({
-      min: z.number().int().min(1).max(60),
-      max: z.number().int().min(1).max(60),
+      // min 0 tolerante: downstream (buildNightsRangeExplicit) ya clampa a ≥1.
+      min: z.number().int().min(0).max(60),
+      max: z.number().int().min(0).max(60),
     })
     .partial()
     .optional(),
@@ -93,7 +97,7 @@ const SYSTEM_PROMPT = [
   '{"route":{"origins":["COR"],"destinations":["MAD"]},"dateWindow":{"start":"2026-10-10","windowDays":6},"nightsRange":{"min":7,"max":10},"passengers":{"adults":2,"children":0,"infantsInSeat":0,"infantsOnLap":0},"weights":{"price":60,"duration":15,"stops":15,"schedule":10,"hotel":0},"constraints":{"maxLayoverHours":null,"budgetUsdMax":5000,"noSelfTransfer":false,"noOvernight":false}}',
   "REGLAS:",
   "- route: proponé el código IATA de aeropuerto de cada ciudad (ej. Madrid→MAD, Córdoba→COR). Si NO estás seguro del código, dejá el array VACÍO (el humano lo completa). Nunca inventes un IATA dudoso.",
-  "- dateWindow.start: primera fecha posible de salida (YYYY-MM-DD). windowDays: cuántos días de salida abarca el pedido (ej. 'entre el 10 y 15 de octubre' → start 2026-10-10, windowDays 6).",
+  "- dateWindow.start: primera fecha posible de salida (YYYY-MM-DD). windowDays: cuántos días de salida abarca el pedido (ej. 'entre el 10 y 15 de octubre' → start 2026-10-10, windowDays 6). Si el pedido es ABIERTO ('desde el 10', sin fin), usá windowDays 30 (nunca 0).",
   "- nightsRange: rango de noches de estadía ('7 a 10 noches' → min 7, max 10).",
   "- passengers: cantidad por tipo. Adultos 18+, niños 2-11, bebés <2.",
   "- weights: porcentajes 0-100 según prioridad (price alto = prioriza precio barato).",
@@ -190,15 +194,18 @@ function intentFromLlm(
     };
   }
   if (parsed.dateWindow?.start) {
+    // 0/ausente (pedido abierto) → default 30 días de ventana.
+    const wd = parsed.dateWindow.windowDays;
     intent.dateWindow = {
       start: parsed.dateWindow.start,
-      windowDays: parsed.dateWindow.windowDays ?? 30,
+      windowDays: wd && wd >= 1 ? wd : 30,
     };
   }
   if (parsed.nightsRange?.min != null || parsed.nightsRange?.max != null) {
     const min = parsed.nightsRange.min ?? parsed.nightsRange.max ?? 1;
     const max = parsed.nightsRange.max ?? parsed.nightsRange.min ?? min;
-    intent.nightsRange = { min: Math.min(min, max), max: Math.max(min, max) };
+    // Clampa a ≥1 por si el LLM mandó 0.
+    intent.nightsRange = { min: Math.max(1, Math.min(min, max)), max: Math.max(1, Math.max(min, max)) };
   }
   if (parsed.passengers && Object.keys(parsed.passengers).length > 0) {
     intent.passengers = {

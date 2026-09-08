@@ -1,0 +1,203 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  buildLadder,
+  defaultNeighbors,
+  runResearchDirector,
+  type DirectorMove,
+} from "./researchDirector";
+import { ResearchBudget } from "./researchBudget";
+import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
+import type { PreferenceProfile, ScoreCandidate } from "@/lib/scoring/types";
+import type { PooledItinerary } from "./researchPool";
+import type { QuoteIntent } from "./session";
+
+const profile: PreferenceProfile = { weights: DEFAULT_WEIGHTS };
+
+const monthIntent: QuoteIntent = {
+  route: { origins: ["EZE"], destinations: ["MAD", "BCN"] },
+  dateWindow: { start: "2026-10-10", windowDays: 30 },
+  nightsRange: { min: 7, max: 10 },
+  passengers: { adults: 2, children: 0, infantsInSeat: 0, infantsOnLap: 0 },
+};
+
+/** Itinerario confirmado sintético para un destino. */
+function confirmed(id: string, destination: string, priceUsd: number): PooledItinerary {
+  const candidate: ScoreCandidate = {
+    id, priceUsd, durationMinutes: 700, stops: 0, overnight: false, selfTransfer: false, confidence: "confirmed",
+  };
+  return { destination, candidate, signature: id, display: { stops: 0, durationMinutes: 700 } };
+}
+
+function freshBudget(over: Partial<{ ignav: number; ms: number; dest: number }> = {}) {
+  return new ResearchBudget({
+    maxCallsByProvider: { ignav: over.ignav ?? 999 },
+    maxWallClockMs: over.ms ?? 1_000_000,
+    maxDestinations: over.dest ?? 3,
+  });
+}
+
+describe("buildLadder — orden y palancas", () => {
+  it("baseline primero (uno por destino)", () => {
+    const ladder = buildLadder(monthIntent, "US", { maxDestinations: 2 });
+    const firstTwo = ladder.slice(0, 2);
+    expect(firstTwo.every((m) => m.lever === "baseline")).toBe(true);
+    expect(firstTwo.map((m) => m.destination)).toEqual(["MAD", "BCN"]);
+  });
+
+  it("pos-sweep off por defecto (pendiente spike)", () => {
+    const ladder = buildLadder(monthIntent, "US", { posMarket: "US" });
+    expect(ladder.some((m) => m.lever === "pos-sweep")).toBe(false);
+  });
+
+  it("pos-sweep aparece si se habilita y el market difiere", () => {
+    const ladder = buildLadder(monthIntent, "AR", { posSweepEnabled: true, posMarket: "US", maxDestinations: 2 });
+    const pos = ladder.filter((m) => m.lever === "pos-sweep");
+    expect(pos).toHaveLength(2);
+    expect(pos.every((m) => m.market === "US")).toBe(true);
+  });
+
+  it("alt-airports usa vecinos (EZE→AEP)", () => {
+    const ladder = buildLadder(monthIntent, "US", { maxDestinations: 1 });
+    const alt = ladder.find((m) => m.lever === "alt-airports");
+    expect(alt?.intent.route?.origins).toContain("AEP");
+  });
+
+  it("relax-filters solo si hay filtros blandos", () => {
+    const withSoft: QuoteIntent = {
+      ...monthIntent,
+      preferences: { weights: DEFAULT_WEIGHTS, constraints: { noOvernight: true, budgetUsdMax: 5000 } },
+    };
+    const ladder = buildLadder(withSoft, "US", { maxDestinations: 1 });
+    const relax = ladder.find((m) => m.lever === "relax-filters");
+    expect(relax).toBeDefined();
+    // Mantiene el duro (presupuesto), suelta el blando (nocturno).
+    expect(relax?.intent.preferences?.constraints?.budgetUsdMax).toBe(5000);
+    expect(relax?.intent.preferences?.constraints?.noOvernight).toBeUndefined();
+    // Sin blandos, no hay palanca relax.
+    const ladder2 = buildLadder(monthIntent, "US");
+    expect(ladder2.some((m) => m.lever === "relax-filters")).toBe(false);
+  });
+});
+
+describe("defaultNeighbors", () => {
+  it("EZE y AEP son vecinos mutuos", () => {
+    const n = defaultNeighbors();
+    expect(n.EZE).toContain("AEP");
+    expect(n.AEP).toContain("EZE");
+  });
+});
+
+describe("runResearchDirector — ejecución y pool", () => {
+  it("acumula en un pool común y el mejor sale del engine", async () => {
+    const runMove = vi.fn(async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      if (m.destination === "MAD") return [confirmed(`mad-${m.lever}`, "MAD", m.lever === "baseline" ? 800 : 750)];
+      return [confirmed(`bcn-${m.lever}`, "BCN", 900)];
+    });
+    const r = await runResearchDirector(monthIntent, profile, freshBudget(), { runMove }, { maxDestinations: 2, plateauPatience: 5 });
+    // El campeón de MAD es el más barato aportado por alguna palanca (750).
+    const mad = r.pool.champions.find((c) => c.destination === "MAD");
+    expect(mad?.scored.candidate.priceUsd).toBe(750);
+    expect(r.pool.byDestination.map((d) => d.destination).sort()).toEqual(["BCN", "MAD"]);
+  });
+
+  it("emite un ResearchStep por movida (onStep)", async () => {
+    const steps: string[] = [];
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => [confirmed(`${m.destination}-${m.lever}`, m.destination, 800)];
+    const r = await runResearchDirector(monthIntent, profile, freshBudget(), {
+      runMove,
+      onStep: (s) => steps.push(`${s.lever}:${s.destination}`),
+    }, { maxDestinations: 1, plateauPatience: 99 });
+    expect(steps.length).toBe(r.steps.length);
+    expect(steps[0]).toBe("baseline:MAD");
+  });
+
+  it("SOLO confirmados entran (los estimados que devuelva el executor se descartan)", async () => {
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      const c = confirmed(`${m.destination}-x`, m.destination, 800);
+      const est: PooledItinerary = { ...c, candidate: { ...c.candidate, id: `${m.destination}-est`, priceUsd: 400, confidence: "estimated" }, signature: `${m.destination}-est` };
+      return [c, est];
+    };
+    const r = await runResearchDirector(monthIntent, profile, freshBudget(), { runMove }, { maxDestinations: 1, plateauPatience: 99 });
+    // El estimado de 400 NO puede ser el campeón; gana el confirmado de 800.
+    const mad = r.pool.champions.find((c) => c.destination === "MAD");
+    expect(mad?.scored.candidate.priceUsd).toBe(800);
+    expect(r.pool.droppedNotConfirmed).toBeGreaterThan(0);
+  });
+});
+
+describe("runResearchDirector — cerebro híbrido (rankMoves)", () => {
+  it("aplica el orden/poda de rankMoves y emite onPlan", async () => {
+    const seen: string[] = [];
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      seen.push(`${m.lever}:${m.destination}`);
+      return [confirmed(`${m.destination}-${m.lever}`, m.destination, 800)];
+    };
+    let planned: { count: number; source: string } | null = null;
+    const r = await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      {
+        runMove,
+        onPlan: (p) => (planned = { count: p.count, source: p.source }),
+      },
+      {
+        maxDestinations: 2,
+        plateauPatience: 99,
+        // "IA": corré solo baseline BCN (índice 1), podá el resto.
+        rankMoves: async (moves) => ({ moves: [moves[1]], rationale: "solo BCN", source: "ai" }),
+      },
+    );
+    expect(seen).toEqual(["baseline:BCN"]); // corrió solo la movida elegida
+    expect(planned).not.toBeNull();
+    expect(planned!.count).toBe(1);
+    expect(r.plan?.source).toBe("ai");
+  });
+
+  it("si rankMoves tira, usa el orden original (fallback)", async () => {
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => [confirmed(`${m.destination}`, m.destination, 800)];
+    const r = await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      { maxDestinations: 2, plateauPatience: 99, rankMoves: async () => { throw new Error("LLM caído"); } },
+    );
+    expect(r.plan?.source).toBe("fallback");
+    // Igual corrió (con el ladder original): hay campeones.
+    expect(r.pool.champions.length).toBeGreaterThan(0);
+  });
+});
+
+describe("runResearchDirector — parada", () => {
+  it("meseta: corta tras K movidas sin mejorar", async () => {
+    // Cada movida devuelve lo mismo (no mejora) → tras patience movidas sin mejora corta.
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => [confirmed(`${m.destination}-fixed`, m.destination, 800)];
+    const r = await runResearchDirector(monthIntent, profile, freshBudget(), { runMove }, { maxDestinations: 1, plateauPatience: 2 });
+    expect(r.stoppedBy).toBe("plateau");
+    // baseline (mejora, nuevo dest) + 2 sin mejorar = 3 pasos corridos.
+    expect(r.steps.filter((s) => s.status === "ran").length).toBe(3);
+  });
+
+  it("presupuesto: sin llamadas disponibles saltea; tiempo agotado corta", async () => {
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => [confirmed(`${m.destination}`, m.destination, 800)];
+    // Solo alcanza para 1 movida (8 llamadas).
+    const r = await runResearchDirector(monthIntent, profile, freshBudget({ ignav: 8 }), { runMove }, { maxDestinations: 2, plateauPatience: 99 });
+    const ran = r.steps.filter((s) => s.status === "ran").length;
+    const skipped = r.steps.filter((s) => s.status === "skipped").length;
+    expect(ran).toBe(1);
+    expect(skipped).toBeGreaterThan(0);
+  });
+
+  it("tiempo agotado corta con stoppedBy=budget", async () => {
+    let t = 0;
+    const clock = () => t;
+    const budget = new ResearchBudget({ maxCallsByProvider: { ignav: 999 }, maxWallClockMs: 5_000, maxDestinations: 3 }, clock);
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      t += 3_000; // cada movida "tarda" 3s
+      return [confirmed(`${m.destination}-${m.lever}`, m.destination, 800 - t / 100)];
+    };
+    const r = await runResearchDirector(monthIntent, profile, budget, { runMove }, { maxDestinations: 2, plateauPatience: 99 });
+    expect(r.stoppedBy).toBe("budget");
+  });
+});

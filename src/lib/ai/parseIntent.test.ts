@@ -78,6 +78,20 @@ describe("parseIntent", () => {
     expect(r.intent.preferences).toBe(r.profile);
   });
 
+  it("pedido ABIERTO: LLM manda windowDays 0 → NO degrada a heurística, normaliza a 30", async () => {
+    // Regresión: Kimi devuelve windowDays 0 en pedidos sin fecha de fin ('desde el 10').
+    // Antes el schema (min 1) lo rechazaba y toda la interpretación caía a heurística.
+    const json = JSON.stringify({
+      route: { origins: ["COR"], destinations: ["MAD", "BCN"] },
+      dateWindow: { start: "2026-10-10", windowDays: 0 },
+      nightsRange: { min: 7, max: 10 },
+    });
+    const r = await parseIntent("COR a MAD y BCN, desde el 10 de octubre, 7 a 10 noches", async () => json);
+    expect(r.source).toBe("ai");
+    expect(r.intent.dateWindow).toEqual({ start: "2026-10-10", windowDays: 30 });
+    expect(r.intent.route?.destinations).toEqual(["MAD", "BCN"]);
+  });
+
   it("LLM con JSON envuelto en ruido markdown → lo extrae", async () => {
     const noisy = 'Claro:\n```json\n{"route":{"origins":["EZE"],"destinations":["MIA"]}}\n```';
     const r = await parseIntent("Buenos Aires a Miami", async () => noisy);

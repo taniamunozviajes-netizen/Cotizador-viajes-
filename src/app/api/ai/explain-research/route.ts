@@ -1,0 +1,54 @@
+/**
+ * POST /api/ai/explain-research — narrativa IA de la comparación por destino (Fase 2).
+ *
+ * Recibe los CAMPEONES compactos (destino + precio USD + señal de vuelo). Arma el
+ * FactSheet cerrado en el server, llama a la IA para narrar el trade-off entre
+ * destinos y VALIDA que no invente números; si algo falla, devuelve el fallback
+ * determinista. La IA solo narra; los números son del sistema.
+ */
+
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { explainResearch, type ChampionInput } from "@/lib/ai/explainResearch";
+import { callOpenRouter } from "@/lib/ai/openrouter";
+
+const championSchema = z.object({
+  destination: z.string().min(1).max(8),
+  priceUsd: z.number(),
+  stops: z.number().int().min(0),
+  durationMinutes: z.number().nullable(),
+  confidence: z.enum(["estimated", "confirmed"]).nullable().optional(),
+});
+
+const bodySchema = z.object({
+  champions: z.array(championSchema).min(1).max(20),
+});
+
+export async function POST(req: Request) {
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: { code: "bad_request", message: "El cuerpo del pedido no es JSON válido." } },
+      { status: 400 },
+    );
+  }
+
+  const parsed = bodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "validation_error",
+          message: "Datos inválidos para explicar el research.",
+          details: parsed.error.flatten().fieldErrors,
+        },
+      },
+      { status: 422 },
+    );
+  }
+
+  const result = await explainResearch(parsed.data.champions as ChampionInput[], callOpenRouter);
+  return NextResponse.json({ text: result.text, source: result.source });
+}

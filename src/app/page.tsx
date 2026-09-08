@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import SearchForm, { type FlightFormValues } from "@/components/SearchForm";
 import TripBrief from "@/components/TripBrief";
+import ResearchResults, { type ResearchResponse, type RefineTurn } from "@/components/ResearchResults";
+import ResearchRunner from "@/components/ResearchRunner";
+import type { ResearchStep, DirectorPlan } from "@/lib/quote/researchDirector";
+import { refineIntent } from "@/lib/quote/refineIntent";
 import FlightResults from "@/components/FlightResults";
 import ScoringPanel from "@/components/ScoringPanel";
 import FlightCalendar from "@/components/FlightCalendar";
@@ -12,6 +16,10 @@ import FlightMatrix from "@/components/FlightMatrix";
 import HotelResults, { type HotelFormValues } from "@/components/HotelResults";
 import QuoteSummary from "@/components/QuoteSummary";
 import { QuoteProvider, useQuote } from "@/lib/quote/context";
+import { planSearch } from "@/lib/quote/planSearch";
+import { planToFormValues } from "@/lib/quote/planToForm";
+import type { QuoteIntent } from "@/lib/quote/session";
+import type { ResearchDisplay } from "@/lib/quote/researchPool";
 import type { BookingOption, FlightResult } from "@/lib/flights/types";
 import type { MultiSearchResult } from "@/lib/flights/multiSearch";
 import type { FlightCalendarResult } from "@/lib/flights/calendar";
@@ -160,6 +168,19 @@ function HomeInner() {
   // Prefill del SearchForm desde el brief interpretado por la IA (F3). Cuando el
   // TripBrief planifica una búsqueda, prefila el form avanzado para "afinar a mano".
   const [prefill, setPrefill] = useState<Partial<FlightFormValues> | undefined>(undefined);
+
+  // Research a lo ancho (comparar destinos). Separado del flujo de búsqueda simple.
+  const [research, setResearch] = useState<ResearchResponse | null>(null);
+  const [researchLoading, setResearchLoading] = useState(false);
+  // Fase 2: bot en vivo (pasos por SSE + causa de parada).
+  const [researchSteps, setResearchSteps] = useState<ResearchStep[]>([]);
+  const [researchStreaming, setResearchStreaming] = useState(false);
+  const [researchStoppedBy, setResearchStoppedBy] = useState<ResearchResponse["stoppedBy"] | null>(null);
+  // Hilo de refinamiento conversacional (chat) sobre el research.
+  const [refineThread, setRefineThread] = useState<RefineTurn[]>([]);
+  // Fase 3: cerebro híbrido (IA dirige el ladder). Se recuerda para los refinamientos.
+  const [researchHybrid, setResearchHybrid] = useState(false);
+  const [researchPlan, setResearchPlan] = useState<DirectorPlan | null>(null);
 
   const [flights, setFlights] = useState<FlightResult[]>([]);
   // true una vez que corrió al menos una búsqueda de vuelos (para distinguir
@@ -424,6 +445,110 @@ function HomeInner() {
     pickDiscoveryCell(outboundDate, returnDate);
   }
 
+  // Research a lo ancho EN VIVO (Fase 2): el bot corre un ladder de estrategias y emite
+  // pasos por SSE. Los pasos se pintan en ResearchRunner; el pool final en ResearchResults.
+  // No toca el flujo de búsqueda simple; sus resultados viven en su propio panel.
+  // Disparo FRESCO desde el front-door (resetea el hilo de refinamiento).
+  function runResearch(intent: QuoteIntent, hybrid: boolean) {
+    setRefineThread([]);
+    setResearchHybrid(hybrid);
+    void runResearchStream(intent, hybrid);
+  }
+
+  // Aplica un ajuste conversacional y re-corre el research conservando el hilo.
+  function handleRefine(phrase: string) {
+    const current = session.intent;
+    const { intent, changes, understood } = refineIntent(current, phrase);
+    setRefineThread((prev) => [...prev, { role: "user", text: phrase }]);
+    if (!understood) {
+      setRefineThread((prev) => [
+        ...prev,
+        { role: "bot", text: "No entendí ese ajuste. Probá: 'bajá a USD 4000', 'sin escalas', 'una semana antes', 'sumá FCO'." },
+      ]);
+      return;
+    }
+    dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
+    setRefineThread((prev) => [...prev, { role: "bot", text: `Apliqué: ${changes.join(" · ")}. Re-buscando…` }]);
+    void runResearchStream(intent, researchHybrid); // conserva el modo IA-dirige
+  }
+
+  async function runResearchStream(intent: QuoteIntent, hybrid: boolean) {
+    setError(null);
+    setResearch(null);
+    setResearchSteps([]);
+    setResearchStoppedBy(null);
+    setResearchPlan(null);
+    setResearchStreaming(true);
+    setResearchLoading(true);
+    try {
+      const res = await fetch(`/api/quote/research?stream=true${hybrid ? "&hybrid=true" : ""}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ intent }),
+      });
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error?.message ?? "No se pudo iniciar el research.");
+      }
+      // Parseo de Server-Sent Events sobre el ReadableStream.
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() ?? ""; // el último puede estar incompleto
+        for (const chunk of chunks) {
+          const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
+          const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+          if (!evLine || !dataLine) continue;
+          const event = evLine.slice(6).trim();
+          const payload = JSON.parse(dataLine.slice(5).trim());
+          if (event === "step") {
+            setResearchSteps((prev) => [...prev, payload as ResearchStep]);
+          } else if (event === "plan") {
+            setResearchPlan(payload as DirectorPlan);
+          } else if (event === "result") {
+            setResearch(payload as ResearchResponse);
+            setResearchStoppedBy((payload as ResearchResponse).stoppedBy ?? null);
+          } else if (event === "error") {
+            throw new Error(payload?.error?.message ?? "Error en el research.");
+          }
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error al investigar destinos.");
+    } finally {
+      setResearchStreaming(false);
+      setResearchLoading(false);
+    }
+  }
+
+  // Clic en una combinación del research → búsqueda REAL de esa ruta/fechas (reusa
+  // el mismo flujo que el resto: aparece en la lista de vuelos + panel de scoring).
+  function pickResearchCell(d: ResearchDisplay) {
+    if (!d.origin || !d.departureDate) return;
+    const intent = session.intent;
+    const plan = planSearch(
+      {
+        route: { origins: [d.origin], destinations: [d.destinationAirport ?? ""] },
+        dateWindow: { start: d.departureDate, windowDays: 1 },
+        passengers: intent.passengers,
+        preferences: intent.preferences,
+      },
+      { market: lastSearchRef.current?.market ?? "US" },
+    );
+    const v: FlightFormValues = {
+      ...planToFormValues(plan),
+      mode: "search",
+      roundTrip: !!d.returnDate,
+      returnDate: d.returnDate ?? "",
+    };
+    void searchFlights(v);
+  }
+
   async function searchHotels(v: HotelFormValues) {
     setError(null);
     setHotelLoading(true);
@@ -478,7 +603,20 @@ function HomeInner() {
           loading={flightLoading}
           onSearch={searchFlights}
           onPrefill={setPrefill}
+          onResearch={runResearch}
+          researchLoading={researchLoading}
           defaultMarket="US"
+        />
+
+        <ResearchRunner steps={researchSteps} streaming={researchStreaming} stoppedBy={researchStoppedBy} plan={researchPlan} />
+
+        <ResearchResults
+          data={research}
+          loading={researchLoading && !researchStreaming}
+          onPick={pickResearchCell}
+          onRefine={handleRefine}
+          refineThread={refineThread}
+          refining={researchLoading}
         />
 
         <SearchForm loading={flightLoading} onSearch={searchFlights} prefill={prefill} />

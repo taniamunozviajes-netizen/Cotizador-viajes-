@@ -1,0 +1,212 @@
+/**
+ * runResearch — orquestación server-side del research (Fase 2).
+ *
+ * Conecta el `researchDirector` (cerebro puro) con la red real: un EXECUTOR que corre
+ * `runMonthDiscovery` por movida (con cota de tiempo), y extrae SOLO las celdas
+ * CONFIRMADAS (vendibles verificadas) como itinerarios del pool. Lo usan la ruta
+ * `/api/quote/research?stream=true` y el tool MCP `run_research`.
+ *
+ * Server-only (importa monthDiscovery/providers). El director sigue siendo puro; acá
+ * vive el efecto de red, inyectado a través de `deps.runMove`.
+ */
+
+import type { agencyConfig } from "@/lib/config";
+import { runMonthDiscovery } from "@/lib/flights/monthDiscovery";
+import type { DiscoveryGrid } from "@/lib/flights/discovery";
+import type { CabinClass, FlightProvider, FlightSearchParams } from "@/lib/flights/types";
+import { shiftDate } from "@/lib/flights/cheapest";
+import type { PreferenceProfile } from "@/lib/scoring/types";
+import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
+import type { PooledItinerary } from "./researchPool";
+import {
+  runResearchDirector,
+  type DirectorMove,
+  type DirectorOptions,
+  type DirectorPlan,
+  type DirectorResult,
+  type ResearchStep,
+} from "./researchDirector";
+import { rankLadder, type LadderMoveInfo } from "@/lib/ai/rankLadder";
+import { callOpenRouter } from "@/lib/ai/openrouter";
+import { ResearchBudget, DEFAULT_RESEARCH_BUDGET, type ResearchBudgetLimits } from "./researchBudget";
+import type { QuoteIntent } from "./session";
+
+/** Cota de tiempo por movida (ms): acota la respuesta aunque un sweep sea lento. */
+export const PER_MOVE_TIMEOUT_MS = 15_000;
+
+/** Corre una promesa con timeout; `null` si no resolvió a tiempo. */
+export async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([p.then((v) => v), timeout]);
+  } finally {
+    clearTimeout(timer!);
+  }
+}
+
+/** FlightSearchParams de una movida para UN origen concreto. */
+function paramsFor(move: DirectorMove, origin: string, agency: ReturnType<typeof agencyConfig>): FlightSearchParams {
+  const pax = move.intent.passengers;
+  const nightsMin = move.intent.nightsRange?.min ?? 1;
+  return {
+    origin,
+    destination: move.destination,
+    departureDate: move.intent.dateWindow?.start ?? "",
+    returnDate: shiftDate(move.intent.dateWindow?.start ?? "", nightsMin),
+    adults: pax?.adults ?? 1,
+    children: pax?.children ?? 0,
+    infantsInSeat: pax?.infantsInSeat ?? 0,
+    infantsOnLap: pax?.infantsOnLap ?? 0,
+    cabinClass: "economy" as CabinClass,
+    maxStops: move.intent.preferences?.constraints?.maxStops ?? null,
+    maxPrice: null,
+    market: move.market,
+    currency: agency.defaultCurrency,
+  };
+}
+
+/** Extrae los itinerarios CONFIRMADOS de una grilla como candidatos del pool. */
+function confirmedFromGrid(
+  grid: DiscoveryGrid,
+  source: string,
+  destination: string,
+  origin: string,
+): PooledItinerary[] {
+  const out: PooledItinerary[] = [];
+  for (const c of grid.cells) {
+    if (c.confidence !== "confirmed" || c.priceUsd == null) continue;
+    out.push({
+      destination,
+      signature: `${destination}|${origin}|${c.departureDate}|${c.nights}|${c.source ?? source}`,
+      candidate: {
+        id: `${destination}|${origin}|${c.departureDate}|${c.nights}`,
+        priceUsd: c.priceUsd,
+        durationMinutes: c.durationMinutes ?? null,
+        stops: c.stops ?? 0,
+        overnight: c.overnight ?? false,
+        selfTransfer: c.selfTransfer ?? false,
+        confidence: "confirmed",
+      },
+      display: {
+        origin,
+        destinationAirport: destination,
+        departureDate: c.departureDate,
+        returnDate: c.returnDate,
+        nights: c.nights,
+        stops: c.stops ?? 0,
+        durationMinutes: c.durationMinutes ?? null,
+        provider: c.source ?? source,
+      },
+    });
+  }
+  return out;
+}
+
+/**
+ * Crea el executor real de movidas: corre `runMonthDiscovery` por cada origen de la
+ * movida (acotado por `perMoveMs`), fusiona y devuelve solo confirmados. Multi-origen
+ * cubre la palanca alt-airports; el timeout evita que un sweep lento cuelgue.
+ */
+export function makeMoveExecutor(
+  providers: FlightProvider[],
+  agency: ReturnType<typeof agencyConfig>,
+  perMoveMs: number = PER_MOVE_TIMEOUT_MS,
+): (move: DirectorMove) => Promise<PooledItinerary[]> {
+  return async (move) => {
+    const origins = (move.intent.route?.origins ?? []).slice(0, 3); // acota alt-airports
+    if (origins.length === 0 || !move.intent.dateWindow?.start) return [];
+    const nr = move.intent.nightsRange;
+    const per = Math.max(2_000, Math.floor(perMoveMs / origins.length));
+    const all: PooledItinerary[] = [];
+    for (const origin of origins) {
+      const params = paramsFor(move, origin, agency);
+      const res = await withTimeout(
+        runMonthDiscovery(
+          params,
+          {
+            startDate: move.intent.dateWindow.start,
+            windowDays: move.intent.dateWindow.windowDays ?? 30,
+            nightsMin: nr?.min ?? 1,
+            nightsMax: nr?.max ?? nr?.min ?? 1,
+          },
+          providers,
+          agency,
+        ),
+        per,
+      );
+      if (res) all.push(...confirmedFromGrid(res.grid, res.source, move.destination, origin));
+    }
+    return all;
+  };
+}
+
+export interface RunResearchOptions extends DirectorOptions {
+  limits?: ResearchBudgetLimits;
+  perMoveMs?: number;
+  now?: () => number;
+  /** Fase 3: la IA reordena/poda el ladder (cerebro híbrido). Default false. */
+  hybrid?: boolean;
+}
+
+/** Callbacks de streaming/UI. */
+export interface RunResearchCallbacks {
+  onStep?: (step: ResearchStep) => void;
+  onPlan?: (plan: DirectorPlan) => void;
+}
+
+/** Adaptador: `rankMoves` del director respaldado por el LLM (`rankLadder`). */
+function makeRankMoves(intent: QuoteIntent): DirectorOptions["rankMoves"] {
+  return async (moves: DirectorMove[]) => {
+    const info: LadderMoveInfo[] = moves.map((m, i) => ({
+      index: i,
+      lever: m.lever,
+      destination: m.destination,
+      note: m.note,
+    }));
+    const { order, rationale, source } = await rankLadder(
+      info,
+      {
+        origins: intent.route?.origins ?? [],
+        destinations: intent.route?.destinations ?? [],
+        budgetUsdMax: intent.preferences?.constraints?.budgetUsdMax ?? null,
+      },
+      callOpenRouter,
+    );
+    return { moves: order.map((i) => moves[i]), rationale, source };
+  };
+}
+
+/**
+ * Corre el research completo con el director + executor real. `onStep` recibe cada
+ * paso; `onPlan` el plan del cerebro híbrido (si `hybrid`). Devuelve el `DirectorResult`.
+ */
+export async function runResearchWithDirector(
+  intent: QuoteIntent,
+  providers: FlightProvider[],
+  agency: ReturnType<typeof agencyConfig>,
+  opts: RunResearchOptions = {},
+  cb: RunResearchCallbacks = {},
+): Promise<DirectorResult> {
+  const profile: PreferenceProfile = intent.preferences ?? { weights: { ...DEFAULT_WEIGHTS } };
+  const limits = opts.limits ?? DEFAULT_RESEARCH_BUDGET;
+  const budget = new ResearchBudget(limits, opts.now);
+  const runMove = makeMoveExecutor(providers, agency, opts.perMoveMs);
+  return runResearchDirector(
+    intent,
+    profile,
+    budget,
+    { runMove, onStep: cb.onStep, onPlan: cb.onPlan },
+    {
+      maxDestinations: opts.maxDestinations ?? limits.maxDestinations,
+      agencyMarket: opts.agencyMarket ?? agency.defaultMarket,
+      plateauPatience: opts.plateauPatience,
+      posSweepEnabled: opts.posSweepEnabled,
+      posMarket: opts.posMarket,
+      neighbors: opts.neighbors,
+      rankMoves: opts.hybrid ? makeRankMoves(intent) : undefined,
+    },
+  );
+}

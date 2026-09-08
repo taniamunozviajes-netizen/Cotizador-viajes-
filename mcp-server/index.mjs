@@ -298,6 +298,69 @@ server.registerTool(
   },
 );
 
+// ---- run_research (Fase 2, no-streaming) -----------------------------------
+server.registerTool(
+  "run_research",
+  {
+    title: "Research a lo ancho (comparar destinos)",
+    description:
+      "Dado un objetivo (ruta multi-destino + ventana de fechas + rango de noches), corre el research determinista: busca cada destino (modo mes), prueba estrategias (ladder) y devuelve la comparación POR DESTINO + el campeón de cada uno, en USD y SOLO con precios confirmados (vendibles verificados). El motor rankea; la IA no fija precios. Variante no-streaming del bot.",
+    inputSchema: {
+      origins: z.array(z.string()).describe("IATA de origen, ej. ['EZE'] o ['EZE','AEP']"),
+      destinations: z.array(z.string()).describe("IATA de destinos a comparar, ej. ['MAD','BCN','FCO']"),
+      startDate: z.string().describe("Primer día de la ventana de salida YYYY-MM-DD"),
+      windowDays: z.number().int().min(1).max(60).optional().describe("Días de la ventana (default 30)"),
+      nightsMin: z.number().int().min(1).max(60).describe("Mínimo de noches del viaje"),
+      nightsMax: z.number().int().min(1).max(60).describe("Máximo de noches del viaje"),
+      adults: z.number().int().min(1).max(9).optional(),
+      children: z.number().int().min(0).max(9).optional(),
+      budgetUsdMax: z.number().min(0).optional().describe("Presupuesto máximo por pasajero en USD (filtro duro)"),
+    },
+  },
+  async (a) => {
+    try {
+      const intent = {
+        route: { origins: a.origins, destinations: a.destinations },
+        dateWindow: { start: a.startDate, windowDays: a.windowDays ?? 30 },
+        nightsRange: { min: a.nightsMin, max: a.nightsMax },
+        passengers: {
+          adults: a.adults ?? 1,
+          children: a.children ?? 0,
+          infantsInSeat: 0,
+          infantsOnLap: 0,
+        },
+        ...(typeof a.budgetUsdMax === "number"
+          ? { preferences: { weights: undefined, constraints: { budgetUsdMax: a.budgetUsdMax } } }
+          : {}),
+      };
+      const data = await post("/api/quote/research", { intent });
+      // Compacta: campeones + resumen por destino (evita inundar el contexto).
+      return ok({
+        champions: (data.champions ?? []).map((c) => ({
+          destination: c.destination,
+          priceUsd: c.scored?.candidate?.priceUsd ?? null,
+          stops: c.display?.stops ?? null,
+          durationMinutes: c.display?.durationMinutes ?? null,
+          departureDate: c.display?.departureDate ?? null,
+          returnDate: c.display?.returnDate ?? null,
+          origin: c.display?.origin ?? null,
+        })),
+        byDestination: (data.byDestination ?? []).map((d) => ({
+          destination: d.destination,
+          options: d.ranking?.consideredCount ?? 0,
+          fromUsd: d.bestOverallUsd ?? null,
+        })),
+        destinationsConsidered: data.destinationsConsidered ?? 0,
+        trace: data.trace,
+        budgetSpent: data.budgetSpent,
+        note: "Solo precios confirmados (vendibles). Modo mes; una búsqueda por destino.",
+      });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
 const transport = new StdioServerTransport();
 await server.connect(transport);
 // Log a stderr (no interfiere con el protocolo por stdout).

@@ -26,6 +26,10 @@ interface Props {
   onSearch: (values: FlightFormValues) => void;
   /** Prefila el formulario avanzado con lo interpretado (para afinar a mano). */
   onPrefill?: (values: FlightFormValues) => void;
+  /** Dispara el research a lo ancho (comparar destinos, modo mes). `hybrid` = IA dirige el ladder. */
+  onResearch?: (intent: QuoteIntent, hybrid: boolean) => void;
+  /** true mientras corre el research. */
+  researchLoading?: boolean;
   /** Market por defecto de la agencia (punto de venta). */
   defaultMarket?: string;
 }
@@ -71,7 +75,14 @@ function ChipInput({
   );
 }
 
-export default function TripBrief({ loading, onSearch, onPrefill, defaultMarket = "US" }: Props) {
+export default function TripBrief({
+  loading,
+  onSearch,
+  onPrefill,
+  onResearch,
+  researchLoading = false,
+  defaultMarket = "US",
+}: Props) {
   const { session, dispatch } = useQuote();
   const intent = session.intent;
 
@@ -81,6 +92,7 @@ export default function TripBrief({ loading, onSearch, onPrefill, defaultMarket 
   const [aiConfigured, setAiConfigured] = useState(true);
   const [pendingPlan, setPendingPlan] = useState<SearchPlan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [hybrid, setHybrid] = useState(false); // Fase 3: que la IA dirija el ladder
 
   const hasIntent =
     !!intent.route ||
@@ -387,9 +399,32 @@ export default function TripBrief({ loading, onSearch, onPrefill, defaultMarket 
           </div>
 
           <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={requestSearch} disabled={loading}>
+            <button type="button" onClick={requestSearch} disabled={loading || researchLoading}>
               {loading ? "Buscando…" : "Buscar las mejores combinaciones"}
             </button>
+            {onResearch && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => onResearch(intent, hybrid)}
+                disabled={loading || researchLoading || destinations.length === 0 || !intent.dateWindow?.start}
+                title={
+                  destinations.length === 0
+                    ? "Cargá al menos un destino"
+                    : !intent.dateWindow?.start
+                      ? "Cargá la fecha de salida (chip 'Desde')"
+                      : "Busca cada destino y compara las mejores combinaciones (modo mes)"
+                }
+              >
+                {researchLoading ? "Investigando…" : "Comparar destinos (research)"}
+              </button>
+            )}
+            {onResearch && (
+              <label className="checkbox-row" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-2)" }} title="La IA reordena y poda las estrategias del bot (no fija precios).">
+                <input type="checkbox" checked={hybrid} onChange={(e) => setHybrid(e.target.checked)} disabled={researchLoading} />
+                IA dirige la estrategia
+              </label>
+            )}
             <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
               modo: {planSearch(intent, { market: defaultMarket }).shape === "month" ? "mes × noches (barrido masivo)" : "búsqueda puntual"}
             </span>
