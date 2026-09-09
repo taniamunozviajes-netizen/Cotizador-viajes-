@@ -62,6 +62,11 @@ export function withUsdRows(
  * Verifica las K celdas más baratas del mapa de referencia con una fuente
  * reservable (Ignav): precio VENDIBLE real + señal de vuelo. Solo K búsquedas
  * (no barre el mes). Cachea cada una. Tolera celdas que fallan / sin vuelos.
+ *
+ * `onCell` (opcional, Fase 0 streaming) se invoca por cada celda a medida que su
+ * verificación resuelve — así la UI puede "encender" celdas confirmadas de a una
+ * en lugar de esperar a que las K terminen. El array devuelto es el mismo con o sin
+ * callback (orden estable por índice de destino).
  */
 export async function verifyTopK(
   searcher: FlightSearcher,
@@ -69,39 +74,44 @@ export async function verifyTopK(
   params: FlightSearchParams,
   sourceId: string,
   k: number,
+  onCell?: (cell: VerifiedCell) => void,
 ): Promise<VerifiedCell[]> {
   const targets = topKDepartureNights(grid, k);
-  const settled = await Promise.allSettled(
-    targets.map((t) =>
-      searcher.search({
-        ...params,
-        departureDate: t.departureDate,
-        returnDate: shiftDate(t.departureDate, t.nights),
-      }),
-    ),
+  const out: VerifiedCell[] = new Array(targets.length);
+  await Promise.all(
+    targets.map(async (t, i) => {
+      let cell: VerifiedCell;
+      try {
+        const res = await searcher.search({
+          ...params,
+          departureDate: t.departureDate,
+          returnDate: shiftDate(t.departureDate, t.nights),
+        });
+        if (res.length === 0) {
+          cell = { departureDate: t.departureDate, nights: t.nights, priceSellable: null, currency: null, source: sourceId };
+        } else {
+          const cheapest = res.reduce((min, r) => (r.price < min.price ? r : min));
+          const q = flightQualityOf(cheapest);
+          cell = {
+            departureDate: t.departureDate,
+            nights: t.nights,
+            priceSellable: cheapest.price,
+            priceUsdSellable: cheapest.priceUsd ?? null,
+            currency: cheapest.currency,
+            stops: q.stops,
+            durationMinutes: q.durationMinutes,
+            overnight: q.overnight,
+            selfTransfer: q.selfTransfer,
+            source: cheapest.provider || sourceId,
+          };
+        }
+      } catch {
+        cell = { departureDate: t.departureDate, nights: t.nights, priceSellable: null, currency: null, source: sourceId };
+      }
+      out[i] = cell;
+      onCell?.(cell);
+    }),
   );
-  const out: VerifiedCell[] = [];
-  settled.forEach((outcome, i) => {
-    const { departureDate, nights } = targets[i];
-    if (outcome.status !== "fulfilled" || outcome.value.length === 0) {
-      out.push({ departureDate, nights, priceSellable: null, currency: null, source: sourceId });
-      return;
-    }
-    const cheapest = outcome.value.reduce((min, r) => (r.price < min.price ? r : min));
-    const q = flightQualityOf(cheapest);
-    out.push({
-      departureDate,
-      nights,
-      priceSellable: cheapest.price,
-      priceUsdSellable: cheapest.priceUsd ?? null,
-      currency: cheapest.currency,
-      stops: q.stops,
-      durationMinutes: q.durationMinutes,
-      overnight: q.overnight,
-      selfTransfer: q.selfTransfer,
-      source: cheapest.provider || sourceId,
-    });
-  });
   return out;
 }
 
@@ -111,6 +121,17 @@ export interface MonthAxes {
   windowDays: number;
   nightsMin: number;
   nightsMax: number;
+}
+
+/**
+ * Ganchos de progreso (Fase 0 streaming). Cuando se pasan, `runMonthDiscovery`
+ * emite la grilla de REFERENCIA (estimated) apenas la tiene y luego cada celda
+ * CONFIRMADA a medida que se verifica — para que la ruta los reenvíe por SSE.
+ * Sin ganchos, el comportamiento es idéntico al de antes (una sola devolución).
+ */
+export interface DiscoveryProgress {
+  onGrid?: (grid: DiscoveryGrid, source: string) => void;
+  onCell?: (cell: VerifiedCell) => void;
 }
 
 /**
@@ -124,6 +145,7 @@ export async function runMonthDiscovery(
   providers: FlightProvider[],
   agency: ReturnType<typeof agencyConfig>,
   topK = MONTH_TOP_K,
+  progress?: DiscoveryProgress,
 ): Promise<{ grid: DiscoveryGrid; source: string }> {
   const startDate = axes.startDate;
   const windowDays = axes.windowDays;
@@ -171,11 +193,15 @@ export async function runMonthDiscovery(
     if (hasPricesGrid(grid)) {
       const reservable = providers.find((p) => p.capabilities.reservableSearch);
       if (reservable) {
+        // Emite la grilla de referencia (estimated) ANTES de verificar: la UI la
+        // pinta ya y luego "enciende" las celdas confirmadas de a una.
+        progress?.onGrid?.(grid, sweep.id);
         const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
-        const verified = await verifyTopK(searcher, grid, params, reservable.id, topK);
+        const verified = await verifyTopK(searcher, grid, params, reservable.id, topK, progress?.onCell);
         const merged = applyVerification(grid, verified);
         return { grid: merged, source: `${sweep.id}+${reservable.id}` };
       }
+      progress?.onGrid?.(grid, sweep.id);
       return { grid, source: sweep.id };
     }
   }

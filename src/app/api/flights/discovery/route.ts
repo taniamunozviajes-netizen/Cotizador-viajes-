@@ -110,6 +110,59 @@ async function monthDiscovery(
   }
 }
 
+/**
+ * Forma "Mes × noches" en STREAMING (SSE). Reusa `runMonthDiscovery` con ganchos de
+ * progreso: emite `event: grid` (grilla de referencia estimada), luego `event: cell`
+ * por cada celda confirmada al verificar, y al final `event: result` con la grilla
+ * final + envelope. Ante error, `event: error`. Mismo formato SSE que el research.
+ */
+function streamMonthDiscovery(
+  data: z.infer<typeof bodySchema>,
+  params: FlightSearchParams,
+  providers: FlightProvider[],
+  agency: ReturnType<typeof agencyConfig>,
+): Response {
+  const encoder = new TextEncoder();
+  const envelope = buildEnvelope("discovery", providers.map((p) => p.id));
+  const rs = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, payload: unknown) => {
+        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`));
+      };
+      try {
+        const { grid, source } = await runMonthDiscovery(
+          params,
+          {
+            startDate: data.startDate ?? params.departureDate,
+            windowDays: data.windowDays as number,
+            nightsMin: data.nightsMin as number,
+            nightsMax: data.nightsMax as number,
+          },
+          providers,
+          agency,
+          undefined,
+          {
+            onGrid: (g, src) => send("grid", { ...g, source: src, envelope }),
+            onCell: (cell) => send("cell", cell),
+          },
+        );
+        send("result", { ...grid, source, envelope });
+      } catch (err) {
+        send("error", { error: toFriendlyError(err, mapIgnavError) });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(rs, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  });
+}
+
 export async function POST(req: Request) {
   let json: unknown;
   try {
@@ -141,6 +194,10 @@ export async function POST(req: Request) {
 
   // === Forma "Mes × noches" (estilo ITA): barre el mes con el motor nativo ===
   if (isMonthMode(parsed.data)) {
+    // `?stream=true` → SSE progresivo: grilla estimada primero, celdas confirmadas
+    // a medida que se verifican. Evita el spinner que timeoutea de la versión síncrona.
+    const stream = new URL(req.url).searchParams.get("stream") === "true";
+    if (stream) return streamMonthDiscovery(parsed.data, params, providers, agency);
     return monthDiscovery(parsed.data, params, providers, agency);
   }
 

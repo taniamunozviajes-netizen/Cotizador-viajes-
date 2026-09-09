@@ -29,6 +29,9 @@ next-env.d.ts
 # Settings de runtime del panel (/configuracion)
 .runtime-settings.json
 
+# Cotizaciones guardadas (store fs single-user, Fase 0)
+.quotes/
+
 # Python sidecars — venv y caches (pesados, no versionar)
 services/**/.venv/
 **/__pycache__/

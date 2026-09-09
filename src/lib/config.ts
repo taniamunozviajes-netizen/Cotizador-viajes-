@@ -132,13 +132,35 @@ export function travelpayoutsConfig() {
   };
 }
 
+/**
+ * Default consolidado (Fase 0): 1 fuente RESERVABLE (`ignav`) + 2 de REFERENCIA
+ * (`searchapi` = Google Flights sin muro anti-bot, confiable; `itamx` = tarifas
+ * reales de ITA Matrix). Se parquearon del default `gflights` (fli walled),
+ * `apify-gflights` (scraping pago) y `travelpayouts` (calendario) — siguen
+ * REGISTRADOS en `providers/registry.ts` y se pueden reactivar por env o panel,
+ * pero no corren por defecto para no reintroducir latencia/costo invisibles.
+ */
+const DEFAULT_FLIGHTS_PROVIDERS = "ignav,searchapi,itamx";
+
+/**
+ * Lista de proveedores de vuelos habilitados, en orden.
+ *
+ * PRECEDENCIA (footgun conocido — documentado a propósito): el override del panel
+ * en `.runtime-settings.json` (`flightsProviders`) PISA a `FLIGHTS_PROVIDERS` del
+ * env, que a su vez pisa al default de código (`DEFAULT_FLIGHTS_PROVIDERS`). Es
+ * decir: si el panel guardó una lista, el `.env` se ignora por completo para este
+ * campo. Ante lentitud/comportamiento raro en dev, revisar PRIMERO
+ * `.runtime-settings.json` (gitignoreado): puede tener proveedores lentos activos
+ * que el `.env` "apagado" no alcanza a desactivar.
+ *
+ * `ignav` (reservable) SIEMPRE está presente aunque no se liste.
+ */
 export function flightsProviders(): string[] {
-  // Override del panel (si está) o FLIGHTS_PROVIDERS del env.
   const fromSettings = getSettings().flightsProviders;
   const ids = (
     fromSettings && fromSettings.length
       ? fromSettings
-      : str("FLIGHTS_PROVIDERS", "ignav").split(",")
+      : str("FLIGHTS_PROVIDERS", DEFAULT_FLIGHTS_PROVIDERS).split(",")
   )
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);

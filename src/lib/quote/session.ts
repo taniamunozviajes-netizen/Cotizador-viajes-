@@ -61,6 +61,9 @@ export type QuoteAction =
   | { type: "SET_HOTEL_SEARCH"; search: HotelSearchState | null }
   | { type: "SET_MARKUP"; percent: number }
   | { type: "SET_INTENT"; intent: Partial<QuoteIntent> }
+  // Reemplaza el estado entero. Lo usa la hidratación desde localStorage (Fase 0)
+  // y la recuperación de una cotización guardada. Recomputa el paquete por las dudas.
+  | { type: "HYDRATE"; session: QuoteSession }
   | { type: "RESET" };
 
 /** Estado inicial. `markupPercent` = default de agencia (hoy 25 en page.tsx). */
@@ -110,6 +113,10 @@ export function quoteReducer(s: QuoteSession, a: QuoteAction): QuoteSession {
       });
     case "SET_INTENT":
       return { ...s, intent: { ...s.intent, ...a.intent } };
+    case "HYDRATE":
+      // Confía en el estado recibido pero re-deriva el paquete (defensa: por si el
+      // snapshot guardado quedó de una versión previa del cálculo).
+      return recomputePackage(a.session);
     case "RESET":
       return initialQuoteSession(s.commercial.markupPercent);
     default:

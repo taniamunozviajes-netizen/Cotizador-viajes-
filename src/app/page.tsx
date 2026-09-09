@@ -16,15 +16,20 @@ import FlightMatrix from "@/components/FlightMatrix";
 import GridInsight from "@/components/GridInsight";
 import HotelResults, { type HotelFormValues } from "@/components/HotelResults";
 import QuoteSummary from "@/components/QuoteSummary";
+import SavedQuotes from "@/components/SavedQuotes";
 import { QuoteProvider, useQuote } from "@/lib/quote/context";
 import { planSearch } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
-import type { QuoteIntent } from "@/lib/quote/session";
+import type { QuoteIntent, QuoteSession } from "@/lib/quote/session";
 import type { ResearchDisplay } from "@/lib/quote/researchPool";
 import type { BookingOption, FlightResult } from "@/lib/flights/types";
 import type { MultiSearchResult } from "@/lib/flights/multiSearch";
 import type { FlightCalendarResult } from "@/lib/flights/calendar";
-import type { DiscoveryGrid as DiscoveryGridResult } from "@/lib/flights/discovery";
+import {
+  applyVerification,
+  type DiscoveryGrid as DiscoveryGridResult,
+  type VerifiedCell,
+} from "@/lib/flights/discovery";
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
 import type { HotelRate } from "@/lib/hotels/types";
 
@@ -149,6 +154,11 @@ function HomeInner() {
     (h: HotelRate | null) => dispatch({ type: "SELECT_HOTEL", hotel: h }),
     [dispatch],
   );
+  // Recuperar una cotización guardada: reemplaza el estado entero (Fase 0).
+  const recoverSession = useCallback(
+    (s: QuoteSession) => dispatch({ type: "HYDRATE", session: s }),
+    [dispatch],
+  );
   const setGlobalMarkup = useCallback(
     (n: number) => dispatch({ type: "SET_MARKUP", percent: n }),
     [dispatch],
@@ -262,6 +272,46 @@ function HomeInner() {
     return options;
   }
 
+  // Grilla "mes × noches" en STREAMING (Fase 0): pinta la grilla de referencia
+  // apenas llega y va "encendiendo" las celdas confirmadas a medida que el server
+  // las verifica. Nunca un spinner que timeoutea. Lanza si el server manda `error`.
+  async function runDiscoveryStream(body: Record<string, unknown>) {
+    const res = await fetch("/api/flights/discovery?stream=true", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok || !res.body) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error?.message ?? "No se pudo armar la grilla.");
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop() ?? "";
+      for (const chunk of chunks) {
+        const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
+        const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+        if (!evLine || !dataLine) continue;
+        const event = evLine.slice(6).trim();
+        const payload = JSON.parse(dataLine.slice(5).trim());
+        if (event === "grid" || event === "result") {
+          setDiscovery(payload as DiscoveryGridResult);
+        } else if (event === "cell") {
+          // Superpone la celda confirmada sobre la grilla actual (recalcula agregados).
+          setDiscovery((prev) => (prev ? applyVerification(prev, [payload as VerifiedCell]) : prev));
+        } else if (event === "error") {
+          throw new Error(payload?.error?.message ?? "Error al armar la grilla.");
+        }
+      }
+    }
+  }
+
   async function searchFlights(v: FlightFormValues) {
     lastSearchRef.current = v; // contexto para resolver links de reserva
     const seq = (searchSeq.current += 1); // invalida referencias pendientes
@@ -291,7 +341,8 @@ function HomeInner() {
         calendarFormRef.current = v; // para re-buscar al elegir un día/celda
         if (v.roundTrip && v.calMode === "month") {
           // Ida y vuelta, modo MES (ITA): ventana de salida × rango de noches.
-          const result = await postJson<DiscoveryGridResult>("/api/flights/discovery", {
+          // STREAMING: la grilla aparece progresivamente (Fase 0).
+          await runDiscoveryStream({
             ...advanced,
             origin: firstCode(v.origin),
             destination: firstCode(v.destination),
@@ -302,7 +353,6 @@ function HomeInner() {
             nightsMin: v.nightsMin,
             nightsMax: v.nightsMax,
           });
-          setDiscovery(result);
         } else if (v.roundTrip && v.calMode === "matrix" && v.returnDate) {
           // Ida y vuelta, modo MATRIZ ida×vuelta clásica (filas ida × columnas vuelta).
           const result = await postJson<FlightMatrixResult>("/api/flights/matrix", {
@@ -656,6 +706,9 @@ function HomeInner() {
         </div>
 
         {error && <div className="error">{error}</div>}
+
+        {/* Fase 0: guardar / recuperar cotizaciones (persistencia single-user). */}
+        <SavedQuotes session={session} onRecover={recoverSession} />
 
         {/* Front door F3: "Contame el viaje" → interpretar → confirmar → buscar. */}
         <TripBrief
