@@ -94,6 +94,16 @@ export default function TripBrief({
   const [msg, setMsg] = useState<string | null>(null);
   const [hybrid, setHybrid] = useState(false); // Fase 3: que la IA dirija el ladder
 
+  // Fecha de salida en el PASADO: el motor descarta las fechas anteriores a hoy
+  // (buildDepartureRange), así que una salida ya pasada devuelve una grilla VACÍA
+  // ("0×N") sin explicación. La detectamos acá y avisamos antes de buscar.
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const startPast = !!intent.dateWindow?.start && intent.dateWindow.start < todayIso;
+  const prettyToday = (() => {
+    const [y, m, d] = todayIso.split("-");
+    return `${d}/${m}/${y}`;
+  })();
+
   const hasIntent =
     !!intent.route ||
     !!intent.dateWindow ||
@@ -205,6 +215,12 @@ export default function TripBrief({
   // Antes eran dos botones y el primario colapsaba silenciosamente a UN destino.
   const willResearch = !!onResearch && destinations.length >= 2;
   function runPrimary() {
+    // Guarda de fecha pasada (vale para grilla y research): salir "ayer" no existe.
+    if (startPast) {
+      setMsg(`La fecha de salida ("Desde") ya pasó — hoy es ${prettyToday}. Corregí la fecha antes de buscar.`);
+      setPendingPlan(null);
+      return;
+    }
     if (willResearch) {
       if (!intent.dateWindow?.start) {
         setMsg("Para comparar destinos, cargá la fecha de salida (chip 'Desde').");
@@ -330,7 +346,7 @@ export default function TripBrief({
                   dateWindow: { start: v, windowDays: intent.dateWindow?.windowDays ?? 30 },
                 })
               }
-              missing={!intent.dateWindow?.start}
+              missing={!intent.dateWindow?.start || startPast}
               width={140}
             />
             <ChipInput
@@ -417,8 +433,15 @@ export default function TripBrief({
             />
           </div>
 
+          {startPast && (
+            <p className="muted" style={{ margin: 0, color: "var(--warn)", fontSize: 12 }}>
+              ⚠ La fecha de salida (&quot;Desde&quot;) ya pasó (hoy es {prettyToday}). Corregí el chip en rojo:
+              una salida en el pasado devuelve una grilla vacía.
+            </p>
+          )}
+
           <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={runPrimary} disabled={loading || researchLoading}>
+            <button type="button" onClick={runPrimary} disabled={loading || researchLoading || startPast}>
               {loading ? "Buscando…" : researchLoading ? "Comparando destinos…" : "Buscar las mejores combinaciones"}
             </button>
             {willResearch && (
