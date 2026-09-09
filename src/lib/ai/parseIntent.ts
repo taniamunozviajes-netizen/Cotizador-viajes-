@@ -32,6 +32,7 @@ import {
 } from "./parseBrief";
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { PreferenceProfile } from "@/lib/scoring/types";
+import { extractRouteFromCities } from "./cityIata";
 
 export type IntentSource = "ai" | "heuristic";
 
@@ -165,13 +166,22 @@ export function heuristicIntent(brief: string): ParsedIntent {
     intent.dateWindow = { start: isoStart[1], windowDays: 30 };
   }
 
-  // --- Ruta: pares de IATA EXPLÍCITOS en mayúscula (ej. "COR a MAD") ---
+  // --- Ruta: IATAs explícitos (ej. "COR a MAD") + nombres de ciudad conocidos
+  //     (ej. "Córdoba a Madrid") vía diccionario determinista. Los IATAs escritos
+  //     tienen prioridad; las ciudades rellenan lo que falte. ---
   const codes = explicitIatas(brief);
+  let origins: string[] = [];
+  let destinations: string[] = [];
   if (codes.length >= 2) {
-    intent.route = { origins: [codes[0]], destinations: [codes[1]] };
+    origins = [codes[0]];
+    destinations = codes.slice(1);
   } else if (codes.length === 1) {
-    intent.route = { origins: [codes[0]], destinations: [] };
+    origins = [codes[0]];
   }
+  const fromCities = extractRouteFromCities(brief);
+  if (origins.length === 0 && fromCities.origins.length) origins = fromCities.origins;
+  if (destinations.length === 0 && fromCities.destinations.length) destinations = fromCities.destinations;
+  if (origins.length || destinations.length) intent.route = { origins, destinations };
 
   // --- Pesos + restricciones (incluye presupuesto USD) reusando parseBrief ---
   const profile = heuristicProfile(brief);

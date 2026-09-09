@@ -19,6 +19,7 @@ import type { QuoteIntent } from "@/lib/quote/session";
 import { planSearch, type SearchPlan } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
+import { nextClarification, type Clarification } from "@/lib/ai/clarify";
 
 interface Props {
   loading: boolean;
@@ -92,7 +93,16 @@ export default function TripBrief({
   const [aiConfigured, setAiConfigured] = useState(true);
   const [pendingPlan, setPendingPlan] = useState<SearchPlan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [hybrid, setHybrid] = useState(false); // Fase 3: que la IA dirija el ladder
+  // Fase 2: se retiró del hot path el "cerebro híbrido" (rankLadder). El research
+  // corre siempre la escalera determinista; se reintroducirá una orquestación IA
+  // MEDIDA en Fase 3. El código de rankLadder queda parkeado (no borrado).
+  const hybrid = false;
+  // Fase 2: sugerencia de destinos (IA) para pedidos abiertos.
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  // Fase 2: repregunta de clarificación (una) antes de gastar en la búsqueda.
+  const [clarify, setClarify] = useState<Clarification | null>(null);
+  const [clarifyDismissed, setClarifyDismissed] = useState(false);
 
   // Fecha de salida en el PASADO: el motor descarta las fechas anteriores a hoy
   // (buildDepartureRange), así que una salida ya pasada devuelve una grilla VACÍA
@@ -115,6 +125,38 @@ export default function TripBrief({
   function patchIntent(patch: Partial<QuoteIntent>) {
     dispatch({ type: "SET_INTENT", intent: patch });
     setPendingPlan(null); // cualquier edición invalida el confirm de costo
+    setClarify(null); // editar los chips "responde" la repregunta; se recalcula al buscar
+  }
+
+  /** Pide a la IA que proponga destinos candidatos para un pedido abierto (Fase 2). */
+  async function suggestDestinationsFromBrief() {
+    if (!brief.trim()) return;
+    setSuggesting(true);
+    setSuggestNote(null);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/ai/suggest-destinations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brief }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.iatas) && data.iatas.length) {
+        // Rellena SOLO los destinos; conserva lo demás. El humano confirma/edita.
+        patchIntent({ route: { origins, destinations: data.iatas as string[] } });
+        setSuggestNote(
+          data.source === "ai"
+            ? "Destinos propuestos por la IA — revisá y ajustá antes de comparar."
+            : (data.note ?? "Sugerencia básica — revisá los destinos."),
+        );
+      } else {
+        setMsg(data?.error?.message ?? "No pude sugerir destinos.");
+      }
+    } catch {
+      setMsg("No pude sugerir destinos. Probá de nuevo.");
+    } finally {
+      setSuggesting(false);
+    }
   }
 
   /** Interpreta el brief → intención + pesos/restricciones. */
@@ -221,6 +263,20 @@ export default function TripBrief({
       setPendingPlan(null);
       return;
     }
+    // Repregunta de clarificación (UNA) antes de gastar: si falta algo importante y
+    // el vendedor no la ignoró todavía, la mostramos y NO disparamos aún.
+    const clar = nextClarification(intent);
+    if (clar && !clarifyDismissed) {
+      setClarify(clar);
+      setPendingPlan(null);
+      return;
+    }
+    proceed();
+  }
+
+  /** Dispara efectivamente (research o grilla), ya pasadas las guardas y la repregunta. */
+  function proceed() {
+    setClarify(null);
     if (willResearch) {
       if (!intent.dateWindow?.start) {
         setMsg("Para comparar destinos, cargá la fecha de salida (chip 'Desde').");
@@ -259,7 +315,22 @@ export default function TripBrief({
         <button type="button" onClick={interpret} disabled={interpreting || !brief.trim()}>
           {interpreting ? "Interpretando…" : "Interpretar"}
         </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={suggestDestinationsFromBrief}
+          disabled={suggesting || !brief.trim()}
+          title="Para pedidos abiertos (ej. 'Europa, playa'): la IA propone destinos candidatos que vos confirmás."
+        >
+          {suggesting ? "Sugiriendo…" : "Sugerir destinos (IA)"}
+        </button>
       </div>
+
+      {suggestNote && (
+        <p className="muted" style={{ marginTop: 8, fontSize: 12 }}>
+          {suggestNote}
+        </p>
+      )}
 
       {msg && (
         <p className="muted" style={{ marginTop: 8, color: "var(--warn)" }}>
@@ -444,18 +515,48 @@ export default function TripBrief({
             <button type="button" onClick={runPrimary} disabled={loading || researchLoading || startPast}>
               {loading ? "Buscando…" : researchLoading ? "Comparando destinos…" : "Buscar las mejores combinaciones"}
             </button>
-            {willResearch && (
-              <label className="checkbox-row" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-2)" }} title="La IA reordena y poda las estrategias del bot (no fija precios).">
-                <input type="checkbox" checked={hybrid} onChange={(e) => setHybrid(e.target.checked)} disabled={researchLoading} />
-                IA dirige la estrategia
-              </label>
-            )}
             <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
               {willResearch
                 ? "modo: comparar destinos (bot + IA) — explora fechas y aeropuertos"
                 : `modo: ${planSearch(intent, { market: defaultMarket }).shape === "month" ? "mes × noches (un destino)" : "búsqueda puntual"}`}
             </span>
           </div>
+
+          {/* Repregunta de clarificación (una) antes de gastar. Editá los chips para
+              responderla, o "Buscar igual" para ignorarla y disparar. */}
+          {clarify && (
+            <div
+              style={{
+                border: "1px solid var(--accent-border)",
+                borderRadius: 12,
+                padding: "10px 12px",
+                background: "var(--surface-2)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <p style={{ margin: 0, fontSize: 13, color: "var(--text)" }}>
+                <strong>Antes de buscar:</strong> {clarify.question}
+              </p>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setClarifyDismissed(true);
+                    proceed();
+                  }}
+                  disabled={loading || researchLoading}
+                >
+                  Buscar igual
+                </button>
+                <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
+                  o corregí los chips de arriba para responder
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Confirm de costo antes de gastar en Ignav */}
           {pendingPlan && (

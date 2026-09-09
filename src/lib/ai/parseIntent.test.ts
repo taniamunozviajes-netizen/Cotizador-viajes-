@@ -29,10 +29,16 @@ describe("heuristicIntent", () => {
     expect(r.intent.route).toEqual({ origins: ["COR"], destinations: ["MAD"] });
   });
 
-  it("ignora códigos de moneda como IATA ('~USD 5000' no es origen)", () => {
+  it("ignora códigos de moneda como IATA y mapea nombres de ciudad (Fase 2)", () => {
     const r = heuristicIntent("Cordoba a Madrid, ~USD 5000");
-    expect(r.intent.route).toBeUndefined();
+    // "USD" NO es un origen; los nombres de ciudad se resuelven por diccionario.
+    expect(r.intent.route).toEqual({ origins: ["COR"], destinations: ["MAD"] });
     expect(r.intent.preferences?.constraints?.budgetUsdMax).toBe(5000);
+  });
+
+  it("sin fecha ISO ni ciudades conocidas, no arma ruta", () => {
+    const r = heuristicIntent("un viaje barato, 7 noches");
+    expect(r.intent.route).toBeUndefined();
   });
 
   it("no inventa fechas relativas: sin fecha ISO → sin dateWindow", () => {
