@@ -228,6 +228,9 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
                         <>
                           <span style={{ display: "inline-flex", gap: 2, alignItems: "center", justifyContent: "center" }}>
                             {verified && <span title="Precio vendible verificado" style={{ fontSize: 9 }}>✓</span>}
+                            {c.opportunity && (
+                              <span title="Oportunidad: precio anormalmente bajo vs. esta ventana" style={{ fontSize: 10, color: "var(--accent)" }}>★</span>
+                            )}
                             {money(shownPrice as number, c.currency as string)}
                           </span>
                           {q && (
@@ -281,7 +284,7 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
           <> El recuadro azul marca el <strong>mejor vuelo</strong> (mejor relación precio/calidad),
           que puede no ser el más barato.</>
         )}
-        {" "}Íconos por celda: <strong>✓</strong> = precio vendible verificado · <strong>directo/1e/2e</strong> = escalas · 🌙 = vuelo nocturno · ⚠ = autoconexión.
+        {" "}Íconos por celda: <strong>✓</strong> = precio vendible verificado · <strong style={{ color: "var(--accent)" }}>★</strong> = oportunidad (precio anormalmente bajo para esta ventana) · <strong>directo/1e/2e</strong> = escalas · 🌙 = vuelo nocturno · ⚠ = autoconexión.
         {" "}Celdas <strong>·</strong> = no calculadas (fuera del top verificado) · <strong>—</strong> = sin vuelos.
       </p>
       )}

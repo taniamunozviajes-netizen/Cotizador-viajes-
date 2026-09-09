@@ -18,6 +18,7 @@ const championSchema = z.object({
   stops: z.number().int().min(0),
   durationMinutes: z.number().nullable(),
   confidence: z.enum(["estimated", "confirmed"]).nullable().optional(),
+  opportunity: z.boolean().optional(),
 });
 
 const bodySchema = z.object({

@@ -31,6 +31,7 @@ import {
   buildDepartureWindow,
   buildNightsRange,
   fillDiscoveryGrid,
+  markGridOpportunities,
   matrixToDurationRows,
 } from "@/lib/flights/discovery";
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
@@ -103,7 +104,7 @@ async function monthDiscovery(
       providers,
       agency,
     );
-    return discoveryJson({ ...grid, source }, providers);
+    return discoveryJson({ ...markGridOpportunities(grid), source }, providers);
   } catch (err) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
@@ -146,7 +147,7 @@ function streamMonthDiscovery(
             onCell: (cell) => send("cell", cell),
           },
         );
-        send("result", { ...grid, source, envelope });
+        send("result", { ...markGridOpportunities(grid), source, envelope });
       } catch (err) {
         send("error", { error: toFriendlyError(err, mapIgnavError) });
       } finally {

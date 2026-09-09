@@ -24,7 +24,10 @@ import { shiftDate } from "@/lib/flights/cheapest";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import type { PreferenceProfile } from "@/lib/scoring/types";
 import { planResearch, type ResearchMove } from "@/lib/quote/planResearch";
-import { buildResearchPool, type PooledItinerary } from "@/lib/quote/researchPool";
+import { buildResearchPool, type PooledItinerary, type ResearchChampion } from "@/lib/quote/researchPool";
+import { enrichChampionsWithHotel } from "@/lib/quote/researchHotel";
+import { liteApiClient } from "@/lib/hotels/client";
+import { cached } from "@/lib/cache";
 import {
   ResearchBudget,
   DEFAULT_RESEARCH_BUDGET,
@@ -56,6 +59,33 @@ const bodySchema = z.object({
 
 /** Proveedor reservable "principal" para presupuestar (hoy Ignav). */
 const RESERVABLE_BUDGET_KEY = "ignav";
+
+/**
+ * Suma un hotel representativo + el total vuelo+hotel en USD a cada campeón (Fase 1).
+ * Best-effort: cualquier fallo deja los campeones solo-vuelo (no rompe el research).
+ */
+async function withHotels(
+  champions: ResearchChampion[],
+  intent: QuoteIntent,
+  agency: ReturnType<typeof agencyConfig>,
+): Promise<ResearchChampion[]> {
+  if (champions.length === 0) return champions;
+  try {
+    return await enrichChampionsWithHotel(
+      champions,
+      {
+        guests: intent.passengers?.adults ?? 2,
+        market: agency.defaultMarket,
+        currency: agency.defaultCurrency,
+        cacheTtlMs: agency.cacheTtlMs,
+      },
+      liteApiClient,
+      cached,
+    );
+  } catch {
+    return champions;
+  }
+}
 
 /** FlightSearchParams de una movida (un origen, un destino). */
 function paramsForMove(move: ResearchMove, agency: ReturnType<typeof agencyConfig>): FlightSearchParams {
@@ -254,10 +284,11 @@ export async function POST(req: Request) {
     }
 
     const pool = buildResearchPool(inputs, profile);
+    const champions = await withHotels(pool.champions, intent, agency);
 
     return NextResponse.json({
       byDestination: pool.byDestination,
-      champions: pool.champions,
+      champions,
       destinationsConsidered: pool.destinationsConsidered,
       droppedNotConfirmed: pool.droppedNotConfirmed,
       droppedDuplicate: pool.droppedDuplicate,
@@ -303,9 +334,10 @@ function streamResearch(
             onPlan: (plan) => send("plan", plan), // Fase 3: decisión del cerebro híbrido
           },
         );
+        const champions = await withHotels(result.pool.champions, intent, agency);
         send("result", {
           byDestination: result.pool.byDestination,
-          champions: result.pool.champions,
+          champions,
           destinationsConsidered: result.pool.destinationsConsidered,
           droppedNotConfirmed: result.pool.droppedNotConfirmed,
           droppedDuplicate: result.pool.droppedDuplicate,

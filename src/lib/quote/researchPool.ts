@@ -91,11 +91,35 @@ export interface DestinationRanking {
   bestOverallUsd: number | null;
 }
 
+/** Hotel representativo del destino, sumado al campeón (Fase 1). */
+export interface ChampionHotel {
+  hotelName: string;
+  stars: number | null;
+  /** Precio de venta (gross) de la estadía en USD, o null si faltó FX. */
+  priceUsd: number | null;
+  /** Moneda original del hotel (para la nota si no se pudo convertir). */
+  currency: string;
+  /** Noches de la estadía (= noches del campeón). */
+  nights: number;
+}
+
 /** El mejor de un destino, para la comparación lado a lado. */
 export interface ResearchChampion {
   destination: string;
   scored: ScoredCandidate;
   display?: ResearchDisplay;
+  /**
+   * Hotel representativo del destino (Fase 1). Lo agrega la RUTA (async, fuera del
+   * pool puro) para que la comparación sea vuelo+hotel, no solo vuelo. Ausente/`null`
+   * si no se resolvió ciudad/país o falló la búsqueda → comparación solo-vuelo.
+   */
+  hotel?: ChampionHotel | null;
+  /** Total vuelo+hotel en USD (campeón.priceUsd + hotel.priceUsd), o solo vuelo. */
+  totalUsd?: number | null;
+  /** Aviso si el hotel no entró al total (sin FX, sin geo, o sin disponibilidad). */
+  currencyNote?: string;
+  /** Oportunidad (Fase 1): total anormalmente bajo vs. los demás campeones. */
+  opportunity?: boolean;
 }
 
 export interface ResearchPoolResult {

@@ -571,6 +571,7 @@ function HomeInner() {
           stops: c.display?.stops ?? c.scored.candidate.stops,
           durationMinutes: c.display?.durationMinutes ?? c.scored.candidate.durationMinutes,
           confidence: c.scored.candidate.confidence ?? null,
+          opportunity: c.opportunity ?? false,
         })),
       });
       setRefineThread((prev) => [...prev, { role: "bot", text }]);

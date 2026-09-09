@@ -19,6 +19,8 @@ export interface ChampionInput {
   stops: number;
   durationMinutes: number | null;
   confidence?: "estimated" | "confirmed" | null;
+  /** true si el motor marcó este destino como oportunidad (precio anómalo bajo). */
+  opportunity?: boolean;
 }
 
 export interface ResearchFactPick {
@@ -28,6 +30,8 @@ export interface ResearchFactPick {
   stops: number;
   durationMinutes: number | null;
   confidence: "estimated" | "confirmed" | null;
+  /** Oportunidad detectada por el motor (determinista). La IA solo la comunica. */
+  opportunity: boolean;
 }
 
 export interface ResearchFactSheet {
@@ -51,6 +55,7 @@ export function buildResearchFactSheet(champions: ChampionInput[]): ResearchFact
     stops: c.stops,
     durationMinutes: c.durationMinutes,
     confidence: c.confidence ?? null,
+    opportunity: c.opportunity ?? false,
   }));
   return { currency: "USD", destinationsCount: picks.length, picks, cheapest: picks[0] ?? null };
 }
@@ -93,8 +98,14 @@ export function templateResearchExplanation(fs: ResearchFactSheet): string {
     }
   }
 
+  // Oportunidad: destinos marcados por el motor (precio anómalo bajo vs. el resto).
+  const opps = fs.picks.filter((p) => p.opportunity).map((p) => p.destination);
+  const oppNote = opps.length
+    ? ` ★ Oportunidad: ${opps.join(", ")} ${opps.length === 1 ? "tiene" : "tienen"} un precio anormalmente bajo para esta comparación.`
+    : "";
+
   const body = rest.length ? `${head} ${rest.join("; ")}.` : head;
-  return `${body}${tradeoff}`;
+  return `${body}${tradeoff}${oppNote}`;
 }
 
 /** Enteros que la IA PUEDE mencionar (precios, deltas, escalas, duración, conteos). */
@@ -136,6 +147,7 @@ const SYSTEM_PROMPT = [
   "- Usá ÚNICAMENTE los números del FactSheet (precios USD, deltas, escalas, duración). No inventes ni calcules números nuevos.",
   "- No menciones fechas ni horarios.",
   "- Distinguí 'confirmado' (vendible) de 'estimado' si aparece.",
+  "- Si un destino tiene opportunity=true, podés señalarlo como una OPORTUNIDAD (precio anormalmente bajo); es un flag del sistema, no un número que debas calcular.",
   "- Si el vendedor hace una pregunta puntual, respondéla directamente con esos datos.",
   "- Conciso y accionable, sin markdown ni listas.",
 ].join("\n");

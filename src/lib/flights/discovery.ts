@@ -17,6 +17,7 @@ import { shiftDate, type FlightSearcher } from "./cheapest";
 import type { FlightMatrixResult } from "./matrix";
 import { DEFAULT_SCORE_WEIGHTS, flightQualityOf, scoreCell } from "./cellQuality";
 import type { FlightSearchParams } from "./types";
+import { opportunitySignals } from "@/lib/scoring/opportunity";
 
 /**
  * Estado de una celda (Fase 3). Distingue "no hay vuelos" de "todavía no lo
@@ -69,6 +70,12 @@ export interface DiscoveryCell {
    *  - "estimated": referencia (sweep ITA/gflights) → orientativo, suele estar arriba.
    */
   confidence?: "estimated" | "confirmed";
+  /**
+   * Oportunidad (Fase 1): precio anormalmente bajo respecto de la ventana de la
+   * grilla (≤ p25 y bien bajo la mediana). DISTINTO de "el más barato": marca una
+   * anomalía buena, no el mínimo. Determinista (`scoring/opportunity`).
+   */
+  opportunity?: boolean;
 }
 
 export interface DiscoveryGrid {
@@ -403,6 +410,21 @@ export function applyVerification(grid: DiscoveryGrid, verified: VerifiedCell[])
     bestValue: agg.bestValue,
     currency: agg.currency,
   };
+}
+
+/**
+ * Marca celdas de OPORTUNIDAD (Fase 1): precio USD comparable anormalmente bajo vs.
+ * la ventana de la propia grilla (`scoring/opportunity`). Puro. Distinto de
+ * `cheapest`/`bestValue`: no es el mínimo, es una anomalía buena. Solo considera
+ * celdas con USD comparable (misma base que el ranking).
+ */
+export function markGridOpportunities(grid: DiscoveryGrid): DiscoveryGrid {
+  const values = grid.cells.map((c) =>
+    c.currencyMismatch ? null : usdValueOf(c),
+  );
+  const signals = opportunitySignals(values);
+  const cells = grid.cells.map((c, i) => ({ ...c, opportunity: signals[i].opportunity }));
+  return { ...grid, cells };
 }
 
 /**

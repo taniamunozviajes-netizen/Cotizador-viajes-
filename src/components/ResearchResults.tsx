@@ -80,6 +80,14 @@ function stopsLabel(stops: number): string {
   return stops === 0 ? "Directo" : stops === 1 ? "1 escala" : `${stops} escalas`;
 }
 
+/** Datos de hotel/total para la tarjeta de campeón (Fase 1). */
+interface HotelExtra {
+  hotelName: string;
+  stars: number | null;
+  totalUsd: number | null;
+  currencyNote?: string;
+}
+
 /** Tarjeta de una combinación (desde el candidato scoreado + su presentación). */
 function ComboCard({
   priceUsd,
@@ -87,17 +95,23 @@ function ComboCard({
   display,
   onPick,
   emphasis,
+  hotel,
+  opportunity,
 }: {
   priceUsd: number;
   deltaUsd?: number;
   display?: ResearchDisplay;
   onPick?: (d: ResearchDisplay) => void;
   emphasis?: boolean;
+  /** Hotel representativo + total vuelo+hotel (solo campeones, Fase 1). */
+  hotel?: HotelExtra | null;
+  /** true si el total es una oportunidad vs. los demás (★). */
+  opportunity?: boolean;
 }) {
   return (
     <div
       style={{
-        border: `1px solid ${emphasis ? "var(--accent-border)" : "var(--border)"}`,
+        border: `1px solid ${opportunity ? "var(--accent)" : emphasis ? "var(--accent-border)" : "var(--border)"}`,
         borderRadius: 12,
         padding: "10px 12px",
         background: emphasis ? "var(--surface)" : "var(--surface-2)",
@@ -119,7 +133,29 @@ function ComboCard({
         >
           confirmado
         </span>
+        {opportunity && (
+          <span
+            className="badge"
+            title="Precio anormalmente bajo vs. los demás destinos comparados"
+            style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+          >
+            ★ oportunidad
+          </span>
+        )}
       </div>
+      {hotel && (
+        <div style={{ fontSize: 12, color: "var(--text-2)" }}>
+          {hotel.totalUsd != null ? (
+            <>
+              <strong style={{ color: "var(--text)" }}>Total vuelo+hotel: {usd(hotel.totalUsd)}</strong>
+              {" · "}
+            </>
+          ) : null}
+          🏨 {hotel.hotelName}
+          {hotel.stars ? ` (${hotel.stars}★)` : ""}
+          {hotel.currencyNote ? ` — ${hotel.currencyNote}` : ""}
+        </div>
+      )}
       <div style={{ fontSize: 12, color: "var(--text-2)" }}>
         {stopsLabel(display?.stops ?? 0)} · {fmtDur(display?.durationMinutes ?? null)}
         {display?.provider ? ` · ${display.provider}` : ""}
@@ -208,6 +244,17 @@ export default function ResearchResults({ data, loading, onPick, onRefine, refin
                   display={c.display}
                   onPick={onPick}
                   emphasis
+                  hotel={
+                    c.hotel
+                      ? {
+                          hotelName: c.hotel.hotelName,
+                          stars: c.hotel.stars,
+                          totalUsd: c.totalUsd ?? null,
+                          currencyNote: c.currencyNote,
+                        }
+                      : null
+                  }
+                  opportunity={c.opportunity}
                 />
               </div>
             ))}
@@ -217,11 +264,13 @@ export default function ResearchResults({ data, loading, onPick, onRefine, refin
           {champions.length > 1 && (
             <div style={{ padding: "0 2px 14px" }}>
               <PriceChart
-                title="Campeón por destino (USD)"
+                title={champions.some((c) => c.totalUsd != null && c.hotel?.priceUsd != null) ? "Campeón por destino — total vuelo+hotel (USD)" : "Campeón por destino (USD)"}
                 items={champions.map((c: ResearchChampion) => ({
-                  label: c.destination,
-                  usd: c.scored.candidate.priceUsd,
-                  note: `${(c.display?.stops ?? c.scored.candidate.stops ?? 0) === 0 ? "directo" : `${c.display?.stops ?? c.scored.candidate.stops} esc.`}`,
+                  label: c.destination + (c.opportunity ? " ★" : ""),
+                  usd: c.totalUsd ?? c.scored.candidate.priceUsd,
+                  note:
+                    (c.hotel?.priceUsd != null ? "vuelo+hotel · " : "") +
+                    `${(c.display?.stops ?? c.scored.candidate.stops ?? 0) === 0 ? "directo" : `${c.display?.stops ?? c.scored.candidate.stops} esc.`}`,
                 }))}
               />
             </div>

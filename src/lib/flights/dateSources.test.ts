@@ -1,13 +1,18 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cachedSearcher, runSourceCascade } from "./dateSources";
 import { resetMetrics } from "./metrics";
-import { cacheClear } from "@/lib/cache";
+import { clearPersistentCache } from "@/lib/persistentCache";
 import type { SourceAttempt } from "./dateSearchOrchestrator";
 import type { FlightProvider, FlightSearchParams } from "./types";
 
+// cachedSearcher usa el cache PERSISTENTE (memoria + disco): hay que limpiar ambos
+// antes y después para que el test sea hermético entre corridas.
+beforeEach(() => {
+  clearPersistentCache();
+});
 afterEach(() => {
   resetMetrics();
-  cacheClear();
+  clearPersistentCache();
 });
 
 const PARAMS: FlightSearchParams = {
