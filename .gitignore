@@ -35,6 +35,9 @@ next-env.d.ts
 # Cache persistente de búsquedas de vuelos (Fase 1)
 .cache/
 
+# Métricas de valor del research (Fase 3)
+.metrics/
+
 # Python sidecars — venv y caches (pesados, no versionar)
 services/**/.venv/
 **/__pycache__/

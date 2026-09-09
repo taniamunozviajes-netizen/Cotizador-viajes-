@@ -68,6 +68,19 @@ export class ResearchBudget {
     return Math.max(0, this.limits.maxWallClockMs - (this.now() - this.startedAt));
   }
 
+  /** Fracción [0..1] de llamadas que quedan de un proveedor (1 si no tiene tope). */
+  callsLeftFrac(provider: string): number {
+    const max = this.limits.maxCallsByProvider[provider];
+    if (max === undefined || max <= 0) return 1;
+    return Math.max(0, (max - this.spentOf(provider)) / max);
+  }
+
+  /** Fracción [0..1] de tiempo de reloj restante. */
+  timeLeftFrac(): number {
+    if (this.limits.maxWallClockMs <= 0) return 1;
+    return this.timeLeftMs() / this.limits.maxWallClockMs;
+  }
+
   /** Llamadas ya gastadas de un proveedor. */
   spentOf(provider: string): number {
     return this.spent[provider] ?? 0;

@@ -35,6 +35,7 @@ import {
 } from "@/lib/quote/researchBudget";
 import { runResearchWithDirector, PER_MOVE_TIMEOUT_MS, withTimeout } from "@/lib/quote/runResearch";
 import type { ResearchStep } from "@/lib/quote/researchDirector";
+import { researchMetricsStore } from "@/lib/quote/researchMetrics";
 import type { QuoteIntent } from "@/lib/quote/session";
 
 /** Body: la intención confirmada (misma forma que arma TripBrief). */
@@ -162,9 +163,10 @@ export async function POST(req: Request) {
   // Fase 2/3: modo streaming (director + ladder + pasos en vivo por SSE).
   const url = new URL(req.url);
   const stream = url.searchParams.get("stream") === "true";
-  const hybrid = url.searchParams.get("hybrid") === "true"; // Fase 3: IA dirige el ladder
+  const hybrid = url.searchParams.get("hybrid") === "true"; // parkeado (rankLadder)
+  const directed = url.searchParams.get("directed") === "true"; // Fase 3: IA elige la próxima palanca
   if (stream) {
-    return streamResearch(intent, providers, agency, hybrid);
+    return streamResearch(intent, providers, agency, hybrid, directed);
   }
 
   // Presupuesto de Fase 1 (llamadas + tiempo + destinos). Acota amplitud y latencia.
@@ -316,6 +318,7 @@ function streamResearch(
   providers: ReturnType<typeof enabledFlightProviders>,
   agency: ReturnType<typeof agencyConfig>,
   hybrid: boolean,
+  directed: boolean,
 ): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -328,12 +331,14 @@ function streamResearch(
           intent,
           providers,
           agency,
-          { perMoveMs: PER_MOVE_TIMEOUT_MS, hybrid },
+          { perMoveMs: PER_MOVE_TIMEOUT_MS, hybrid, directed },
           {
             onStep: (step: ResearchStep) => send("step", step),
-            onPlan: (plan) => send("plan", plan), // Fase 3: decisión del cerebro híbrido
+            onPlan: (plan) => send("plan", plan), // Fase 3: decisión de la IA (adaptativa)
           },
         );
+        // Registra la métrica de valor (directed vs. determinista) para poder comparar.
+        researchMetricsStore.record(result.metric);
         const champions = await withHotels(result.pool.champions, intent, agency);
         send("result", {
           byDestination: result.pool.byDestination,
@@ -344,6 +349,7 @@ function streamResearch(
           stoppedBy: result.stoppedBy,
           steps: result.steps,
           plan: result.plan,
+          metric: result.metric,
           envelope: buildEnvelope("discovery", providers.map((p) => p.id)),
         });
       } catch (err) {

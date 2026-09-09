@@ -16,6 +16,7 @@ import { useState } from "react";
 import PriceChart from "./PriceChart";
 import type { DestinationRanking, ResearchChampion, ResearchDisplay } from "@/lib/quote/researchPool";
 import type { BudgetSnapshot } from "@/lib/quote/researchBudget";
+import type { DirectorMetric } from "@/lib/quote/researchDirector";
 
 /** Un turno del hilo de refinamiento (chat). */
 export interface RefineTurn {
@@ -46,6 +47,8 @@ export interface ResearchResponse {
   budgetSpent?: BudgetSnapshot;
   /** Fase 2 (streaming): causa de parada del director. */
   stoppedBy?: "ladder-exhausted" | "plateau" | "budget";
+  /** Fase 3: métrica de valor (directed vs. determinista). */
+  metric?: DirectorMetric;
 }
 
 interface Props {

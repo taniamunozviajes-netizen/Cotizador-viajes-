@@ -27,6 +27,7 @@ import {
   type ResearchStep,
 } from "./researchDirector";
 import { rankLadder, type LadderMoveInfo } from "@/lib/ai/rankLadder";
+import { makeChooseNextLever } from "@/lib/ai/chooseNextMove";
 import { callOpenRouter } from "@/lib/ai/openrouter";
 import { ResearchBudget, DEFAULT_RESEARCH_BUDGET, type ResearchBudgetLimits } from "./researchBudget";
 import type { QuoteIntent } from "./session";
@@ -147,8 +148,13 @@ export interface RunResearchOptions extends DirectorOptions {
   limits?: ResearchBudgetLimits;
   perMoveMs?: number;
   now?: () => number;
-  /** Fase 3: la IA reordena/poda el ladder (cerebro híbrido). Default false. */
+  /** Fase 3 (parkeado): la IA reordena/poda el ladder de una (rankLadder). Default false. */
   hybrid?: boolean;
+  /**
+   * Fase 3: orquestación ADAPTATIVA — la IA elige la próxima palanca tras cada una,
+   * mirando un resumen SIN precios. Medida (no default). Tiene prioridad sobre `hybrid`.
+   */
+  directed?: boolean;
 }
 
 /** Callbacks de streaming/UI. */
@@ -206,7 +212,9 @@ export async function runResearchWithDirector(
       posSweepEnabled: opts.posSweepEnabled,
       posMarket: opts.posMarket,
       neighbors: opts.neighbors,
-      rankMoves: opts.hybrid ? makeRankMoves(intent) : undefined,
+      // `directed` (adaptativo) tiene prioridad; si no, el `hybrid` parkeado (rankMoves).
+      chooseNext: opts.directed ? makeChooseNextLever(callOpenRouter) : undefined,
+      rankMoves: !opts.directed && opts.hybrid ? makeRankMoves(intent) : undefined,
     },
   );
 }

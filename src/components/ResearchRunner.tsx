@@ -9,7 +9,7 @@
  * por SSE. Al terminar, `page.tsx` pinta el resultado final con `ResearchResults`.
  */
 
-import type { ResearchStep, ResearchLever, DirectorPlan } from "@/lib/quote/researchDirector";
+import type { ResearchStep, ResearchLever, DirectorPlan, DirectorMetric } from "@/lib/quote/researchDirector";
 
 const LEVER_LABEL: Record<ResearchLever, string> = {
   baseline: "Baseline",
@@ -23,8 +23,10 @@ interface Props {
   steps: ResearchStep[];
   streaming: boolean;
   stoppedBy?: "ladder-exhausted" | "plateau" | "budget" | null;
-  /** Fase 3: decisión del cerebro híbrido (si la IA dirigió el ladder). */
+  /** Fase 3: decisión de la IA (si dirigió la exploración). */
   plan?: DirectorPlan | null;
+  /** Fase 3: métrica de valor (directed vs. determinista) al terminar. */
+  metric?: DirectorMetric | null;
 }
 
 function usd(n: number) {
@@ -36,7 +38,7 @@ function bestOf(step: ResearchStep): number | null {
   return vals.length ? Math.min(...vals) : null;
 }
 
-export default function ResearchRunner({ steps, streaming, stoppedBy, plan }: Props) {
+export default function ResearchRunner({ steps, streaming, stoppedBy, plan, metric }: Props) {
   if (!streaming && steps.length === 0 && !plan) return null;
 
   return (
@@ -117,6 +119,11 @@ export default function ResearchRunner({ steps, streaming, stoppedBy, plan }: Pr
                   )}
                 </div>
                 <div className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>{s.note}</div>
+                {s.rationale && (
+                  <div style={{ fontSize: 11.5, color: "var(--accent)", fontStyle: "italic" }}>
+                    💡 {s.rationale}
+                  </div>
+                )}
               </div>
               <span className="hint" style={{ fontSize: 11, color: "var(--text-3)", whiteSpace: "nowrap", fontFeatureSettings: '"tnum"' }}>
                 {(s.budget.callsByProvider.ignav ?? 0)} llam · {(s.budget.elapsedMs / 1000).toFixed(1)}s
@@ -130,8 +137,46 @@ export default function ResearchRunner({ steps, streaming, stoppedBy, plan }: Pr
           </div>
         )}
       </div>
+
+      {/* Fase 3: micro-resumen de valor (¿la IA fue más eficiente que el orden fijo?). */}
+      {!streaming && metric && metric.movesRun > 0 && (
+        <div
+          style={{
+            borderTop: "1px solid var(--border)",
+            padding: "10px 12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+            Valor de la exploración
+          </span>
+          <span style={{ fontSize: 12.5, color: "var(--text-2)" }}>
+            {metric.directed ? "IA dirigió" : "orden determinista"} · {metric.movesRun} movidas · {metric.callsSpent} llamadas · {(metric.elapsedMs / 1000).toFixed(1)}s
+          </span>
+          <span style={{ fontSize: 12, color: metricVerdictColor(metric) }}>
+            Llegó a la mejor tarifa en <strong>{metric.directedMovesToBest}</strong> movida(s);
+            el orden determinista habría necesitado <strong>{metric.deterministicMovesToBest}</strong>.
+            {" "}{metricVerdict(metric)}
+          </span>
+        </div>
+      )}
     </div>
   );
+}
+
+/** Veredicto corto de la métrica (comparación de eficiencia de orden). */
+function metricVerdict(m: DirectorMetric): string {
+  if (m.directedMovesToBest < m.deterministicMovesToBest) return "La IA fue más eficiente.";
+  if (m.directedMovesToBest > m.deterministicMovesToBest) return "El orden determinista habría sido más eficiente.";
+  return "Igual eficiencia que el orden determinista.";
+}
+
+function metricVerdictColor(m: DirectorMetric): string {
+  if (m.directedMovesToBest < m.deterministicMovesToBest) return "var(--success)";
+  if (m.directedMovesToBest > m.deterministicMovesToBest) return "var(--warn)";
+  return "var(--text-3)";
 }
 
 function stoppedByLabel(s: "ladder-exhausted" | "plateau" | "budget"): string {

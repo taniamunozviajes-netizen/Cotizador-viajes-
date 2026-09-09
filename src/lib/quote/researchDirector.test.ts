@@ -169,6 +169,71 @@ describe("runResearchDirector — cerebro híbrido (rankMoves)", () => {
   });
 });
 
+describe("runResearchDirector — orquestación adaptativa (chooseNext, Fase 3)", () => {
+  it("corre baseline primero y luego las palancas que elige la IA", async () => {
+    const seen: string[] = [];
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      seen.push(m.lever);
+      return [confirmed(`${m.destination}-${m.lever}`, m.destination, 800)];
+    };
+    // La IA elige widen-dates y después stop.
+    let calls = 0;
+    const chooseNext = async () => {
+      calls++;
+      return calls === 1
+        ? { lever: "widen-dates" as const, rationale: "amplío fechas", source: "ai" }
+        : { lever: "stop" as const, rationale: "suficiente", source: "ai" };
+    };
+    const r = await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      { maxDestinations: 1, plateauPatience: 99, chooseNext },
+    );
+    expect(seen.filter((l) => l === "baseline").length).toBe(1); // baseline sembró
+    expect(seen).toContain("widen-dates");
+    expect(r.plan?.source).toBe("ai");
+    expect(r.metric.directed).toBe(true);
+    // La palanca elegida por la IA lleva su rationale en el step.
+    expect(r.steps.some((s) => s.rationale === "amplío fechas")).toBe(true);
+  });
+
+  it("baranda: si la IA elige algo inválido, sigue con el orden determinista", async () => {
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => [confirmed(`${m.destination}-${m.lever}`, m.destination, 800)];
+    // Elige una palanca inexistente → el director cae a la primera disponible.
+    const chooseNext = async (ctx: { availableLevers: string[] }) => ({ lever: "no-existe" as never, source: "ai" });
+    const r = await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      { maxDestinations: 1, plateauPatience: 99, chooseNext },
+    );
+    // Corrió más que solo baseline (no se colgó por la elección inválida).
+    expect(r.steps.filter((s) => s.status === "ran").length).toBeGreaterThan(1);
+  });
+
+  it("la métrica compara movesToBest dirigido vs. determinista (mismo set)", async () => {
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      // widen-dates es la que trae el más barato para MAD.
+      const price = m.lever === "widen-dates" ? 700 : 900;
+      return [confirmed(`${m.destination}-${m.lever}`, m.destination, price)];
+    };
+    const chooseNext = async () => ({ lever: "widen-dates" as const, source: "ai" });
+    const r = await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      { maxDestinations: 1, plateauPatience: 99, chooseNext },
+    );
+    expect(r.metric.bestUsdTotal).toBe(700);
+    expect(r.metric.directedMovesToBest).toBeGreaterThan(0);
+    expect(r.metric.deterministicMovesToBest).toBeGreaterThan(0);
+  });
+});
+
 describe("runResearchDirector — parada", () => {
   it("meseta: corta tras K movidas sin mejorar", async () => {
     // Cada movida devuelve lo mismo (no mejora) → tras patience movidas sin mejora corta.

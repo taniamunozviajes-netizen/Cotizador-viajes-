@@ -128,12 +128,12 @@ export default function TripBrief({
     setClarify(null); // editar los chips "responde" la repregunta; se recalcula al buscar
   }
 
-  /** Pide a la IA que proponga destinos candidatos para un pedido abierto (Fase 2). */
-  async function suggestDestinationsFromBrief() {
-    if (!brief.trim()) return;
-    setSuggesting(true);
-    setSuggestNote(null);
-    setMsg(null);
+  /**
+   * Pide a la IA destinos candidatos para un pedido abierto. Devuelve los IATAs (o
+   * null si falló) y deja una nota honesta de la fuente. No muta el intent (lo hace
+   * el llamador), para poder combinarlo con la interpretación en una sola pasada.
+   */
+  async function fetchSuggestions(): Promise<string[] | null> {
     try {
       const res = await fetch("/api/ai/suggest-destinations", {
         method: "POST",
@@ -142,28 +142,31 @@ export default function TripBrief({
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data.iatas) && data.iatas.length) {
-        // Rellena SOLO los destinos; conserva lo demás. El humano confirma/edita.
-        patchIntent({ route: { origins, destinations: data.iatas as string[] } });
         setSuggestNote(
           data.source === "ai"
             ? "Destinos propuestos por la IA — revisá y ajustá antes de comparar."
             : (data.note ?? "Sugerencia básica — revisá los destinos."),
         );
-      } else {
-        setMsg(data?.error?.message ?? "No pude sugerir destinos.");
+        return data.iatas as string[];
       }
     } catch {
-      setMsg("No pude sugerir destinos. Probá de nuevo.");
-    } finally {
-      setSuggesting(false);
+      /* best-effort: si falla, seguimos con lo interpretado */
     }
+    return null;
   }
 
-  /** Interpreta el brief → intención + pesos/restricciones. */
+  /**
+   * Interpreta el brief → intención + pesos/restricciones. Botón ÚNICO (Fase 3): si
+   * el pedido es ABIERTO (no resolvió destinos), en la misma pasada le pide a la IA
+   * que PROPONGA destinos candidatos y los rellena. Un solo click cubre el pedido
+   * concreto ("Córdoba a Madrid") y el abierto ("Europa, playa").
+   */
   async function interpret() {
     if (!brief.trim()) return;
     setInterpreting(true);
+    setSuggesting(true);
     setMsg(null);
+    setSuggestNote(null);
     setPendingPlan(null);
     try {
       const res = await fetch("/api/ai/parse-intent", {
@@ -178,10 +181,17 @@ export default function TripBrief({
         // undefined): SET_INTENT mergea superficial, así que sin esto una
         // reinterpretación dejaría pegado el `route`/fecha de la anterior.
         const i = data.intent as QuoteIntent;
+        // Pedido ABIERTO: no se resolvió ningún destino → pedí sugerencias a la IA
+        // y rellenalas (conservando el origen que sí se haya interpretado).
+        let route = i.route;
+        if (!route?.destinations?.length) {
+          const iatas = await fetchSuggestions();
+          if (iatas) route = { origins: i.route?.origins ?? [], destinations: iatas };
+        }
         dispatch({
           type: "SET_INTENT",
           intent: {
-            route: i.route,
+            route,
             dateWindow: i.dateWindow,
             nightsRange: i.nightsRange,
             passengers: i.passengers,
@@ -197,6 +207,7 @@ export default function TripBrief({
       setMsg("No pude interpretar el pedido. Probá de nuevo.");
     } finally {
       setInterpreting(false);
+      setSuggesting(false);
     }
   }
 
@@ -312,17 +323,13 @@ export default function TripBrief({
           style={{ flex: 1, minWidth: 260 }}
           aria-label="Pedido del cliente"
         />
-        <button type="button" onClick={interpret} disabled={interpreting || !brief.trim()}>
-          {interpreting ? "Interpretando…" : "Interpretar"}
-        </button>
         <button
           type="button"
-          className="secondary"
-          onClick={suggestDestinationsFromBrief}
-          disabled={suggesting || !brief.trim()}
-          title="Para pedidos abiertos (ej. 'Europa, playa'): la IA propone destinos candidatos que vos confirmás."
+          onClick={interpret}
+          disabled={interpreting || !brief.trim()}
+          title="Interpreta el pedido. Si es abierto (ej. 'Europa, playa'), la IA también propone destinos candidatos que vos confirmás."
         >
-          {suggesting ? "Sugiriendo…" : "Sugerir destinos (IA)"}
+          {interpreting ? (suggesting ? "Interpretando y sugiriendo…" : "Interpretando…") : "Interpretar"}
         </button>
       </div>
 

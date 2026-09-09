@@ -56,6 +56,36 @@ export interface ResearchStep {
   /** Mejor precio USD por destino DESPUÉS de la movida (foto del objetivo). */
   bestUsdByDestination: Record<string, number>;
   budget: BudgetSnapshot;
+  /** Fase 3: por qué la IA eligió esta palanca (narrativa, sin números). */
+  rationale?: string;
+}
+
+/** Resumen SIN precios de una palanca ya corrida (para que la IA elija la próxima). */
+export interface LeverOutcome {
+  lever: ResearchLever;
+  note: string;
+  /** Itinerarios confirmados que aportó (conteo, no precios). */
+  foundConfirmed: number;
+  /** ¿Mejoró el objetivo (nuevo destino con campeón o alguno más barato)? */
+  improved: boolean;
+}
+
+/** Contexto que ve la IA para elegir la próxima palanca (Fase 3). SIN precios. */
+export interface NextMoveContext {
+  destinations: string[];
+  /** Palancas todavía no corridas (entre las que la IA DEBE elegir). */
+  availableLevers: ResearchLever[];
+  /** Qué se corrió y con qué resultado (conteos + mejora, nunca precios). */
+  history: LeverOutcome[];
+  /** Presupuesto restante como fracción [0..1] (llamadas y tiempo). */
+  budget: { callsLeftFrac: number; timeLeftFrac: number };
+}
+
+/** Decisión de la IA: la próxima palanca (de `availableLevers`) o "stop". */
+export interface NextMoveDecision {
+  lever: ResearchLever | "stop";
+  rationale?: string;
+  source?: string;
 }
 
 export interface DirectorOptions {
@@ -76,6 +106,15 @@ export interface DirectorOptions {
    * nunca fija precios. Si falla, el director usa el orden original.
    */
   rankMoves?: (moves: DirectorMove[]) => Promise<{ moves: DirectorMove[]; rationale?: string; source?: string }>;
+  /**
+   * Orquestación ADAPTATIVA (Fase 3): tras cada palanca, la IA elige la SIGUIENTE
+   * entre las que quedan (o "stop"), mirando un resumen SIN precios. Barandas duras:
+   * solo elige palancas predefinidas (nunca inventa); el `ResearchBudget` sigue
+   * cortando; el precio/ranking siguen 100% deterministas. Si falla o elige algo
+   * inválido, el director sigue con la próxima palanca del orden determinista.
+   * Tiene prioridad sobre `rankMoves` si ambos se pasan.
+   */
+  chooseNext?: (ctx: NextMoveContext) => Promise<NextMoveDecision>;
 }
 
 export interface DirectorDeps {
@@ -95,12 +134,37 @@ export interface DirectorPlan {
   count: number;
 }
 
+/**
+ * Métrica de VALOR del research (Fase 3): permite comparar la ruta dirigida por IA
+ * contra la escalera determinista. `directedMovesToBest` vs `deterministicMovesToBest`
+ * miden, sobre EL MISMO conjunto de movidas corridas, en cuántas movidas cada ORDEN
+ * llegó a la mejor tarifa final — así se ve si el orden de la IA fue más eficiente.
+ * Se registra por research (persistida) para evaluar si conviene promover la IA a
+ * default; sin esta medición, la orquestación IA NO es el default.
+ */
+export interface DirectorMetric {
+  directed: boolean;
+  leversRun: ResearchLever[];
+  movesRun: number;
+  callsSpent: number;
+  elapsedMs: number;
+  /** Suma de la mejor tarifa USD por destino (objetivo final). null si no hubo campeón. */
+  bestUsdTotal: number | null;
+  /** Movidas hasta alcanzar la mejor tarifa, en el ORDEN que se corrió. */
+  directedMovesToBest: number;
+  /** Movidas hasta la misma tarifa si se corriera en el ORDEN determinista (mismo set). */
+  deterministicMovesToBest: number;
+  stoppedBy: "ladder-exhausted" | "plateau" | "budget";
+}
+
 export interface DirectorResult {
   pool: ResearchPoolResult;
   steps: ResearchStep[];
   stoppedBy: "ladder-exhausted" | "plateau" | "budget";
   /** Presente si actuó el cerebro híbrido. */
   plan?: DirectorPlan;
+  /** Métrica de valor (siempre presente). */
+  metric: DirectorMetric;
 }
 
 /** Vecinos por defecto: reverso del mapa de metros (EZE↔AEP, JFK↔EWR↔LGA, ...). */
@@ -219,9 +283,63 @@ function improved(prev: Record<string, number>, cur: Record<string, number>): bo
   return false;
 }
 
+/** Palancas en orden de ladder (únicas, preservando el orden de `buildLadder`). */
+function leversInOrder(moves: DirectorMove[]): ResearchLever[] {
+  const seen = new Set<ResearchLever>();
+  const out: ResearchLever[] = [];
+  for (const m of moves) {
+    if (!seen.has(m.lever)) {
+      seen.add(m.lever);
+      out.push(m.lever);
+    }
+  }
+  return out;
+}
+
+/** Suma de la mejor tarifa USD por destino (objetivo global). null si no hay campeón. */
+function bestUsdTotalOf(pool: ResearchPoolResult): number | null {
+  if (pool.champions.length === 0) return null;
+  return pool.champions.reduce((sum, c) => sum + c.scored.candidate.priceUsd, 0);
+}
+
+/** ¿El pool ya alcanzó, para CADA destino del objetivo final, su mejor tarifa? */
+function reachedObjective(pool: ResearchPoolResult, finalObjective: Record<string, number>): boolean {
+  const cur = objectiveOf(pool);
+  for (const [dest, price] of Object.entries(finalObjective)) {
+    if (cur[dest] === undefined || cur[dest] > price) return false;
+  }
+  return true;
+}
+
+/**
+ * ¿En cuántas movidas (acumulando `contributions` EN ESTE ORDEN) se alcanza por
+ * primera vez el objetivo final (la mejor tarifa de CADA destino)? PURO. Reconstruye
+ * el pool por prefijo. Mide eficiencia de ORDEN sobre el mismo conjunto de movidas.
+ * Usa completitud por destino (no una suma: sumar destinos nuevos no es monótono).
+ */
+function movesToReachTarget(
+  contributions: Array<{ itineraries: PooledItinerary[] }>,
+  profile: PreferenceProfile,
+  finalObjective: Record<string, number>,
+): number {
+  if (Object.keys(finalObjective).length === 0) return 0;
+  const inputs: PooledItinerary[] = [];
+  for (let i = 0; i < contributions.length; i++) {
+    inputs.push(...contributions[i].itineraries);
+    if (reachedObjective(buildResearchPool(inputs, profile), finalObjective)) return i + 1;
+  }
+  return contributions.length;
+}
+
 /**
  * Corre el ladder contra el presupuesto, alimentando un pool común y emitiendo pasos.
  * Determinista dado `deps.runMove`. Para por meseta (K sin mejorar) o presupuesto.
+ *
+ * Modos:
+ *   - Fijo (default): corre las movidas en orden de ladder (o el orden de `rankMoves`).
+ *   - Adaptativo (Fase 3, `opts.chooseNext`): tras cada palanca, la IA elige la próxima
+ *     entre las que quedan mirando un resumen SIN precios. Barandas: solo palancas
+ *     predefinidas; el presupuesto sigue cortando; el ranking es determinista.
  */
 export async function runResearchDirector(
   intent: QuoteIntent,
@@ -232,34 +350,25 @@ export async function runResearchDirector(
 ): Promise<DirectorResult> {
   const patience = Math.max(1, opts.plateauPatience ?? 2);
   const baseMoves = buildLadder(intent, opts.agencyMarket ?? "US", opts);
-
-  // Cerebro híbrido (Fase 3): la IA reordena/poda el ladder. Fallback = orden original.
-  let moves = baseMoves;
-  let plan: DirectorPlan | undefined;
-  if (opts.rankMoves && baseMoves.length > 0) {
-    try {
-      const ranked = await opts.rankMoves(baseMoves);
-      if (ranked.moves.length > 0) moves = ranked.moves;
-      plan = { rationale: ranked.rationale ?? "", source: ranked.source ?? "ai", count: moves.length };
-    } catch {
-      plan = { rationale: "La IA no pudo reordenar; se usa el orden determinista.", source: "fallback", count: moves.length };
-    }
-    deps.onPlan?.(plan);
-  }
+  const destinations = (intent.route?.destinations ?? []).slice(0, Math.max(1, opts.maxDestinations ?? 3));
 
   const inputs: PooledItinerary[] = [];
   const steps: ResearchStep[] = [];
+  const contributions: Array<{ move: DirectorMove; itineraries: PooledItinerary[] }> = [];
   let pool = buildResearchPool(inputs, profile);
   let prevObjective: Record<string, number> = {};
   let noImprove = 0;
   let stoppedBy: DirectorResult["stoppedBy"] = "ladder-exhausted";
   let index = 0;
 
-  for (const move of moves) {
-    // Guarda de presupuesto (llamadas + tiempo).
+  /** Corre UNA movida (con guarda de presupuesto). Devuelve el desenlace para el loop. */
+  async function execMove(
+    move: DirectorMove,
+    rationale?: string,
+  ): Promise<"ran" | "skipped" | "stop-budget" | "stop-plateau"> {
     if (!budget.canAfford(move.providerKey, move.estimatedCalls)) {
       const expired = budget.expired();
-      steps.push({
+      const step: ResearchStep = {
         index: index++,
         lever: move.lever,
         destination: move.destination,
@@ -269,20 +378,19 @@ export async function runResearchDirector(
         found: 0,
         bestUsdByDestination: objectiveOf(pool),
         budget: budget.snapshot(),
-      });
-      deps.onStep?.(steps[steps.length - 1]);
-      if (expired) {
-        stoppedBy = "budget";
-        break;
-      }
-      continue;
+        rationale,
+      };
+      steps.push(step);
+      deps.onStep?.(step);
+      return expired ? "stop-budget" : "skipped";
     }
 
     const before = pool.pool.length;
     const got = await deps.runMove(move);
     budget.spend(move.providerKey, move.estimatedCalls);
-    // Etiqueta el destino de cada itinerario con el de la movida (por si el executor no lo hizo).
-    for (const it of got) inputs.push({ ...it, destination: it.destination || move.destination });
+    const norm = got.map((it) => ({ ...it, destination: it.destination || move.destination }));
+    inputs.push(...norm);
+    contributions.push({ move, itineraries: norm });
     pool = buildResearchPool(inputs, profile);
     const found = pool.pool.length - before;
     const objective = objectiveOf(pool);
@@ -296,6 +404,7 @@ export async function runResearchDirector(
       found,
       bestUsdByDestination: objective,
       budget: budget.snapshot(),
+      rationale,
     };
     steps.push(step);
     deps.onStep?.(step);
@@ -303,14 +412,145 @@ export async function runResearchDirector(
     if (improved(prevObjective, objective)) {
       noImprove = 0;
       prevObjective = objective;
-    } else {
-      noImprove++;
-      if (noImprove >= patience) {
+      return "ran";
+    }
+    noImprove++;
+    return noImprove >= patience ? "stop-plateau" : "ran";
+  }
+
+  let plan: DirectorPlan | undefined;
+  let directed = false;
+
+  if (opts.chooseNext && baseMoves.length > 0) {
+    // === Modo ADAPTATIVO (Fase 3): la IA elige la próxima palanca ===
+    directed = true;
+    const allLevers = leversInOrder(baseMoves);
+    const movesByLever = new Map<ResearchLever, DirectorMove[]>();
+    for (const m of baseMoves) {
+      const arr = movesByLever.get(m.lever) ?? [];
+      arr.push(m);
+      movesByLever.set(m.lever, arr);
+    }
+    const run = new Set<ResearchLever>();
+    const history: LeverOutcome[] = [];
+    let lastRationale = "";
+    let lastSource = "ai";
+
+    // Corre una palanca entera (todas sus movidas por destino) y registra el outcome.
+    const runLever = async (lever: ResearchLever, rationale?: string): Promise<"ok" | "stop"> => {
+      run.add(lever);
+      const before = objectiveOf(pool);
+      const foundBefore = pool.pool.length;
+      for (const move of movesByLever.get(lever) ?? []) {
+        const r = await execMove(move, rationale);
+        if (r === "stop-budget") {
+          stoppedBy = "budget";
+          history.push({ lever, note: move.note, foundConfirmed: pool.pool.length - foundBefore, improved: improved(before, objectiveOf(pool)) });
+          return "stop";
+        }
+        if (r === "stop-plateau") {
+          stoppedBy = "plateau";
+          history.push({ lever, note: move.note, foundConfirmed: pool.pool.length - foundBefore, improved: improved(before, objectiveOf(pool)) });
+          return "stop";
+        }
+      }
+      history.push({
+        lever,
+        note: movesByLever.get(lever)?.[0]?.note ?? lever,
+        foundConfirmed: pool.pool.length - foundBefore,
+        improved: improved(before, objectiveOf(pool)),
+      });
+      return "ok";
+    };
+
+    // Semilla determinista: baseline SIEMPRE primero (poblar el pool).
+    if (allLevers.includes("baseline")) {
+      if ((await runLever("baseline")) === "stop") {
+        // baseline cortó por presupuesto/meseta
+      }
+    }
+
+    // Loop: la IA elige la próxima palanca entre las que quedan.
+    while (stoppedBy === "ladder-exhausted") {
+      const available = allLevers.filter((l) => !run.has(l));
+      if (available.length === 0) break;
+      let decision: NextMoveDecision;
+      try {
+        decision = await opts.chooseNext({
+          destinations,
+          availableLevers: available,
+          history: [...history],
+          budget: { callsLeftFrac: budget.callsLeftFrac("ignav"), timeLeftFrac: budget.timeLeftFrac() },
+        });
+      } catch {
+        decision = { lever: available[0], rationale: "La IA no respondió; sigo con el orden determinista.", source: "fallback" };
+      }
+      // Baranda: la palanca DEBE estar entre las disponibles; si no, o "stop", o inválida
+      // → cae al orden determinista (primera disponible) salvo que pida parar explícito.
+      if (decision.lever === "stop") {
+        lastRationale = decision.rationale ?? "La IA decidió no seguir explorando.";
+        lastSource = decision.source ?? "ai";
+        break;
+      }
+      const chosen = available.includes(decision.lever as ResearchLever)
+        ? (decision.lever as ResearchLever)
+        : available[0];
+      lastRationale = decision.rationale ?? "";
+      lastSource = decision.source ?? "ai";
+      if ((await runLever(chosen, decision.rationale)) === "stop") break;
+    }
+
+    plan = {
+      rationale: lastRationale || "La IA dirigió la exploración eligiendo las palancas por resultado.",
+      source: lastSource,
+      count: steps.filter((s) => s.status === "ran").length,
+    };
+    deps.onPlan?.(plan);
+  } else {
+    // === Modo FIJO (default): orden de ladder, con `rankMoves` opcional (parkeado) ===
+    let moves = baseMoves;
+    if (opts.rankMoves && baseMoves.length > 0) {
+      try {
+        const ranked = await opts.rankMoves(baseMoves);
+        if (ranked.moves.length > 0) moves = ranked.moves;
+        plan = { rationale: ranked.rationale ?? "", source: ranked.source ?? "ai", count: moves.length };
+      } catch {
+        plan = { rationale: "La IA no pudo reordenar; se usa el orden determinista.", source: "fallback", count: moves.length };
+      }
+      deps.onPlan?.(plan);
+    }
+
+    for (const move of moves) {
+      const r = await execMove(move);
+      if (r === "stop-budget") {
+        stoppedBy = "budget";
+        break;
+      }
+      if (r === "stop-plateau") {
         stoppedBy = "plateau";
         break;
       }
     }
   }
 
-  return { pool, steps, stoppedBy, plan };
+  // === Métrica de valor (Fase 3): eficiencia del orden corrido vs. el determinista ===
+  const finalObjective = objectiveOf(pool);
+  const ladderIdx = new Map<DirectorMove, number>();
+  baseMoves.forEach((m, i) => ladderIdx.set(m, i));
+  const deterministicOrder = [...contributions].sort(
+    (a, b) => (ladderIdx.get(a.move) ?? 0) - (ladderIdx.get(b.move) ?? 0),
+  );
+  const metric: DirectorMetric = {
+    directed,
+    leversRun: leversInOrder(contributions.map((c) => c.move)),
+    movesRun: contributions.length,
+    callsSpent: budget.snapshot().callsByProvider.ignav ?? 0,
+    elapsedMs: budget.snapshot().elapsedMs,
+    bestUsdTotal: bestUsdTotalOf(pool),
+    directedMovesToBest: movesToReachTarget(contributions, profile, finalObjective),
+    deterministicMovesToBest: movesToReachTarget(deterministicOrder, profile, finalObjective),
+    stoppedBy,
+  };
+
+  return { pool, steps, stoppedBy, plan, metric };
 }

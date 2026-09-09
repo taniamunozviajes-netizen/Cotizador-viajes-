@@ -189,8 +189,9 @@ function HomeInner() {
   const [researchStoppedBy, setResearchStoppedBy] = useState<ResearchResponse["stoppedBy"] | null>(null);
   // Hilo de refinamiento conversacional (chat) sobre el research.
   const [refineThread, setRefineThread] = useState<RefineTurn[]>([]);
-  // Fase 3: cerebro híbrido (IA dirige el ladder). Se recuerda para los refinamientos.
-  const [researchHybrid, setResearchHybrid] = useState(false);
+  // Fase 3: orquestación ADAPTATIVA (la IA elige la próxima palanca). Opt-in, se
+  // recuerda para los refinamientos. No es default (se mide antes de promover).
+  const [researchDirected, setResearchDirected] = useState(false);
   const [researchPlan, setResearchPlan] = useState<DirectorPlan | null>(null);
   // Chat del research pensando una respuesta de análisis (no re-corre el bot).
   const [researchChatBusy, setResearchChatBusy] = useState(false);
@@ -502,10 +503,10 @@ function HomeInner() {
   // pasos por SSE. Los pasos se pintan en ResearchRunner; el pool final en ResearchResults.
   // No toca el flujo de búsqueda simple; sus resultados viven en su propio panel.
   // Disparo FRESCO desde el front-door (resetea el hilo de refinamiento).
-  function runResearch(intent: QuoteIntent, hybrid: boolean) {
+  function runResearch(intent: QuoteIntent, _hybrid: boolean) {
     setRefineThread([]);
-    setResearchHybrid(hybrid);
-    void runResearchStream(intent, hybrid);
+    // El disparo desde el front-door usa el modo actual (default: determinista).
+    void runResearchStream(intent, researchDirected);
   }
 
   // "Profundizar con el bot" desde la grilla (un destino): escala al research sobre
@@ -529,7 +530,8 @@ function HomeInner() {
       preferences: session.intent.preferences,
     };
     setDiscovery(null); // el foco pasa al bot (research runner + resultados)
-    runResearch(intent, researchHybrid);
+    setRefineThread([]);
+    void runResearchStream(intent, researchDirected);
   }
 
   // Chat del research. Dos caminos, decididos por `refineIntent`:
@@ -544,7 +546,7 @@ function HomeInner() {
     if (understood) {
       dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
       setRefineThread((prev) => [...prev, { role: "bot", text: `Apliqué: ${changes.join(" · ")}. Re-buscando…` }]);
-      void runResearchStream(intent, researchHybrid); // conserva el modo IA-dirige
+      void runResearchStream(intent, researchDirected); // conserva el modo (adaptativo/determinista)
       return;
     }
     // No es un ajuste → es una pregunta → la IA explica sobre los campeones actuales.
@@ -582,7 +584,7 @@ function HomeInner() {
     }
   }
 
-  async function runResearchStream(intent: QuoteIntent, hybrid: boolean) {
+  async function runResearchStream(intent: QuoteIntent, directed: boolean) {
     setError(null);
     setResearch(null);
     setResearchSteps([]);
@@ -591,7 +593,7 @@ function HomeInner() {
     setResearchStreaming(true);
     setResearchLoading(true);
     try {
-      const res = await fetch(`/api/quote/research?stream=true${hybrid ? "&hybrid=true" : ""}`, {
+      const res = await fetch(`/api/quote/research?stream=true${directed ? "&directed=true" : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ intent }),
@@ -721,7 +723,33 @@ function HomeInner() {
           defaultMarket="US"
         />
 
-        <ResearchRunner steps={researchSteps} streaming={researchStreaming} stoppedBy={researchStoppedBy} plan={researchPlan} />
+        {/* Fase 3: opt-in a la orquestación adaptativa (la IA elige la próxima palanca).
+            No es default; se muestra la métrica de valor para decidir si conviene. */}
+        {(research || researchStreaming || (session.intent.route?.destinations?.length ?? 0) >= 2) && (
+          <label
+            className="checkbox-row"
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-2)", marginBottom: 10 }}
+            title="La IA elige la próxima estrategia mirando qué mejoró (sin ver precios). Se mide contra el orden determinista."
+          >
+            <input
+              type="checkbox"
+              checked={researchDirected}
+              disabled={researchLoading || researchStreaming}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setResearchDirected(next);
+                // Si ya hay una comparación, re-corré con el nuevo modo para comparar.
+                if (research && (session.intent.route?.destinations?.length ?? 0) >= 1) {
+                  setRefineThread([]);
+                  void runResearchStream(session.intent, next);
+                }
+              }}
+            />
+            IA elige la estrategia (beta) — se mide vs. el orden determinista
+          </label>
+        )}
+
+        <ResearchRunner steps={researchSteps} streaming={researchStreaming} stoppedBy={researchStoppedBy} plan={researchPlan} metric={research?.metric ?? null} />
 
         <ResearchResults
           data={research}
