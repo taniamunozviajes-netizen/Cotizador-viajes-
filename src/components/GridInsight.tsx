@@ -73,13 +73,18 @@ export default function GridInsight({ grid, destination, onDeploy, deployLoading
   const [busy, setBusy] = useState(false);
 
   const options = topOptions(grid);
-  if (options.length === 0) return null; // grilla sin precios → nada que analizar
+  const hasOptions = options.length > 0;
 
   const chartItems = options.map((o) => ({
     label: shortDate(o.departureDate),
     usd: o.priceUsd,
     note: `${o.nights}n · ${stopsLabel(o.stops)}`,
   }));
+
+  // Chips según haya datos: con datos → analizar/explorar; sin datos → recuperar con el bot.
+  const chips = hasOptions
+    ? ["¿Qué me conviene?", "¿Conviene estirar noches?", "Buscá algo más barato en todo el mes", "Probá otros aeropuertos"]
+    : ["Explorá con el bot", "Probá otras fechas", "Probá otros aeropuertos"];
 
   async function send(message: string) {
     const q = message.trim();
@@ -109,15 +114,17 @@ export default function GridInsight({ grid, destination, onDeploy, deployLoading
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>Analizá {destination} con la IA</span>
         <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-          la IA recomienda sobre esta grilla y, si hace falta explorar más (fechas, aeropuertos), despliega el bot sola
+          {hasOptions
+            ? "la IA recomienda sobre esta grilla y, si hace falta explorar más (fechas, aeropuertos), despliega el bot sola"
+            : "la grilla no trajo precios para esta ventana — pedile a la IA que explore con el bot (otras fechas / aeropuertos)"}
         </span>
       </div>
 
-      {/* Recurso gráfico: precios reales de la grilla (fundamenta a la IA). */}
-      <PriceChart items={chartItems} title="Combinaciones más baratas (USD)" />
+      {/* Recurso gráfico: precios reales de la grilla (fundamenta a la IA). Solo si hay datos. */}
+      {hasOptions && <PriceChart items={chartItems} title="Combinaciones más baratas (USD)" />}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {["¿Qué me conviene?", "¿Conviene estirar noches?", "Buscá algo más barato en todo el mes", "Probá otros aeropuertos"].map((q) => (
+        {chips.map((q) => (
           <button
             key={q}
             type="button"

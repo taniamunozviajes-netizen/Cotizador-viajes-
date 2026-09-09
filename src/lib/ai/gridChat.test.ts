@@ -24,6 +24,11 @@ describe("routeGridChat — sin LLM (fallback determinista)", () => {
     expect(r.action).toBe("answer");
     expect(r.text).toContain("2026-10-12");
   });
+
+  it("grilla VACÍA + pedido de explorar → deploy_bot (recuperación)", async () => {
+    const r = await routeGridChat("MAD", [], "explorá con el bot");
+    expect(r.action).toBe("deploy_bot");
+  });
 });
 
 describe("routeGridChat — con LLM", () => {

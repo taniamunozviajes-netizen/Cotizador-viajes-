@@ -124,7 +124,7 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
         <div className="title">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3M12 13v4M9 15h6" /></svg>
           <h2>Salida × duración</h2>
-          <span className="count">{shownDepartures.length}×{nightsOptions.length}</span>
+          <span className="count">{(shownDepartures.length || departureDates.length)}×{nightsOptions.length}</span>
           {srcLabel && <span className="count">{srcLabel}</span>}
         </div>
         {cheapest && currency && (

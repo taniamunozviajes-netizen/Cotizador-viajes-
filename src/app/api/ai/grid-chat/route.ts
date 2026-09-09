@@ -25,7 +25,8 @@ const optionSchema = z.object({
 
 const bodySchema = z.object({
   destination: z.string().min(1).max(8),
-  options: z.array(optionSchema).min(1).max(40),
+  // Puede venir VACÍO: si la grilla no trajo precios, la IA igual puede desplegar el bot.
+  options: z.array(optionSchema).max(40),
   message: z.string().min(1).max(500),
 });
 
