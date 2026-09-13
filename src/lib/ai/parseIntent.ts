@@ -21,6 +21,7 @@
  * La IA nunca reserva ni fija precios; solo propone parámetros de búsqueda.
  */
 
+import { applyWeekdayPhrase, parseWeekdayPhrase } from "@/lib/quote/constraints";
 import { z } from "zod";
 import type { LLMCaller } from "./explain";
 import {
@@ -247,8 +248,13 @@ export async function parseIntent(brief: string, callLLM?: LLMCaller): Promise<P
         const profile = profileFromLlm({ weights: parsed.weights, constraints: parsed.constraints });
         // Sin señales de pesos/constraints del LLM → completá con la heurística del
         // brief (el default de pesos es genérico; la heurística lee "barato", etc.).
-        const finalProfile =
-          parsed.weights || parsed.constraints ? profile : heuristicProfile(brief);
+        const base = parsed.weights || parsed.constraints ? profile : heuristicProfile(brief);
+        // Los días de la semana los lee el parser determinista, no el LLM (no están en
+        // su esquema): así "no puede salir un domingo" nunca depende del modelo.
+        const finalProfile = {
+          ...base,
+          constraints: applyWeekdayPhrase(base.constraints ?? {}, parseWeekdayPhrase(brief)),
+        };
         const intent = intentFromLlm(parsed, finalProfile);
         return { intent, profile: finalProfile, source: "ai" };
       } catch {

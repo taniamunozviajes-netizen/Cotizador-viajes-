@@ -517,15 +517,25 @@ export function useSearchController() {
     const { intent, changes, understood } = refineIntent(current, phrase);
     if (understood) {
       dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
-      setRefineThread((prev) => [...prev, { role: "bot", text: `Apliqué: ${changes.join(" · ")}. Re-buscando…` }]);
-      void runResearchStream(intent, researchDirected); // conserva el modo (adaptativo/determinista)
+      // Los días de la semana los aplica la UI (grilla rayada, vuelos ocultos): no hace
+      // falta re-correr el bot (pago) por eso. Tampoco si todavía no hay research.
+      const onlyDays = changes.every((c) => /^(no sale|no vuelve|puede salir|puede volver)/.test(c));
+      const rerun = Boolean(research) && !onlyDays;
+      setRefineThread((prev) => [
+        ...prev,
+        { role: "bot", text: `Apliqué: ${changes.join(" · ")}.${rerun ? " Re-buscando…" : ""}` },
+      ]);
+      if (rerun) void runResearchStream(intent, researchDirected); // conserva el modo
       return;
     }
     // No es un ajuste → es una pregunta → la IA explica sobre los campeones actuales.
     if (!research || research.champions.length === 0) {
       setRefineThread((prev) => [
         ...prev,
-        { role: "bot", text: "Todavía no hay combinaciones para analizar. Corré una comparación de destinos primero." },
+        {
+          role: "bot",
+          text: "No lo reconocí como un ajuste. Probá con: “no puede salir un domingo”, “sin escalas”, “hasta USD 4000” o “7 a 10 noches”.",
+        },
       ]);
       return;
     }
@@ -666,6 +676,24 @@ export function useSearchController() {
   }
 
 
+  /**
+   * Buscar con un pedido editado a mano (barra superior). 2+ destinos = research
+   * (el bot, pago); 1 destino = búsqueda planificada (mismo camino que el brief).
+   * Devuelve los datos que faltan si el pedido no alcanza para buscar.
+   */
+  function searchIntent(intent: QuoteIntent): string[] {
+    const destinations = intent.route?.destinations?.length ?? 0;
+    if (destinations >= 2) {
+      setRefineThread([]);
+      void runResearchStream(intent, researchDirected);
+      return [];
+    }
+    const plan = planSearch(intent, { market: lastSearchRef.current?.market ?? "US" });
+    if (!plan.executable) return plan.missing;
+    void searchFlights(planToFormValues(plan));
+    return [];
+  }
+
   // Cambiar el modo del research (IA elige la estrategia) y, si ya hay una
   // comparación, re-correrla con el nuevo modo para comparar.
   function setDirected(next: boolean) {
@@ -737,6 +765,7 @@ export function useSearchController() {
     pickResearchCell,
     searchHotels,
     setDirected,
+    searchIntent,
   };
 }
 

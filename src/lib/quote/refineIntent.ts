@@ -14,6 +14,7 @@
 import type { QuoteIntent } from "./session";
 import type { Constraints, PreferenceProfile } from "@/lib/scoring/types";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
+import { applyWeekdayPhrase, hasWeekdaySignal, parseWeekdayPhrase, weekdayChangeText } from "./constraints";
 
 export interface RefineResult {
   intent: QuoteIntent;
@@ -49,7 +50,7 @@ export function refineIntent(current: QuoteIntent, phrase: string): RefineResult
   const intent: QuoteIntent = { ...current };
   const basePrefs: PreferenceProfile = current.preferences ?? { weights: { ...DEFAULT_WEIGHTS } };
   const weights = { ...basePrefs.weights };
-  const constraints: Constraints = { ...(basePrefs.constraints ?? {}) };
+  let constraints: Constraints = { ...(basePrefs.constraints ?? {}) };
 
   // --- Presupuesto: "bajá/hasta/máximo/presupuesto ... N" -------------------
   if (/\b(baj|presupuesto|hasta|m[aá]ximo|tope|no m[aá]s de|menos de)\b/.test(t) && /\d/.test(t)) {
@@ -149,6 +150,13 @@ export function refineIntent(current: QuoteIntent, phrase: string): RefineResult
       intent.route = { origins: current.route.origins, destinations: [...current.route.destinations, code] };
       changes.push(`agregar destino ${code}`);
     }
+  }
+
+  // --- Días de la semana: "no puede salir un domingo", "sí puede volver el sábado" ---
+  const days = parseWeekdayPhrase(phrase);
+  if (hasWeekdaySignal(days)) {
+    constraints = applyWeekdayPhrase(constraints, days);
+    changes.push(...weekdayChangeText(days));
   }
 
   // Persistí las preferencias solo si algo relacionado cambió (o ya existían).

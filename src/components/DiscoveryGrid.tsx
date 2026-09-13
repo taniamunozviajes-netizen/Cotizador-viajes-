@@ -1,6 +1,7 @@
 "use client";
 
 import type { DiscoveryGrid, DiscoveryCell } from "@/lib/flights/discovery";
+import { isExcludedDate } from "@/lib/quote/constraints";
 
 const DOW = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const MONTHS_SHORT = [
@@ -51,6 +52,9 @@ interface Props {
   grid: DiscoveryGrid;
   selected?: { departureDate: string; returnDate: string };
   onPick: (departureDate: string, returnDate: string) => void;
+  /** Días (0 = domingo) en que el cliente no puede salir / volver: se rayan, no se ocultan. */
+  excludedDeparture?: number[];
+  excludedReturn?: number[];
 }
 
 /**
@@ -70,7 +74,7 @@ function hasQuality(c: DiscoveryCell): boolean {
   return c.stops !== undefined || c.overnight !== undefined || c.selfTransfer !== undefined;
 }
 
-export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
+export default function DiscoveryGrid({ grid, selected, onPick, excludedDeparture, excludedReturn }: Props) {
   const { departureDates, nightsOptions, cells, cheapest, bestValue, currency, source } = grid;
   const srcLabel = sourceLabel(source);
   const isReal = isReservable(source);
@@ -173,9 +177,10 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
           {/* Filas: encabezado de salida + celdas (solo las salidas efectivamente cotizadas) */}
           {shownDepartures.map((dep) => {
             const l = shortLabel(dep);
+            const rowExcluded = isExcludedDate(dep, excludedDeparture);
             return (
               <div key={`row-${dep}`} className="mx-row" style={{ display: "contents" }}>
-                <div className="mx-rowhead">
+                <div className={`mx-rowhead ${rowExcluded ? "is-excluded" : ""}`} title={rowExcluded ? "El cliente no puede salir este día" : undefined}>
                   <span className="dow">{l.dow}</span>
                   <span className="dm">{l.dm}</span>
                 </div>
@@ -197,6 +202,7 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
                     bestValue != null &&
                     c.departureDate === bestValue.departureDate &&
                     c.nights === bestValue.nights;
+                  const excluded = rowExcluded || isExcludedDate(c.returnDate, excludedReturn);
                   const q = hasQuality(c) && priced;
                   const qualityText = q
                     ? `${stopsLabel(c.stops ?? 0)}${c.selfTransfer ? " · autoconexión" : ""}${c.overnight ? " · nocturno" : ""}${typeof c.durationMinutes === "number" ? ` · ${Math.round(c.durationMinutes / 60)}h` : ""}`
@@ -206,7 +212,8 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
                       (verified ? ` · vendible ${money(c.priceSellable as number, c.currency as string)}` : " · referencia") +
                       (c.priceSellable != null && c.price != null ? ` (ref ${money(c.price, c.currency as string)})` : "") +
                       (qualityText ? ` · ${qualityText}` : "") +
-                      (c.currencyMismatch ? " · ⚠ otra moneda (no comparable)" : "")
+                      (c.currencyMismatch ? " · ⚠ otra moneda (no comparable)" : "") +
+                      (excluded ? " · fuera de lo que pidió el cliente" : "")
                     : state === "empty"
                       ? `Salida ${l.dm} · ${n} noche${n === 1 ? "" : "s"} · sin vuelos`
                       : `Salida ${l.dm} · ${n} noche${n === 1 ? "" : "s"} · no calculado`;
@@ -214,7 +221,7 @@ export default function DiscoveryGrid({ grid, selected, onPick }: Props) {
                     <button
                       key={`${dep}|${n}`}
                       type="button"
-                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""}`}
+                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""}`}
                       disabled={disabled}
                       onClick={() => onPick(dep, c.returnDate)}
                       style={{

@@ -99,3 +99,20 @@ describe("refineIntent — no entendido", () => {
     expect(r.intent.preferences?.constraints?.maxStops).toBe(0);
   });
 });
+
+describe("refineIntent — días de la semana (F3)", () => {
+  it("'el cliente no puede salir un domingo' excluye domingo de salida", () => {
+    const r = refineIntent(base, "el cliente no puede salir un domingo");
+    expect(r.understood).toBe(true);
+    expect(r.intent.preferences?.constraints?.excludeDepartureWeekdays).toEqual([0]);
+    expect(r.changes).toContain("no sale domingo");
+    // conserva lo demás
+    expect(r.intent.route).toEqual(base.route);
+  });
+  it("acumula y vuelve a habilitar", () => {
+    const a = refineIntent(base, "no puede volver ni sábado ni domingo");
+    expect(a.intent.preferences?.constraints?.excludeReturnWeekdays).toEqual([0, 6]);
+    const b = refineIntent(a.intent, "sí puede volver el domingo");
+    expect(b.intent.preferences?.constraints?.excludeReturnWeekdays).toEqual([6]);
+  });
+});

@@ -29,6 +29,12 @@ export interface Constraints {
   noSelfTransfer?: boolean;
   /** Excluir vuelos nocturnos (red-eye / cruzan medianoche). */
   noOvernight?: boolean;
+  /**
+   * Días de la semana en que el cliente NO puede salir / volver (0 = domingo). Los
+   * aplica la UI (grilla rayada, vuelos ocultos con aviso), no el motor de scoring.
+   */
+  excludeDepartureWeekdays?: number[];
+  excludeReturnWeekdays?: number[];
 }
 
 /** Perfil de preferencias del cliente: cómo priorizar + qué descartar. */

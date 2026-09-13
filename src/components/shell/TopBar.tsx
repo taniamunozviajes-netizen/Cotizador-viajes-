@@ -16,6 +16,9 @@ import { SHORTCUTS } from "@/lib/ui/shortcuts";
 import type { Theme } from "@/lib/ui/useTheme";
 import type { QuoteSessionV2 } from "@/lib/quote/v2/types";
 import { shortDay } from "@/lib/quote/v2/items";
+import type { QuoteIntent } from "@/lib/quote/session";
+import { constraintChips } from "@/lib/quote/constraints";
+import IntentEditor, { type IntentField } from "./IntentEditor";
 
 const PRESET_ICON: Record<Preset, typeof IconLayoutBalanced> = {
   balanced: IconLayoutBalanced,
@@ -24,29 +27,35 @@ const PRESET_ICON: Record<Preset, typeof IconLayoutBalanced> = {
   build: IconLayoutBuild,
 };
 
-/** Tokens de lectura del pedido (en F3 pasan a ser editables in situ). */
-export function intentTokens(session: QuoteSessionV2): string[] {
+export interface IntentToken {
+  field: IntentField;
+  label: string;
+}
+
+/** El pedido como tokens editables (cada uno abre la edición de SU campo). */
+export function intentTokens(session: QuoteSessionV2): IntentToken[] {
   const i = session.intent;
-  const out: string[] = [];
-  if (i.route?.destinations?.length) {
-    const from = i.route.origins?.join("·") || "—";
-    out.push(`${from} → ${i.route.destinations.join("·")}`);
-  }
-  if (i.dateWindow?.start) {
-    out.push(
-      i.dateWindow.windowDays > 1
+  const out: IntentToken[] = [];
+  const from = i.route?.origins?.join("·") || "—";
+  const to = i.route?.destinations?.length ? i.route.destinations.join("·") : "¿destino?";
+  out.push({ field: "route", label: `${from} → ${to}` });
+  out.push({
+    field: "dates",
+    label: i.dateWindow?.start
+      ? i.dateWindow.windowDays > 1
         ? `desde ${shortDay(i.dateWindow.start)} ±${i.dateWindow.windowDays} d`
-        : shortDay(i.dateWindow.start),
-    );
-  }
+        : shortDay(i.dateWindow.start)
+      : "¿fecha?",
+  });
   if (i.nightsRange) {
     const { min, max } = i.nightsRange;
-    out.push(min === max ? `${min} noches` : `${min}–${max} noches`);
+    out.push({ field: "nights", label: min === max ? `${min} noches` : `${min}–${max} noches` });
+  } else {
+    out.push({ field: "nights", label: "¿noches?" });
   }
   const p = i.passengers ?? session.pax;
-  const adults = p.adults;
   const kids = p.children + p.infantsInSeat + p.infantsOnLap;
-  out.push(`${adults} ${adults === 1 ? "adulto" : "adultos"}${kids ? ` · ${kids} menores` : ""}`);
+  out.push({ field: "pax", label: `${p.adults} ${p.adults === 1 ? "adulto" : "adultos"}${kids ? ` · ${kids} menores` : ""}` });
   return out;
 }
 
@@ -59,6 +68,9 @@ interface Props {
   busy: boolean;
   onCancel: () => void;
   onEditSearch: () => void;
+  /** Aplica un cambio del pedido; con `search` además busca. Devuelve lo que falta. */
+  onIntentApply: (patch: Partial<QuoteIntent>, search: boolean) => string[];
+  onIntentChange: (patch: Partial<QuoteIntent>) => void;
   onRecover: (session: unknown) => void;
   theme: Theme;
   onToggleTheme: () => void;
@@ -72,7 +84,9 @@ interface Props {
  */
 export default function TopBar(props: Props) {
   const { session, quoteLabel, preset, onPreset, activity, busy, onCancel, onEditSearch, mac } = props;
-  const [menu, setMenu] = useState<"none" | "quotes" | "more">("none");
+  const [menu, setMenu] = useState<"none" | "quotes" | "more" | IntentField>("none");
+  // Posición horizontal del token que se está editando (el editor se ancla debajo).
+  const [anchorX, setAnchorX] = useState(0);
   const barRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -90,7 +104,9 @@ export default function TopBar(props: Props) {
   }, [menu]);
 
   const tokens = intentTokens(session);
-  const hasIntent = Boolean(session.intent.route?.destinations?.length);
+  const hasIntent = Boolean(session.intent.route?.destinations?.length || session.intent.dateWindow?.start);
+  const chips = constraintChips(session.intent);
+  const editing = tokens.find((t) => t.field === menu)?.field;
 
   return (
     <header className="ws-topbar" ref={barRef}>
@@ -127,17 +143,60 @@ export default function TopBar(props: Props) {
         )}
       </div>
 
-      <button type="button" className="ws-tokens" onClick={onEditSearch} title="Editar la búsqueda">
+      <div className="ws-intent">
         {hasIntent ? (
-          tokens.map((t, i) => (
-            <span key={i} className="ws-token">
-              {t}
-            </span>
-          ))
+          <div className="ws-tokens" role="group" aria-label="Pedido del cliente">
+            {tokens.map((t) => (
+              <button
+                key={t.field}
+                type="button"
+                className="ws-token"
+                aria-expanded={menu === t.field}
+                onClick={(e) => {
+                  setAnchorX(e.currentTarget.offsetLeft);
+                  setMenu((m) => (m === t.field ? "none" : t.field));
+                }}
+                title="Editar"
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         ) : (
-          <span className="ws-token is-empty">Sin pedido todavía · Nueva búsqueda</span>
+          <button type="button" className="ws-token is-empty" onClick={onEditSearch}>
+            Sin pedido todavía · Nueva búsqueda
+          </button>
         )}
-      </button>
+        {chips.length > 0 && (
+          <div className="ws-chips" role="list" aria-label="Restricciones del cliente">
+            {chips.map((chip) => (
+              <span key={chip.id} className="ws-chip" role="listitem">
+                {chip.label}
+                <button
+                  type="button"
+                  className="ws-chip-x"
+                  aria-label={`Quitar restricción: ${chip.label}`}
+                  onClick={() => props.onIntentChange(chip.remove(session.intent))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {editing && (
+          <IntentEditor
+            key={editing}
+            anchorX={anchorX}
+            field={editing}
+            intent={session.intent}
+            pax={session.pax}
+            busy={busy}
+            onApply={props.onIntentApply}
+            onClose={() => setMenu("none")}
+          />
+        )}
+      </div>
 
       <div className="ws-top-right">
         {busy && activity && (

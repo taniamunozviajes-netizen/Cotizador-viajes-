@@ -19,6 +19,7 @@ import { z } from "zod";
 import type { LLMCaller } from "./explain";
 import { DEFAULT_WEIGHTS, resolveWeights } from "@/lib/scoring/weights";
 import type { Constraints, PreferenceProfile, Weights } from "@/lib/scoring/types";
+import { applyWeekdayPhrase, parseWeekdayPhrase } from "@/lib/quote/constraints";
 
 export type ProfileSource = "ai" | "heuristic";
 
@@ -98,6 +99,12 @@ export function sanitizeConstraints(c?: Partial<Constraints>): Constraints {
   if (typeof c.budgetUsdMax === "number" && c.budgetUsdMax > 0) out.budgetUsdMax = c.budgetUsdMax;
   if (c.noSelfTransfer === true) out.noSelfTransfer = true;
   if (c.noOvernight === true) out.noOvernight = true;
+  const days = (v: unknown) =>
+    Array.isArray(v) ? [...new Set(v.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))] : [];
+  const dep = days(c.excludeDepartureWeekdays);
+  const ret = days(c.excludeReturnWeekdays);
+  if (dep.length) out.excludeDepartureWeekdays = dep;
+  if (ret.length) out.excludeReturnWeekdays = ret;
   return out;
 }
 
@@ -158,7 +165,8 @@ export function heuristicProfile(brief: string): PreferenceProfile {
     if (n > 0) c.budgetUsdMax = n;
   }
 
-  return { weights: w, constraints: c };
+  // Días de la semana ("no puede salir un domingo"): determinista, lo lee siempre.
+  return { weights: w, constraints: applyWeekdayPhrase(c, parseWeekdayPhrase(brief)) };
 }
 
 /**

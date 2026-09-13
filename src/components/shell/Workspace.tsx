@@ -15,6 +15,7 @@ import type { SearchController } from "@/app/useSearchController";
 import type { WorkspaceMode } from "@/lib/ui/layout";
 import { shortDay } from "@/lib/quote/v2/items";
 import { flightDates } from "@/lib/quote/package";
+import { flightExclusion } from "@/lib/quote/constraints";
 
 export type WorkspaceTab = "search" | "destinations" | "dates" | "flights" | "hotels";
 
@@ -91,6 +92,12 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
 
   const selectedPair = flight?.inbound && fd ? { start: fd.start, end: fd.end } : null;
 
+  // Restricciones de días del cliente: la grilla raya, la lista oculta con aviso.
+  const k = c.session.intent.preferences?.constraints;
+  const [showExcluded, setShowExcluded] = useState(false);
+  const excludedCount = c.flights.filter((f) => flightExclusion(f, k)).length;
+  const visibleFlights = showExcluded ? c.flights : c.flights.filter((f) => !flightExclusion(f, k));
+
   return (
     <main className="ws-pane ws-workspace" data-mode={mode} aria-label="Workspace">
       <div className="ws-tabs-bar">
@@ -151,13 +158,20 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
 
         <section role="tabpanel" hidden={activeTab !== "dates"}>
             {c.calendar && (
-              <FlightCalendar calendar={c.calendar} selectedDate={fd?.start} onPick={c.pickCalendarDay} />
+              <FlightCalendar
+                calendar={c.calendar}
+                selectedDate={fd?.start}
+                onPick={c.pickCalendarDay}
+                excludedDeparture={k?.excludeDepartureWeekdays}
+              />
             )}
             {c.discovery && (
               <DiscoveryGrid
                 grid={c.discovery}
                 selected={selectedPair ? { departureDate: selectedPair.start, returnDate: selectedPair.end } : undefined}
                 onPick={c.pickDiscoveryCell}
+                excludedDeparture={k?.excludeDepartureWeekdays}
+                excludedReturn={k?.excludeReturnWeekdays}
               />
             )}
             {c.matrix && (
@@ -165,6 +179,8 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
                 matrix={c.matrix}
                 selected={selectedPair ? { outboundDate: selectedPair.start, returnDate: selectedPair.end } : undefined}
                 onPick={c.pickMatrixCell}
+                excludedDeparture={k?.excludeDepartureWeekdays}
+                excludedReturn={k?.excludeReturnWeekdays}
               />
             )}
             {!c.calendar && !c.discovery && !c.matrix && (
@@ -192,14 +208,24 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
                 <p className="ws-empty-text">Contale el viaje al copiloto o usá la pestaña Búsqueda.</p>
               </div>
             )}
+            {excludedCount > 0 && (
+              <p className="ws-excluded-note">
+                {showExcluded
+                  ? `Mostrando ${excludedCount} ${excludedCount === 1 ? "vuelo que no cumple" : "vuelos que no cumplen"} los días del cliente.`
+                  : `${excludedCount} ${excludedCount === 1 ? "vuelo oculto" : "vuelos ocultos"} por los días del cliente.`}
+                <button type="button" className="ws-link-btn" onClick={() => setShowExcluded((v) => !v)}>
+                  {showExcluded ? "Ocultarlos" : "Mostrar igual"}
+                </button>
+              </p>
+            )}
             <ScoringPanel
-              results={c.flights}
+              results={visibleFlights}
               hotel={c.selectedHotel}
               onSelect={c.selectFlight}
               profile={c.session.intent.preferences}
             />
             <FlightResults
-              results={c.flights}
+              results={visibleFlights}
               selectedId={c.selectedFlight?.id}
               onSelect={c.selectFlight}
               onLoadBookingOptions={c.loadBookingOptions}

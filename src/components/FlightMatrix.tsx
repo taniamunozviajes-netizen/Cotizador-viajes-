@@ -1,5 +1,6 @@
 "use client";
 
+import { isExcludedDate } from "@/lib/quote/constraints";
 import type { FlightMatrixResult, MatrixCell } from "@/lib/flights/matrix";
 
 const DOW = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -28,6 +29,9 @@ interface Props {
   matrix: FlightMatrixResult;
   selected?: { outboundDate: string; returnDate: string };
   onPick: (outboundDate: string, returnDate: string) => void;
+  /** Días (0 = domingo) en que el cliente no puede salir / volver: se rayan. */
+  excludedDeparture?: number[];
+  excludedReturn?: number[];
 }
 
 /**
@@ -49,7 +53,7 @@ function sourceLabel(source?: string): string | null {
   }
 }
 
-export default function FlightMatrix({ matrix, selected, onPick }: Props) {
+export default function FlightMatrix({ matrix, selected, onPick, excludedDeparture, excludedReturn }: Props) {
   const { outboundDates, returnDates, cells, cheapest, currency, source } = matrix;
   const srcLabel = sourceLabel(source);
   // Con Ignav (fan-out) las celdas son precios reservables REALES (con margen);
@@ -130,7 +134,7 @@ export default function FlightMatrix({ matrix, selected, onPick }: Props) {
             const lo = shortLabel(out);
             return (
               <div key={`row-${out}`} className="mx-row" style={{ display: "contents" }}>
-                <div className="mx-rowhead">
+                <div className={`mx-rowhead ${isExcludedDate(out, excludedDeparture) ? "is-excluded" : ""}`}>
                   <span className="dow">{lo.dow}</span>
                   <span className="dm">{lo.dm}</span>
                 </div>
@@ -142,14 +146,15 @@ export default function FlightMatrix({ matrix, selected, onPick }: Props) {
                   const isSel =
                     selected?.outboundDate === out && selected?.returnDate === ret;
                   const disabled = c.price === null;
+                  const excluded = isExcludedDate(out, excludedDeparture) || isExcludedDate(ret, excludedReturn);
                   return (
                     <button
                       key={`${out}|${ret}`}
                       type="button"
-                      className={`mx-cell ${level(c)} ${isSel ? "selected" : ""}`}
+                      className={`mx-cell ${level(c)} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""}`}
                       disabled={disabled}
                       onClick={() => onPick(out, ret)}
-                      title={`Ida ${lo.dm} · Vuelta ${shortLabel(ret).dm}`}
+                      title={`Ida ${lo.dm} · Vuelta ${shortLabel(ret).dm}${excluded ? " · fuera de lo que pidió el cliente" : ""}`}
                     >
                       {c.price !== null && c.currency
                         ? money(c.price, c.currency)

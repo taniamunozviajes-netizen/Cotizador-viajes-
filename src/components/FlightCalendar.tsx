@@ -1,5 +1,6 @@
 "use client";
 
+import { isExcludedDate } from "@/lib/quote/constraints";
 import type { CalendarDay, FlightCalendarResult } from "@/lib/flights/calendar";
 import type { FlightResult } from "@/lib/flights/types";
 
@@ -40,6 +41,8 @@ interface Props {
   calendar: FlightCalendarResult;
   selectedDate?: string;
   onPick: (date: string, flight: FlightResult) => void;
+  /** Días (0 = domingo) en que el cliente no puede salir: se rayan. */
+  excludedDeparture?: number[];
 }
 
 interface MonthBlock {
@@ -70,7 +73,7 @@ function sourceNote(source?: string): string {
   }
 }
 
-export default function FlightCalendar({ calendar, selectedDate, onPick }: Props) {
+export default function FlightCalendar({ calendar, selectedDate, onPick, excludedDeparture }: Props) {
   const { days, cheapestDate, cheapestPrice, currency, source } = calendar;
 
   // Índice por fecha para poder pintar mes completo (incluye días fuera de rango).
@@ -175,7 +178,7 @@ export default function FlightCalendar({ calendar, selectedDate, onPick }: Props
               <button
                 key={date}
                 type="button"
-                className={`cal-cell ${level(date, price)} ${isSelected ? "selected" : ""}`}
+                className={`cal-cell ${level(date, price)} ${isSelected ? "selected" : ""} ${isExcludedDate(date, excludedDeparture) ? "is-excluded" : ""}`}
                 onClick={() => day!.result && onPick(date, day!.result)}
                 title={`${dnum} ${MONTHS[block.month - 1]} · ${money(price, day!.currency ?? currency ?? "USD")}`}
               >

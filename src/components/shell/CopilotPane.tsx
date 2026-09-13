@@ -2,7 +2,8 @@
 
 import GridInsight from "@/components/GridInsight";
 import TripBrief from "@/components/TripBrief";
-import { IconChevronLeft, IconSpark } from "@/components/icons";
+import { useState } from "react";
+import { IconChevronLeft, IconChevronRight, IconSpark } from "@/components/icons";
 import type { SearchController } from "@/app/useSearchController";
 import type { PaneLayout } from "@/lib/ui/layout";
 
@@ -28,6 +29,15 @@ function firstCode(s: string): string {
  */
 export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
   const open = pane.state !== "rail";
+  const [phrase, setPhrase] = useState("");
+  const recent = c.refineThread.slice(-4);
+
+  function sendRefine() {
+    const text = phrase.trim();
+    if (!text) return;
+    c.handleRefine(text);
+    setPhrase("");
+  }
   const researchMode =
     c.research || c.researchStreaming || (c.session.intent.route?.destinations?.length ?? 0) >= 2;
 
@@ -105,6 +115,38 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
                 deployLoading={c.researchLoading}
               />
             )}
+          </div>
+
+          {/* Ajuste del pedido en lenguaje natural: las restricciones que se dicen acá
+              ("no puede salir un domingo") se vuelven chips en la barra y estado. */}
+          <div className="ws-refine">
+            {recent.length > 0 && (
+              <div className="ws-refine-log" aria-live="polite">
+                {recent.map((m, i) => (
+                  <p key={i} className={`ws-refine-msg ${m.role === "user" ? "is-user" : ""}`}>
+                    {m.text}
+                  </p>
+                ))}
+              </div>
+            )}
+            <form
+              className="ws-refine-field"
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendRefine();
+              }}
+            >
+              <input
+                type="text"
+                value={phrase}
+                onChange={(e) => setPhrase(e.target.value)}
+                placeholder="Ajustá el pedido: “no puede salir un domingo”…"
+                aria-label="Ajustar el pedido"
+              />
+              <button type="submit" className="ws-send" aria-label="Aplicar ajuste" disabled={!phrase.trim() || c.researchChatBusy}>
+                <IconChevronRight size={16} />
+              </button>
+            </form>
           </div>
         </div>
       )}

@@ -18,7 +18,6 @@ import { matchShortcut, shortcutKeys } from "@/lib/ui/shortcuts";
 import { isMac } from "@/lib/ui/platform";
 import { useTheme } from "@/lib/ui/useTheme";
 import { activeOption } from "@/lib/quote/v2/selectors";
-import { intentTokens } from "./TopBar";
 
 const LAYOUT_KEY = "to-layout";
 
@@ -151,10 +150,9 @@ export default function Cotizador({ quoteId }: Props) {
   }, [mac, focusCopilot, layout.copilot.state]);
 
   const option = activeOption(c.session);
-  const quoteLabel =
-    loadedLabel ??
-    c.session.clientName ??
-    (c.session.intent.route?.destinations?.length ? intentTokens(c.session)[0] : "Nueva cotización");
+  // El nombre es la identidad del trabajo (cliente o nombre guardado), no la ruta:
+  // la ruta ya está en los tokens del pedido.
+  const quoteLabel = loadedLabel ?? c.session.clientName ?? "Nueva cotización";
 
   const columns = `${layout.copilot.width}px minmax(0, 1fr) ${layout.quote.width}px`;
 
@@ -169,6 +167,12 @@ export default function Cotizador({ quoteId }: Props) {
         busy={c.busy}
         onCancel={() => c.cancel()}
         onEditSearch={() => setSearchRequest((n) => n + 1)}
+        onIntentChange={(patch) => c.dispatch({ type: "SET_INTENT", intent: patch })}
+        onIntentApply={(patch, search) => {
+          c.dispatch({ type: "SET_INTENT", intent: patch });
+          if (patch.passengers) c.dispatch({ type: "SET_PAX", pax: patch.passengers });
+          return search ? c.searchIntent({ ...c.session.intent, ...patch }) : [];
+        }}
         onRecover={c.recoverSession}
         theme={theme}
         onToggleTheme={toggleTheme}
