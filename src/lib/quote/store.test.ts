@@ -3,7 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createFsQuoteStore, type QuoteStore } from "./store";
-import { initialQuoteSession, type QuoteSession } from "./session";
+import { initialQuoteSession, quoteReducer, type QuoteSession } from "./session";
+import { flight, hotel, SEARCH } from "./v2/fixtures";
+import { initialQuoteSessionV2, quoteReducerV2 } from "./v2/reducer";
+import { itemFromFlight } from "./v2/items";
 
 let dir: string;
 let store: QuoteStore;
@@ -77,5 +80,39 @@ describe("fsQuoteStore", () => {
   it("deriva una etiqueta por defecto si no se pasa una", async () => {
     const saved = await store.save({ session: sessionWith() });
     expect(saved.label.length).toBeGreaterThan(0);
+  });
+
+  it("guarda siempre en v2 y migra al leer un archivo v1 escrito antes del modelo nuevo", async () => {
+    let v1 = initialQuoteSession(25);
+    v1 = quoteReducer(v1, { type: "SELECT_FLIGHT", flight: flight() });
+    v1 = quoteReducer(v1, { type: "SET_HOTEL_SEARCH", search: SEARCH });
+    v1 = quoteReducer(v1, { type: "SELECT_HOTEL", hotel: hotel() });
+    // Archivo v1 tal como lo dejaba la versión anterior.
+    const legacy = { id: "20260901000000-gig", label: "GIG viejo", createdAt: "2026-09-01T00:00:00.000Z", updatedAt: "2026-09-01T00:00:00.000Z", session: v1 };
+    fs.writeFileSync(path.join(dir, `${legacy.id}.json`), JSON.stringify(legacy));
+
+    const got = await store.get(legacy.id);
+    expect(got?.session.schemaVersion).toBe(2);
+    expect(got?.session.options[0].items.map((i) => i.kind)).toEqual(["flight", "hotel"]);
+    const list = await store.list();
+    expect(list[0]).toMatchObject({ destination: "GIG", totalUsd: 2210 });
+
+    const saved = await store.save({ session: v1, label: "re-guardada" });
+    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, `${saved.id}.json`), "utf8"));
+    expect(onDisk.session.schemaVersion).toBe(2);
+  });
+
+  it("guarda una sesión v2 con dos opciones y resume la activa", async () => {
+    let s = initialQuoteSessionV2(25);
+    s = quoteReducerV2(s, {
+      type: "ADD_ITEM",
+      item: itemFromFlight(flight(), { pax: { adults: 2, children: 0, infantsInSeat: 0, infantsOnLap: 0 }, optionMarkup: 25 }),
+    });
+    s = quoteReducerV2(s, { type: "ADD_OPTION" });
+    s = quoteReducerV2(s, { type: "SET_OPTION_MARKUP", percent: 30 });
+    const saved = await store.save({ session: s });
+    const got = await store.get(saved.id);
+    expect(got?.session.options).toHaveLength(2);
+    expect((await store.list())[0].totalUsd).toBe(1289.6);
   });
 });

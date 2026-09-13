@@ -44,10 +44,21 @@ export interface PackageCandidate {
 }
 
 /** Días entre dos fechas YYYY-MM-DD (UTC, para conservar el largo del viaje). */
-function daysBetween(a: string, b: string): number {
+export function daysBetween(a: string, b: string): number {
   const [ay, am, ad] = a.split("-").map(Number);
   const [by, bm, bd] = b.split("-").map(Number);
   return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000);
+}
+
+/**
+ * Fechas de viaje de un vuelo: ida = salida del primer segmento de ida; vuelta =
+ * salida del primer segmento de vuelta ("" si solo ida). Es el criterio con el que
+ * se reconcilia el hotel (check-in/check-out).
+ */
+export function flightDates(flight: FlightResult): { start: string; end: string; nights: number } {
+  const start = flight.outbound.segments[0]?.departsAt.slice(0, 10) ?? "";
+  const end = flight.inbound?.segments[0]?.departsAt.slice(0, 10) ?? "";
+  return { start, end, nights: start && end ? daysBetween(start, end) : 0 };
 }
 
 /**
@@ -69,9 +80,7 @@ export function buildPackage(
   if (!scoreCandidate) return null;
 
   // Reconciliar fechas: check-in = ida, check-out = vuelta (si round-trip).
-  const checkIn = flight.outbound.segments[0]?.departsAt.slice(0, 10) ?? "";
-  const checkOut = flight.inbound?.segments[0]?.departsAt.slice(0, 10) ?? "";
-  const nights = checkIn && checkOut ? daysBetween(checkIn, checkOut) : 0;
+  const { start: checkIn, end: checkOut, nights } = flightDates(flight);
 
   // El HotelRate NO trae fechas (viven solo en el request): comparamos contra las
   // que informó la búsqueda del hotel para avisar si el hotel es de otras fechas.

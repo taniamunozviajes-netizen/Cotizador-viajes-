@@ -1,8 +1,8 @@
 /**
  * QuoteStore — persistencia de COTIZACIONES guardadas (Fase 0, single-user local).
  *
- * Una cotización es el objeto de negocio: la `QuoteSession` (intención + selección
- * vuelo/hotel/paquete + markup) más metadatos (id, nombre, timestamps). Se guarda
+ * Una cotización es el objeto de negocio: la `QuoteSessionV2` (intención + opciones
+ * con ítems) más metadatos (id, nombre, timestamps). Se guarda
  * como archivo JSON server-side, un archivo por cotización, en `.quotes/`
  * (gitignoreado) — mismo patrón fs que `settings.ts`. Cero dependencias nuevas.
  *
@@ -16,7 +16,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { QuoteSession } from "./session";
+import { migrateSession } from "./v2/migrate";
+import { activeOption, optionTotals } from "./v2/selectors";
+import type { QuoteSessionV2 } from "./v2/types";
 
 /** Una cotización guardada: la sesión + metadatos de negocio. */
 export interface SavedQuote {
@@ -27,7 +29,7 @@ export interface SavedQuote {
   createdAt: string;
   /** ISO de última modificación. */
   updatedAt: string;
-  session: QuoteSession;
+  session: QuoteSessionV2;
 }
 
 /** Fila liviana para listar sin traer la sesión entera. */
@@ -45,7 +47,8 @@ export interface SavedQuoteSummary {
 export interface SaveQuoteInput {
   id?: string;
   label?: string;
-  session: QuoteSession;
+  /** Cualquier forma persistida (v1 o v2): se normaliza a v2 al guardar. */
+  session: QuoteSessionV2 | unknown;
 }
 
 /** Contrato de persistencia. Un backend (fs hoy; SQLite mañana) lo implementa. */
@@ -93,37 +96,42 @@ function ensureDir(dir: string): void {
   }
 }
 
+/** Vuelo de la opción activa (snapshot), si hay. */
+function activeFlight(session: QuoteSessionV2) {
+  return activeOption(session).items.find((i) => i.kind === "flight")?.ref?.flight ?? null;
+}
+
 /** Etiqueta por defecto derivada de la intención/selección si el vendedor no puso una. */
-function defaultLabel(session: QuoteSession): string {
+function defaultLabel(session: QuoteSessionV2): string {
+  const flight = activeFlight(session);
   const dest =
-    session.selection.flight?.inbound?.segments?.[0]?.from ??
-    session.selection.flight?.outbound?.segments?.slice(-1)[0]?.to ??
+    flight?.inbound?.segments?.[0]?.from ??
+    flight?.outbound?.segments?.slice(-1)[0]?.to ??
     session.intent.route?.destinations?.[0] ??
     "Cotización";
   const date =
+    activeOption(session).items.find((i) => i.startDate)?.startDate ??
     session.hotelSearch?.checkIn ??
     session.intent.dateWindow?.start ??
     new Date().toISOString().slice(0, 10);
-  return `${dest} · ${date}`;
+  return `${session.clientName ? `${session.clientName} · ` : ""}${dest} · ${date}`;
 }
 
-/** Destino + total (paquete si hay; si no, vuelo) para el resumen de la lista. */
+/** Destino + total de la opción activa para el resumen de la lista. */
 function summarize(q: SavedQuote): SavedQuoteSummary {
-  const s = q.session;
-  const pkg = s.selection.package;
-  const flight = s.selection.flight;
+  const s = migrateSession(q.session);
+  const option = activeOption(s);
   const destination =
-    flight?.outbound?.segments?.slice(-1)[0]?.to ??
+    activeFlight(s)?.outbound?.segments?.slice(-1)[0]?.to ??
     s.intent.route?.destinations?.[0] ??
     null;
-  const totalUsd = pkg?.totalUsd ?? flight?.priceUsd ?? null;
   return {
     id: q.id,
     label: q.label,
     createdAt: q.createdAt,
     updatedAt: q.updatedAt,
     destination,
-    totalUsd,
+    totalUsd: option.items.length > 0 ? optionTotals(option).totalUsd : null,
   };
 }
 
@@ -136,7 +144,8 @@ export function createFsQuoteStore(dir: string = DEFAULT_DIR): QuoteStore {
     async save(input) {
       ensureDir(dir);
       const now = new Date().toISOString();
-      const label = (input.label ?? "").trim() || defaultLabel(input.session);
+      const session = migrateSession(input.session);
+      const label = (input.label ?? "").trim() || defaultLabel(session);
 
       let id = input.id;
       let createdAt = now;
@@ -148,7 +157,7 @@ export function createFsQuoteStore(dir: string = DEFAULT_DIR): QuoteStore {
         id = newId(label);
       }
 
-      const saved: SavedQuote = { id, label, createdAt, updatedAt: now, session: input.session };
+      const saved: SavedQuote = { id, label, createdAt, updatedAt: now, session };
       fs.writeFileSync(fileFor(dir, id), JSON.stringify(saved, null, 2), "utf8");
       return saved;
     },
@@ -156,8 +165,9 @@ export function createFsQuoteStore(dir: string = DEFAULT_DIR): QuoteStore {
     async get(id) {
       if (!isSafeId(id)) return null;
       try {
-        const raw = fs.readFileSync(fileFor(dir, id), "utf8");
-        return JSON.parse(raw) as SavedQuote;
+        const raw = JSON.parse(fs.readFileSync(fileFor(dir, id), "utf8")) as SavedQuote;
+        // Las cotizaciones guardadas antes del modelo v2 se migran al leerlas.
+        return { ...raw, session: migrateSession(raw.session) };
       } catch {
         return null;
       }

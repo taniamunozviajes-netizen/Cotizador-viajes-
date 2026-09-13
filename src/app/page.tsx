@@ -20,7 +20,14 @@ import SavedQuotes from "@/components/SavedQuotes";
 import { QuoteProvider, useQuote } from "@/lib/quote/context";
 import { planSearch } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
-import type { QuoteIntent, QuoteSession } from "@/lib/quote/session";
+import type { QuoteIntent } from "@/lib/quote/session";
+import { itemFromFlight, itemFromHotel } from "@/lib/quote/v2/items";
+import { migrateSession } from "@/lib/quote/v2/migrate";
+import {
+  activeOption,
+  selectedFlight as selectedFlightOf,
+  selectedHotel as selectedHotelOf,
+} from "@/lib/quote/v2/selectors";
 import type { ResearchDisplay } from "@/lib/quote/researchPool";
 import type { BookingOption, FlightResult } from "@/lib/flights/types";
 import type { MultiSearchResult } from "@/lib/flights/multiSearch";
@@ -143,24 +150,42 @@ function HomeInner() {
   // Estado de cotización central (vuelo/hotel/paquete + markup). Reemplaza los
   // slots sueltos selectedFlight/selectedHotel/globalMarkup (Fase 1, aditivo).
   const { session, dispatch } = useQuote();
-  const selectedFlight = session.selection.flight;
-  const selectedHotel = session.selection.hotel;
-  const globalMarkup = session.commercial.markupPercent;
+  const option = activeOption(session);
+  const selectedFlight = selectedFlightOf(session);
+  const selectedHotel = selectedHotelOf(session);
+  const globalMarkup = option.markupPercent;
+  // Elegir un vuelo/hotel lo agrega a la opción activa como ítem (modelo v2). El
+  // vuelo reemplaza al anterior; el hotel también en este flujo simple (1 hotel).
   const selectFlight = useCallback(
-    (f: FlightResult | null) => dispatch({ type: "SELECT_FLIGHT", flight: f }),
-    [dispatch],
+    (f: FlightResult | null) => {
+      if (!f) return dispatch({ type: "REMOVE_KIND", kind: "flight" });
+      const v = lastSearchRef.current;
+      const pax = v
+        ? { adults: v.adults, children: v.children, infantsInSeat: v.infantsInSeat, infantsOnLap: v.infantsOnLap }
+        : session.pax;
+      dispatch({ type: "SET_PAX", pax });
+      dispatch({ type: "ADD_ITEM", item: itemFromFlight(f, { pax, optionMarkup: option.markupPercent }) });
+    },
+    [dispatch, option.markupPercent, session.pax],
   );
   const selectHotel = useCallback(
-    (h: HotelRate | null) => dispatch({ type: "SELECT_HOTEL", hotel: h }),
-    [dispatch],
+    (h: HotelRate | null) => {
+      if (!h) return dispatch({ type: "REMOVE_KIND", kind: "hotel" });
+      dispatch({
+        type: "ADD_ITEM",
+        mode: "replace-kind",
+        item: itemFromHotel(h, { search: session.hotelSearch, optionMarkup: option.markupPercent }),
+      });
+    },
+    [dispatch, option.markupPercent, session.hotelSearch],
   );
-  // Recuperar una cotización guardada: reemplaza el estado entero (Fase 0).
+  // Recuperar una cotización guardada: reemplaza el estado entero (migrado a v2).
   const recoverSession = useCallback(
-    (s: QuoteSession) => dispatch({ type: "HYDRATE", session: s }),
+    (s: unknown) => dispatch({ type: "HYDRATE", session: migrateSession(s, DEFAULT_MARKUP) }),
     [dispatch],
   );
   const setGlobalMarkup = useCallback(
-    (n: number) => dispatch({ type: "SET_MARKUP", percent: n }),
+    (n: number) => dispatch({ type: "SET_OPTION_MARKUP", percent: n }),
     [dispatch],
   );
 
@@ -866,11 +891,7 @@ function HomeInner() {
           onSelect={selectHotel}
         />
 
-        <QuoteSummary
-          flight={selectedFlight}
-          hotel={selectedHotel}
-          pkg={session.selection.package}
-        />
+        <QuoteSummary session={session} />
       </main>
     </>
   );

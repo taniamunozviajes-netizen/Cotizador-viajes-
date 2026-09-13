@@ -9,6 +9,10 @@
  *
  * Aditivo: NO reemplaza los refs de flujo async de `page.tsx` (searchSeq, etc.);
  * solo absorbe los slots de selección + el markup comercial.
+ *
+ * DESDE 2026-09-13 la app usa el modelo v2 (`./v2/`: opciones → ítems). Este módulo
+ * queda por dos razones: `QuoteIntent`/`HotelSearchState` los consume la IA, y la
+ * forma v1 es la que `v2/migrate.ts` convierte al leer sesiones guardadas antes.
  */
 
 import type { FlightResult } from "@/lib/flights/types";

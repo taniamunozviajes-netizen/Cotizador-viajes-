@@ -12,14 +12,14 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import type { QuoteSession } from "@/lib/quote/session";
+import type { QuoteSessionV2 } from "@/lib/quote/v2/types";
 import type { SavedQuote, SavedQuoteSummary } from "@/lib/quote/store";
 
 interface Props {
   /** La sesión en curso (lo que se guarda). */
-  session: QuoteSession;
-  /** Hidrata la sesión con una cotización recuperada. */
-  onRecover: (session: QuoteSession) => void;
+  session: QuoteSessionV2;
+  /** Hidrata la sesión con una cotización recuperada (el padre la migra a v2). */
+  onRecover: (session: unknown) => void;
 }
 
 /** Formatea USD sin decimales (mismo criterio que el resto de la UI). */
@@ -57,8 +57,7 @@ export default function SavedQuotes({ session, onRecover }: Props) {
 
   // ¿Hay algo que valga la pena guardar? (al menos un vuelo o una intención con ruta)
   const hasContent =
-    Boolean(session.selection.flight) ||
-    Boolean(session.selection.hotel) ||
+    session.options.some((o) => o.items.length > 0) ||
     Boolean(session.intent.route?.destinations?.length);
 
   async function save() {

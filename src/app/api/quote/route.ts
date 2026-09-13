@@ -15,21 +15,47 @@ import { fsQuoteStore } from "@/lib/quote/store";
 /**
  * Validación del body. La `session` es un objeto de dominio complejo (FlightResult /
  * HotelRate anidados); se valida su ESTRUCTURA de primer nivel y lo profundo pasa
- * como `passthrough` para no duplicar toda la superficie de tipos acá.
+ * como `passthrough`. Acepta v2 (actual) y v1 (cotizaciones previas al 2026-09-13);
+ * el store normaliza todo a v2 con `migrateSession`.
  */
-const sessionSchema = z.object({
-  intent: z.object({}).passthrough(),
-  selection: z.object({
-    flight: z.unknown().nullable(),
-    hotel: z.unknown().nullable(),
-    package: z.unknown().nullable(),
-  }),
-  hotelSearch: z.unknown().nullable(),
-  commercial: z.object({
-    markupPercent: z.number(),
+const sessionV2Schema = z
+  .object({
+    schemaVersion: z.literal(2),
+    intent: z.object({}).passthrough(),
+    options: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            label: z.string(),
+            items: z.array(z.object({ id: z.string(), kind: z.string(), netUsd: z.number() }).passthrough()),
+            markupPercent: z.number(),
+          })
+          .passthrough(),
+      )
+      .min(1),
+    activeOptionId: z.string(),
     currency: z.literal("USD"),
-  }),
-});
+  })
+  .passthrough();
+
+const sessionV1Schema = z
+  .object({
+    intent: z.object({}).passthrough(),
+    selection: z.object({
+      flight: z.unknown().nullable(),
+      hotel: z.unknown().nullable(),
+      package: z.unknown().nullable(),
+    }),
+    hotelSearch: z.unknown().nullable(),
+    commercial: z.object({
+      markupPercent: z.number(),
+      currency: z.literal("USD"),
+    }),
+  })
+  .passthrough();
+
+const sessionSchema = z.union([sessionV2Schema, sessionV1Schema]);
 
 const saveSchema = z.object({
   id: z
@@ -66,12 +92,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    // El cast es seguro: la sesión se validó en su forma; el contenido profundo lo
-    // produjo el propio cliente a partir del QuoteSession.
+    // La sesión se validó en su forma; el store la normaliza a v2 (migrateSession).
     const saved = await fsQuoteStore.save({
       id: parsed.data.id,
       label: parsed.data.label,
-      session: parsed.data.session as Parameters<typeof fsQuoteStore.save>[0]["session"],
+      session: parsed.data.session,
     });
     return NextResponse.json({ quote: saved });
   } catch (err) {

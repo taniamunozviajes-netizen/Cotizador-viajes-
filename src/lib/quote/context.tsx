@@ -1,15 +1,13 @@
 "use client";
 
 /**
- * Context + hook del QuoteSession (Fase 1). Envuelve el árbol de la página con un
- * `useReducer(quoteReducer, initial)` y expone `{ session, dispatch }` vía `useQuote`.
- * Aditivo: convive con los refs de flujo async que siguen en `page.tsx`.
+ * Context + hook del QuoteSession (v2 desde 2026-09-13). Envuelve el árbol con un
+ * `useReducer(quoteReducerV2)` y expone `{ session, dispatch }` vía `useQuote`.
  *
- * Fase 0 — persistencia de sesión: el estado se hidrata desde `localStorage` al
- * montar y se re-persiste en cada cambio, para que la búsqueda en curso (chips,
- * selección, markup) sobreviva refrescos y cierres del navegador. Tolerante a modo
- * privado / storage bloqueado (todo va en try/catch). SSR-safe: el estado inicial
- * es siempre el default y la hidratación ocurre en un efecto de cliente.
+ * Persistencia: el estado se hidrata desde `localStorage` al montar y se re-persiste
+ * en cada cambio. La lectura pasa por `migrateSession`, así una sesión v1 guardada
+ * antes del modelo v2 se convierte sola. Tolerante a storage bloqueado (try/catch).
+ * SSR-safe: el estado inicial es el default y la hidratación ocurre en un efecto.
  */
 
 import {
@@ -17,20 +15,17 @@ import {
   useContext,
   useEffect,
   useReducer,
-  useRef,
+  useState,
   type Dispatch,
   type ReactNode,
 } from "react";
-import {
-  initialQuoteSession,
-  quoteReducer,
-  type QuoteAction,
-  type QuoteSession,
-} from "./session";
+import { migrateSession } from "./v2/migrate";
+import { initialQuoteSessionV2, quoteReducerV2 } from "./v2/reducer";
+import type { QuoteActionV2, QuoteSessionV2 } from "./v2/types";
 
 interface QuoteContextValue {
-  session: QuoteSession;
-  dispatch: Dispatch<QuoteAction>;
+  session: QuoteSessionV2;
+  dispatch: Dispatch<QuoteActionV2>;
 }
 
 const QuoteContext = createContext<QuoteContextValue | null>(null);
@@ -38,18 +33,13 @@ const QuoteContext = createContext<QuoteContextValue | null>(null);
 /** Clave de `localStorage` de la sesión de cotización en curso. */
 const STORAGE_KEY = "to-quote-session";
 
-/** Lee la sesión persistida (o null si no hay / storage inaccesible / JSON roto). */
-function readStored(): QuoteSession | null {
+/** Lee y migra la sesión persistida (null si no hay / storage inaccesible / JSON roto). */
+function readStored(defaultMarkup: number): QuoteSessionV2 | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as QuoteSession;
-    // Chequeo defensivo mínimo de forma antes de confiar en el snapshot.
-    if (!parsed || typeof parsed !== "object" || !parsed.commercial || !parsed.selection) {
-      return null;
-    }
-    return parsed;
+    return migrateSession(JSON.parse(raw), defaultMarkup);
   } catch {
     return null;
   }
@@ -64,32 +54,31 @@ export function QuoteProvider({
   defaultMarkupPercent?: number;
 }) {
   const [session, dispatch] = useReducer(
-    quoteReducer,
+    quoteReducerV2,
     defaultMarkupPercent,
-    initialQuoteSession,
+    initialQuoteSessionV2,
   );
 
-  // `true` una vez que la hidratación desde localStorage terminó. Evita que el
-  // primer efecto de persistencia pise el snapshot guardado con el default.
-  const hydrated = useRef(false);
+  // `ready` pasa a true recién en el render POSTERIOR a la hidratación. Con un ref
+  // seteado dentro del mismo efecto, el efecto de persistencia del primer commit
+  // escribía la sesión vacía en storage y, en StrictMode (dev monta dos veces), la
+  // segunda hidratación leía esa sesión vacía: se perdía lo guardado.
+  const [ready, setReady] = useState(false);
 
-  // Hidratación: una sola vez al montar, en el cliente.
   useEffect(() => {
-    const stored = readStored();
+    const stored = readStored(defaultMarkupPercent);
     if (stored) dispatch({ type: "HYDRATE", session: stored });
-    hydrated.current = true;
-  }, []);
+    setReady(true);
+  }, [defaultMarkupPercent]);
 
-  // Persistencia: en cada cambio de sesión (equivale a "en cada dispatch"), pero
-  // recién después de hidratar, para no sobrescribir lo guardado al arrancar.
   useEffect(() => {
-    if (!hydrated.current) return;
+    if (!ready) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
     } catch {
       /* modo privado / cuota / storage bloqueado: seguimos sin persistir */
     }
-  }, [session]);
+  }, [session, ready]);
 
   return <QuoteContext.Provider value={{ session, dispatch }}>{children}</QuoteContext.Provider>;
 }
