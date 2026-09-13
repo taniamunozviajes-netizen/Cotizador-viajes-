@@ -25,6 +25,7 @@ import { planToFormValues } from "@/lib/quote/planToForm";
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { ResearchDisplay } from "@/lib/quote/researchPool";
 import { itemFromFlight, itemFromHotel } from "@/lib/quote/v2/items";
+import type { QuoteItem } from "@/lib/quote/v2/types";
 import { migrateSession } from "@/lib/quote/v2/migrate";
 import {
   activeOption,
@@ -116,8 +117,60 @@ export function useSearchController() {
   useEffect(() => () => cancel(), [cancel]);
   const [searchEpoch, setSearchEpoch] = useState(0);
 
-  // Elegir un vuelo/hotel lo agrega a la opción activa como ítem (modelo v2). El
-  // vuelo reemplaza al anterior; el hotel también en este flujo simple (1 hotel).
+  // Deshacer: el último cambio de la cotización (agregar, reemplazar o quitar) se puede
+  // revertir durante unos segundos. Sin confirmaciones modales.
+  const [lastChange, setLastChange] = useState<{ id: number; text: string; undo: () => void } | null>(null);
+  useEffect(() => {
+    if (!lastChange) return;
+    const t = window.setTimeout(() => setLastChange(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [lastChange]);
+  const undoLast = useCallback(() => {
+    setLastChange((c) => {
+      c?.undo();
+      return null;
+    });
+  }, []);
+
+  /** Agrega un ítem reemplazando al de su tipo y deja el deshacer armado. */
+  const addReplacing = useCallback(
+    (item: QuoteItem, noun: string) => {
+      const optionId = option.id;
+      const previous = option.items.find((i) => i.kind === item.kind);
+      const index = previous ? option.items.indexOf(previous) : -1;
+      if (previous?.id === item.id) return; // ya estaba
+      dispatch({ type: "ADD_ITEM", item, mode: "replace-kind", optionId });
+      setLastChange({
+        id: Date.now(),
+        text: previous ? `${noun} reemplazado en la opción ${option.label}` : `${noun} agregado a la opción ${option.label}`,
+        undo: () => {
+          dispatch({ type: "REMOVE_ITEM", itemId: item.id, optionId });
+          if (previous) dispatch({ type: "RESTORE_ITEM", item: previous, optionId, index });
+        },
+      });
+    },
+    [dispatch, option],
+  );
+
+  /** Quita un ítem de la opción activa, con deshacer. */
+  const removeItem = useCallback(
+    (itemId: string) => {
+      const optionId = option.id;
+      const index = option.items.findIndex((i) => i.id === itemId);
+      if (index < 0) return;
+      const item = option.items[index];
+      dispatch({ type: "REMOVE_ITEM", itemId, optionId });
+      setLastChange({
+        id: Date.now(),
+        text: `Quitaste ${item.title}`,
+        undo: () => dispatch({ type: "RESTORE_ITEM", item, optionId, index }),
+      });
+    },
+    [dispatch, option],
+  );
+
+  // Agregar un vuelo/hotel a la opción activa (modelo v2). El vuelo reemplaza al
+  // anterior; el hotel también en este flujo simple (1 hotel por opción).
   const selectFlight = useCallback(
     (f: FlightResult | null) => {
       if (!f) return dispatch({ type: "REMOVE_KIND", kind: "flight" });
@@ -126,20 +179,16 @@ export function useSearchController() {
         ? { adults: v.adults, children: v.children, infantsInSeat: v.infantsInSeat, infantsOnLap: v.infantsOnLap }
         : session.pax;
       dispatch({ type: "SET_PAX", pax });
-      dispatch({ type: "ADD_ITEM", item: itemFromFlight(f, { pax, optionMarkup: option.markupPercent }) });
+      addReplacing(itemFromFlight(f, { pax, optionMarkup: option.markupPercent }), "Vuelo");
     },
-    [dispatch, option.markupPercent, session.pax],
+    [dispatch, addReplacing, option.markupPercent, session.pax],
   );
   const selectHotel = useCallback(
     (h: HotelRate | null) => {
       if (!h) return dispatch({ type: "REMOVE_KIND", kind: "hotel" });
-      dispatch({
-        type: "ADD_ITEM",
-        mode: "replace-kind",
-        item: itemFromHotel(h, { search: session.hotelSearch, optionMarkup: option.markupPercent }),
-      });
+      addReplacing(itemFromHotel(h, { search: session.hotelSearch, optionMarkup: option.markupPercent }), "Hotel");
     },
-    [dispatch, option.markupPercent, session.hotelSearch],
+    [dispatch, addReplacing, option.markupPercent, session.hotelSearch],
   );
   // Recuperar una cotización guardada: reemplaza el estado entero (migrado a v2).
   const recoverSession = useCallback(
@@ -282,7 +331,11 @@ export function useSearchController() {
     }
   }
 
-  async function searchFlights(v: FlightFormValues) {
+  /**
+   * `keepGrid`: al elegir una celda de la grilla/matriz/calendario se busca esa
+   * combinación SIN borrar la grilla, para poder volver a Fechas y probar otra.
+   */
+  async function searchFlights(v: FlightFormValues, opts: { keepGrid?: boolean } = {}) {
     lastSearchRef.current = v; // contexto para resolver links de reserva
     const seq = (searchSeq.current += 1); // invalida referencias pendientes
     const signal = begin("flights");
@@ -292,9 +345,11 @@ export function useSearchController() {
     setRefLoading(false);
     setFlights([]);
     setSearchInfo(null);
-    setCalendar(null);
-    setDiscovery(null);
-    setMatrix(null);
+    if (!opts.keepGrid) {
+      setCalendar(null);
+      setDiscovery(null);
+      setMatrix(null);
+    }
     const advanced = {
       adults: v.adults,
       children: v.children,
@@ -444,7 +499,7 @@ export function useSearchController() {
       flexOutDays: 0,
       flexReturnDays: 0,
     };
-    void searchFlights(v); // limpia el calendario y muestra los resultados del día
+    void searchFlights(v, { keepGrid: true }); // el calendario queda para volver a elegir
   }
 
   // Al elegir una celda de la grilla salida×duración: búsqueda COMPLETA de esa
@@ -463,7 +518,7 @@ export function useSearchController() {
       flexOutDays: 0,
       flexReturnDays: 0,
     };
-    void searchFlights(v); // limpia la grilla y muestra los resultados de la combinación
+    void searchFlights(v, { keepGrid: true }); // la grilla queda para volver a elegir
   }
 
   // Elegir una celda de la matriz ida×vuelta = cotizar ese par (misma lógica que discovery).
@@ -766,6 +821,10 @@ export function useSearchController() {
     searchHotels,
     setDirected,
     searchIntent,
+    lastChange,
+    undoLast,
+    removeItem,
+    toggleClientMode: () => dispatch({ type: "SET_CLIENT_MODE", on: !session.clientMode }),
   };
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { isExcludedDate } from "@/lib/quote/constraints";
+import { heatScale } from "@/lib/ui/heat";
 import type { CalendarDay, FlightCalendarResult } from "@/lib/flights/calendar";
 import type { FlightResult } from "@/lib/flights/types";
 
@@ -84,14 +85,11 @@ export default function FlightCalendar({ calendar, selectedDate, onPick, exclude
   const min = prices.length ? Math.min(...prices) : 0;
   const max = prices.length ? Math.max(...prices) : 0;
   const span = max - min;
-  const lowCut = min + span / 3;
-  const midCut = min + (2 * span) / 3;
+  const scale = heatScale(prices);
 
+  // Rampa por cuantiles compartida (5 bandas, 1 = barato); el mínimo lleva anillo.
   function level(date: string, price: number): string {
-    if (date === cheapestDate) return "is-cheap";
-    if (price <= lowCut) return "lvl-low";
-    if (price <= midCut) return "lvl-mid";
-    return "lvl-high";
+    return `heat-${scale.level(price)}${date === cheapestDate ? " is-min" : ""}`;
   }
 
   /** Alto de la barrita (0.15–1) proporcional al precio dentro del rango. */

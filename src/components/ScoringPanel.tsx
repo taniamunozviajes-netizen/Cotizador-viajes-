@@ -28,98 +28,72 @@ function usd(n: number) {
   }).format(n);
 }
 
-/** Una tarjeta de ranking nombrado (Más barato / Mejor valor / etc.). */
-function RankCard({
-  title,
-  hint,
+/** Horarios de ida (y vuelta) de un itinerario: "08:15 → 17:55 · vuelta 10:00 → 19:30". */
+export function scheduleText(f: FlightResult): string {
+  const leg = (l: FlightResult["outbound"]) =>
+    `${timeHM(l.segments[0]?.departsAt ?? "")} → ${timeHM(l.segments[l.segments.length - 1]?.arrivesAt ?? "")}`;
+  return f.inbound ? `${leg(f.outbound)} · vuelta ${leg(f.inbound)}` : leg(f.outbound);
+}
+
+/**
+ * Una fila de la recomendación. Si varios rankings nombrados coinciden en el mismo
+ * itinerario se muestra UNA fila con todos los títulos (antes eran 4 tarjetas que
+ * repetían el mismo vuelo).
+ */
+function RankRow({
+  titles,
   sc,
-  byId,
+  f,
+  selected,
   onSelect,
 }: {
-  title: string;
-  hint: string;
-  sc: ScoredCandidate | null;
-  byId: Map<string, FlightResult>;
+  titles: string[];
+  sc: ScoredCandidate;
+  f: FlightResult;
+  selected: boolean;
   onSelect?: (f: FlightResult) => void;
 }) {
-  const f = sc ? byId.get(sc.candidate.id) : undefined;
+  const { from, to } = legEndpoints(f.outbound);
+  const estimated = sc.candidate.confidence !== "confirmed";
   return (
-    <div
-      style={{
-        border: "1px solid var(--accent-border)",
-        borderRadius: 14,
-        padding: "12px 14px",
-        background: "var(--surface)",
-        display: "flex",
-        flexDirection: "column",
-        gap: 6,
-        minWidth: 0,
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 700,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
-            color: "var(--text)",
-          }}
-        >
-          {title}
-        </span>
-        {sc?.premium && <span className="badge" title="Supera +25% sobre la más barata">premium</span>}
+    <div className={`rank-row ${selected ? "is-selected" : ""}`}>
+      <div className="rank-titles">
+        {titles.map((t) => (
+          <span key={t} className="rank-title">
+            {t}
+          </span>
+        ))}
+        {sc.premium && (
+          <span className="rank-flag" title="Supera +25% sobre la más barata">
+            premium
+          </span>
+        )}
       </div>
-      <div className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>{hint}</div>
-
-      {f && sc ? (
-        <>
-          <div style={{ fontFeatureSettings: '"tnum"', fontSize: 14, color: "var(--text)" }}>
-            {(() => {
-              const out = f.outbound;
-              const { from, to } = legEndpoints(out);
-              const dep = out.segments[0]?.departsAt ?? "";
-              const arr = out.segments[out.segments.length - 1]?.arrivesAt ?? "";
-              return `${timeHM(dep)} → ${timeHM(arr)} · ${from}→${to}`;
-            })()}
-          </div>
-          <div className="row-meta" style={{ fontSize: 12, color: "var(--text-2)" }}>
-            {f.outbound.stops === 0 ? "Directo" : stopsLabel(f.outbound.stops)} ·{" "}
-            {formatDuration(f.outbound.durationMinutes)}
-            {f.inbound ? " · ida y vuelta" : ""}
-          </div>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 18, fontWeight: 700, color: "var(--text)" }}>
-              {usd(sc.candidate.priceUsd)}
-            </span>
-            {sc.deltaVsCheapestUsd > 0 && (
-              <span style={{ fontSize: 12, color: "var(--warn)" }}>
-                +{usd(sc.deltaVsCheapestUsd)} vs la más barata
-              </span>
-            )}
-            <span
-              className="badge"
-              title={
-                sc.candidate.confidence === "confirmed"
-                  ? "Precio vendible verificado"
-                  : "Precio de referencia (orientativo)"
-              }
-              style={{
-                background: sc.candidate.confidence === "confirmed" ? "var(--success-soft)" : "var(--warn-soft)",
-                color: sc.candidate.confidence === "confirmed" ? "var(--success)" : "var(--warn)",
-              }}
-            >
-              {sc.candidate.confidence === "confirmed" ? "confirmado" : "estimado"}
-            </span>
-          </div>
-          {onSelect && f.bookable && (
-            <button type="button" className="sm secondary" onClick={() => onSelect(f)}>
-              Elegir esta
-            </button>
-          )}
-        </>
+      <div className="rank-flight">
+        <span className="rank-times">{scheduleText(f)}</span>
+        <span className="rank-meta">
+          {f.outbound.carrier} · {from}→{to} · {f.outbound.stops === 0 ? "directo" : stopsLabel(f.outbound.stops).toLowerCase()} ·{" "}
+          {formatDuration(f.outbound.durationMinutes)}
+        </span>
+      </div>
+      <div className="rank-price">
+        <span className="rank-amount">
+          {estimated ? "~" : ""}
+          {usd(sc.candidate.priceUsd)}
+        </span>
+        {sc.deltaVsCheapestUsd > 0 && <span className="rank-delta">+{usd(sc.deltaVsCheapestUsd)}</span>}
+      </div>
+      {onSelect && f.bookable ? (
+        <button
+          type="button"
+          className={selected ? "ws-btn" : "ws-btn-primary"}
+          onClick={() => onSelect(f)}
+          disabled={selected}
+        >
+          {selected ? "✓ En la cotización" : "Agregar"}
+        </button>
       ) : (
-        <div className="muted" style={{ fontSize: 12 }}>—</div>
+        <span className="rank-ref">referencia</span>
       )}
     </div>
   );
@@ -130,6 +104,8 @@ interface Props {
   /** Hotel elegido (opcional): activa el ranking de PAQUETE (vuelo+hotel en USD). */
   hotel?: HotelRate | null;
   onSelect?: (f: FlightResult) => void;
+  /** Vuelo que ya está en la cotización (para marcarlo). */
+  selectedId?: string;
   /**
    * Perfil inicial (F3): pesos + restricciones que la IA interpretó del brief (en
    * TripBrief). Siembra los sliders/filtros; el humano los sigue overrideando a mano.
@@ -144,7 +120,7 @@ interface Props {
  * Mejor valor / Mejores horarios / Mejor en general). El cálculo es del sistema; acá
  * solo se ajustan prioridades y se ven los resultados.
  */
-export default function ScoringPanel({ results, hotel, onSelect, profile }: Props) {
+export default function ScoringPanel({ results, hotel, onSelect, profile, selectedId }: Props) {
   const [weights, setWeights] = useState({
     price: profile?.weights.price ?? DEFAULT_WEIGHTS.price,
     duration: profile?.weights.duration ?? DEFAULT_WEIGHTS.duration,
@@ -224,124 +200,105 @@ export default function ScoringPanel({ results, hotel, onSelect, profile }: Prop
 
   if (results.length < 2) return null;
 
+  // Rankings nombrados deduplicados por itinerario.
+  const named: { title: string; sc: ScoredCandidate | null }[] = [
+    { title: "Mejor en general", sc: scored.bestOverall },
+    { title: "Más barato", sc: scored.cheapest },
+    { title: "Mejor valor", sc: scored.bestValue },
+    { title: "Mejores horarios", sc: scored.bestSchedule },
+  ];
+  const rows: { titles: string[]; sc: ScoredCandidate; f: FlightResult }[] = [];
+  for (const { title, sc } of named) {
+    const f = sc ? byId.get(sc.candidate.id) : undefined;
+    if (!sc || !f) continue;
+    const existing = rows.find((r) => r.sc.candidate.id === sc.candidate.id);
+    if (existing) existing.titles.push(title);
+    else rows.push({ titles: [title], sc, f });
+  }
+
+  const sliders = hotel ? [...BASE_SLIDERS, HOTEL_SLIDER] : BASE_SLIDERS;
+  const k = constraints;
+  const filterChips: string[] = [];
+  if (typeof k.maxStops === "number") filterChips.push(k.maxStops === 0 ? "directo" : `≤ ${k.maxStops} escalas`);
+  if (typeof k.maxLayoverHours === "number") filterChips.push(`escala ≤ ${k.maxLayoverHours} h`);
+  if (typeof k.budgetUsdMax === "number") filterChips.push(`≤ ${usd(k.budgetUsdMax)}`);
+  if (k.noSelfTransfer) filterChips.push("sin autoconexión");
+  if (k.noOvernight) filterChips.push("sin nocturno");
+
   return (
-    <div className="card flush">
-      <div className="card-head">
-        <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20M2 12h20" /><circle cx="12" cy="12" r="9" /></svg>
-          <h2>Recomendación</h2>
-          <span className="count">{scored.consideredCount}</span>
-        </div>
-        <span className="card-head-hint hint">ranking en USD · ajustá las prioridades</span>
-      </div>
+    <section className="rank-panel" aria-label="Recomendación">
+      <header className="rank-head">
+        <h3>Recomendación</h3>
+        <span className="rank-sub">
+          {scored.consideredCount} opciones · ranking determinista en USD
+          {filterChips.length > 0 && <> · filtros: {filterChips.join(", ")}</>}
+        </span>
+        {filterChips.length > 0 && (
+          <button type="button" className="ws-link-btn" onClick={() => setConstraints({})}>
+            Quitar filtros
+          </button>
+        )}
+      </header>
 
-      {/* Restricciones activas (filtros duros) */}
-      {(() => {
-        const chips: string[] = [];
-        const k = constraints;
-        if (typeof k.maxStops === "number")
-          chips.push(k.maxStops === 0 ? "directo" : `≤ ${k.maxStops} escalas`);
-        if (typeof k.maxLayoverHours === "number") chips.push(`escala ≤ ${k.maxLayoverHours}h`);
-        if (typeof k.budgetUsdMax === "number") chips.push(`≤ US$ ${k.budgetUsdMax}`);
-        if (k.noSelfTransfer) chips.push("sin autoconexión");
-        if (k.noOvernight) chips.push("sin nocturno");
-        if (chips.length === 0) return null;
-        return (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", padding: "0 2px 12px" }}>
-            <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>Filtros:</span>
-            {chips.map((c) => (
-              <span key={c} className="chip on" style={{ pointerEvents: "none" }}>{c}</span>
-            ))}
-            <button type="button" className="link" onClick={() => setConstraints({})}>
-              Limpiar
-            </button>
-          </div>
-        );
-      })()}
-
-      {/* Sliders de pesos */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: "10px 18px",
-          padding: "4px 2px 14px",
-        }}
-      >
-        {(hotel ? [...BASE_SLIDERS, HOTEL_SLIDER] : BASE_SLIDERS).map((s) => (
-          <div key={s.key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-2)" }}>
-              <span>{s.label}</span>
-              <span style={{ fontFeatureSettings: '"tnum"', color: "var(--text-3)" }}>{weights[s.key]}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={weights[s.key]}
-              onChange={(e) => setWeights((w) => ({ ...w, [s.key]: Number(e.target.value) }))}
-              style={{ accentColor: "var(--accent)", width: "100%" }}
-              aria-label={`Peso de ${s.label}`}
-            />
-          </div>
+      <div className="rank-rows">
+        {rows.map((r) => (
+          <RankRow
+            key={r.sc.candidate.id}
+            titles={r.titles}
+            sc={r.sc}
+            f={r.f}
+            selected={r.f.id === selectedId}
+            onSelect={onSelect}
+          />
         ))}
       </div>
 
-      {/* Las 4 vistas nombradas */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 12,
-        }}
-      >
-        <RankCard title="Más barato" hint="Menor precio en USD" sc={scored.cheapest} byId={byId} onSelect={onSelect} />
-        <RankCard title="Mejor valor" hint="Mejor relación precio/calidad" sc={scored.bestValue} byId={byId} onSelect={onSelect} />
-        <RankCard title="Mejores horarios" hint="Menos escalas y duración" sc={scored.bestSchedule} byId={byId} onSelect={onSelect} />
-        <RankCard title="Mejor en general" hint="Según tus prioridades" sc={scored.bestOverall} byId={byId} onSelect={onSelect} />
-      </div>
+      {/* Pesos plegados: el resumen muestra cómo rankea sin abrirlo. */}
+      <details className="rank-weights">
+        <summary>
+          Ajustar prioridades
+          <span className="rank-weights-sum">
+            {sliders.map((sl) => `${sl.label} ${weights[sl.key]}`).join(" · ")}
+          </span>
+        </summary>
+        <div className="rank-weights-grid">
+          {sliders.map((sl) => (
+            <label key={sl.key} className="rank-weight">
+              <span>
+                {sl.label} <b>{weights[sl.key]}</b>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={weights[sl.key]}
+                onChange={(e) => setWeights((w) => ({ ...w, [sl.key]: Number(e.target.value) }))}
+                aria-label={`Peso de ${sl.label}`}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="rank-note">El cálculo es determinista. La IA no rankea: sembró estos pesos desde el pedido y vos los corregís.</p>
+      </details>
 
-      {/* Explicación en lenguaje natural (IA que narra el cálculo; nunca inventa nº) */}
-      <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="rank-explain">
         {!explanation ? (
           <button
             type="button"
-            className="sm secondary"
+            className="ws-btn"
             onClick={askExplanation}
             disabled={explaining || scored.consideredCount < 2}
-            style={{ alignSelf: "flex-start" }}
           >
-            {explaining ? "Analizando…" : "Explicar recomendación"}
+            {explaining ? "Analizando…" : "Explicar la recomendación"}
           </button>
         ) : (
-          <div
-            style={{
-              border: "1px solid var(--accent-border)",
-              borderRadius: 12,
-              padding: "10px 12px",
-              background: "var(--surface-2)",
-              display: "flex",
-              gap: 8,
-              alignItems: "flex-start",
-            }}
-          >
-            <span
-              className="badge"
-              title={
-                explanation.source === "ai"
-                  ? "Redactado por IA sobre los datos del sistema"
-                  : "Resumen determinista del sistema"
-              }
-            >
-              {explanation.source === "ai" ? "IA" : "cálculo"}
-            </span>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--text)", lineHeight: 1.5 }}>
-              {explanation.text}
-            </p>
-          </div>
+          <p className="rank-explanation">
+            <span className="rank-flag">{explanation.source === "ai" ? "IA" : "cálculo"}</span>
+            {explanation.text}
+          </p>
         )}
       </div>
-    </div>
+    </section>
   );
 }

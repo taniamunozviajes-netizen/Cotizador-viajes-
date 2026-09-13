@@ -121,6 +121,8 @@ interface Props {
   selectedId?: string;
   onSelect: (flight: FlightResult) => void;
   onLoadBookingOptions: (flight: FlightResult) => Promise<BookingOption[]>;
+  /** Pasajeros que pagan tarifa: el precio del proveedor es el total para todos. */
+  pax?: number;
 }
 
 export default function FlightResults({
@@ -128,6 +130,7 @@ export default function FlightResults({
   selectedId,
   onSelect,
   onLoadBookingOptions,
+  pax = 1,
 }: Props) {
   const [filters, setFilters] = useState<FlightFilterState>(defaultFilterState);
   const [showMore, setShowMore] = useState(false);
@@ -444,6 +447,12 @@ export default function FlightResults({
                     <span className="tnum">
                       {timeHM(dep)} → {timeHM(arr)}
                     </span>
+                    {f.inbound && (
+                      <span className="tnum flight-return">
+                        vuelta {timeHM(f.inbound.segments[0]?.departsAt ?? "")} →{" "}
+                        {timeHM(f.inbound.segments[f.inbound.segments.length - 1]?.arrivesAt ?? "")}
+                      </span>
+                    )}
                     {f.id === cheapestId && <span className="badge cheapest">más barato</span>}
                     {f.confidence === "estimated" && (
                       <span
@@ -461,7 +470,9 @@ export default function FlightResults({
                     )}
                   </div>
                   <div className="row-meta">
-                    {out.carrier} · {metaParts.join(" · ")} · {providerLabel(f.provider)}
+                    {out.carrier} · {metaParts.join(" · ")}
+                    {f.bags?.checked ? " · bodega incluida" : f.bags?.carryOn ? " · solo equipaje de mano" : ""}
+                    <span data-seller> · {providerLabel(f.provider)}</span>
                   </div>
                   {f.requiresSelfTransfer && (
                     <div className="warn">⚠ Requiere autoconexión (la gestionás vos)</div>
@@ -469,11 +480,9 @@ export default function FlightResults({
                 </div>
                 <div className="row-price">
                   <div className="p">{money(f.price, f.currency)}</div>
-                  {f.cabinClass && (
-                    <div className="sub" style={{ textTransform: "capitalize" }}>
-                      {f.cabinClass}
-                    </div>
-                  )}
+                  <div className="sub">
+                    {pax > 1 ? `${money(f.price / pax, f.currency)} por persona · ${pax} pax` : "1 pasajero"}
+                  </div>
                 </div>
                 <div className={`chevron ${isOpen ? "open" : ""}`}>
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9.5l6 6 6-6" /></svg>
@@ -585,7 +594,7 @@ export default function FlightResults({
                         className={`sm ${isSel ? "secondary" : ""}`}
                         onClick={() => onSelect(f)}
                       >
-                        {isSel ? "✓ Elegido" : "Elegir"}
+                        {isSel ? "✓ En la cotización" : "Agregar a la cotización"}
                       </button>
                     ) : (
                       <button type="button" className="sm secondary" disabled title="No reservable">

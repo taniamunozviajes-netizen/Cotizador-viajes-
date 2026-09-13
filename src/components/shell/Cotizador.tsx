@@ -135,6 +135,9 @@ export default function Cotizador({ quoteId }: Props) {
         case "copilot.focus":
           focusCopilot();
           break;
+        case "client.toggle":
+          c.toggleClientMode();
+          break;
         case "copilot.toggle":
           dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state });
           break;
@@ -147,7 +150,7 @@ export default function Cotizador({ quoteId }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mac, focusCopilot, layout.copilot.state]);
+  }, [mac, focusCopilot, layout.copilot.state, c]);
 
   const option = activeOption(c.session);
   // El nombre es la identidad del trabajo (cliente o nombre guardado), no la ruta:
@@ -176,6 +179,8 @@ export default function Cotizador({ quoteId }: Props) {
         onRecover={c.recoverSession}
         theme={theme}
         onToggleTheme={toggleTheme}
+        clientMode={c.session.clientMode}
+        onToggleClientMode={c.toggleClientMode}
         mac={mac}
       />
 

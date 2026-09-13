@@ -74,6 +74,8 @@ interface Props {
   onRecover: (session: unknown) => void;
   theme: Theme;
   onToggleTheme: () => void;
+  clientMode: boolean;
+  onToggleClientMode: () => void;
   mac: boolean;
 }
 
@@ -199,6 +201,11 @@ export default function TopBar(props: Props) {
       </div>
 
       <div className="ws-top-right">
+        {props.clientMode && (
+          <button type="button" className="ws-client-pill" onClick={props.onToggleClientMode} title="Salir del modo cliente">
+            Modo cliente
+          </button>
+        )}
         {busy && activity && (
           <span className="ws-activity" role="status">
             <span className="ws-activity-dot" aria-hidden="true" />
@@ -254,6 +261,18 @@ export default function TopBar(props: Props) {
               }}
             >
               {props.theme === "dark" ? "Tema claro" : "Tema oscuro"}
+            </button>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={props.clientMode}
+              className="ws-menu-item"
+              onClick={() => {
+                props.onToggleClientMode();
+                setMenu("none");
+              }}
+            >
+              {props.clientMode ? "✓ Modo cliente (oculta margen)" : "Modo cliente (oculta margen)"}
             </button>
             <Link role="menuitem" className="ws-menu-item" href="/cotizaciones">
               Cotizaciones guardadas

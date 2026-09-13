@@ -14,6 +14,7 @@ export type ShortcutAction =
   | "workspace.full"
   | "copilot.focus"
   | "copilot.toggle"
+  | "client.toggle"
   | "escape";
 
 export interface KeyLike {
@@ -67,6 +68,13 @@ export const SHORTCUTS: ShortcutDef[] = [
     keys: { win: "Ctrl \\", mac: "⌘ \\" },
     inInputs: false,
     match: (e, mac) => mod(e, mac) && !e.shiftKey && !e.altKey && e.code === "Backslash",
+  },
+  {
+    action: "client.toggle",
+    label: "Modo cliente (oculta margen)",
+    keys: { win: "Ctrl Shift M", mac: "⌘ ⇧ M" },
+    inInputs: false,
+    match: (e, mac) => mod(e, mac) && e.shiftKey && !e.altKey && e.code === "KeyM",
   },
   { action: "escape", label: "Cerrar", keys: { win: "Esc", mac: "Esc" }, inInputs: true, match: (e) => e.key === "Escape" && noMod(e) },
 ];

@@ -1,6 +1,7 @@
 "use client";
 
 import { isExcludedDate } from "@/lib/quote/constraints";
+import { heatScale } from "@/lib/ui/heat";
 import type { FlightMatrixResult, MatrixCell } from "@/lib/flights/matrix";
 
 const DOW = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -65,19 +66,12 @@ export default function FlightMatrix({ matrix, selected, onPick, excludedDepartu
 
   const prices = cells.filter((c) => c.price !== null).map((c) => c.price as number);
   const hasPrices = prices.length > 0;
-  const min = prices.length ? Math.min(...prices) : 0;
-  const max = prices.length ? Math.max(...prices) : 0;
-  const span = max - min;
-  const lowCut = min + span / 3;
-  const midCut = min + (2 * span) / 3;
+  // Rampa por cuantiles compartida (5 bandas, 1 = barato); el mínimo lleva anillo.
+  const scale = heatScale(prices);
 
   function level(c: MatrixCell): string {
     if (c.price === null) return "";
-    if (cheapest && c.outboundDate === cheapest.outboundDate && c.returnDate === cheapest.returnDate)
-      return "is-cheap";
-    if (c.price <= lowCut) return "lvl-low";
-    if (c.price <= midCut) return "lvl-mid";
-    return "lvl-high";
+    return `heat-${scale.level(c.price)}${c.price === scale.min ? " is-min" : ""}`;
   }
 
   // grid-template-columns: 1 encabezado de fila + N columnas de vuelta.

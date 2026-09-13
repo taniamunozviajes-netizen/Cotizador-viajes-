@@ -28,6 +28,8 @@ interface Props {
   defaultMarkup?: number;
   onSearch: (values: HotelFormValues) => void;
   onSelect: (rate: HotelRate) => void;
+  /** Fechas y huéspedes del vuelo en la cotización: prellenan el formulario. */
+  suggested?: { checkIn: string; checkOut: string; guests: number } | null;
 }
 
 const initial: HotelFormValues = {
@@ -46,6 +48,7 @@ export default function HotelResults({
   defaultMarkup,
   onSearch,
   onSelect,
+  suggested,
 }: Props) {
   const [values, setValues] = useState<HotelFormValues>({
     ...initial,
@@ -58,6 +61,13 @@ export default function HotelResults({
       setValues((v) => ({ ...v, markupPercent: String(defaultMarkup) }));
     }
   }, [defaultMarkup]);
+
+  // El hotel se busca para las fechas del vuelo elegido (check-in = ida, check-out =
+  // vuelta): así no queda un hotel de otras fechas en la cotización.
+  useEffect(() => {
+    if (!suggested?.checkIn) return;
+    setValues((v) => ({ ...v, checkIn: suggested.checkIn, checkOut: suggested.checkOut, guests: suggested.guests }));
+  }, [suggested?.checkIn, suggested?.checkOut, suggested?.guests]);
 
   function set<K extends keyof HotelFormValues>(key: K, value: HotelFormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
@@ -180,7 +190,7 @@ export default function HotelResults({
                     </div>
                   </div>
                   <div className="pricepair">
-                    <div className="col">
+                    <div className="col" data-seller>
                       <div className="cap">neto</div>
                       <div className="net">{money(r.price.net, r.price.currency)}</div>
                     </div>
@@ -198,7 +208,7 @@ export default function HotelResults({
                     }}
                     title={`Ganancia ${money(r.price.markup, r.price.currency)} (${r.price.markupPercent}%)`}
                   >
-                    {isSel ? "✓" : "Elegir"}
+                    {isSel ? "✓ En la cotización" : "Agregar"}
                   </button>
                 </div>
               </div>

@@ -26,6 +26,8 @@ interface Props {
   session: QuoteSessionV2;
   /** "card" = tarjeta con título (default); "pane" = contenido suelto dentro de la columna. */
   variant?: "card" | "pane";
+  /** Quitar un ítem (con deshacer en el contenedor). */
+  onRemove?: (itemId: string) => void;
 }
 
 /**
@@ -36,7 +38,7 @@ interface Props {
  * `optionTotals`. Un vuelo de referencia se muestra marcado (no vendible).
  * NOTA: el export a PDF / texto copiable queda fuera de esta iteración.
  */
-export default function QuoteSummary({ session, variant = "card" }: Props) {
+export default function QuoteSummary({ session, variant = "card", onRemove }: Props) {
   const option = activeOption(session);
   if (option.items.length === 0) return null;
   const isPane = variant === "pane";
@@ -72,7 +74,20 @@ export default function QuoteSummary({ session, variant = "card" }: Props) {
             {item.status === "reference" ? " · precio de referencia" : ""}
             {item.pricedPax > 1 ? ` · ${usd(perPaxUsd(item, option))} por persona` : ""}
           </span>
-          <span className="price">{usd(sellUsd(item, option))}</span>
+          <span className="price">
+            {usd(sellUsd(item, option))}
+            {onRemove && (
+              <button
+                type="button"
+                className="ws-item-x"
+                aria-label={`Quitar ${item.title}`}
+                title="Quitar"
+                onClick={() => onRemove(item.id)}
+              >
+                ×
+              </button>
+            )}
+          </span>
         </div>
       ))}
 
@@ -89,11 +104,11 @@ export default function QuoteSummary({ session, variant = "card" }: Props) {
         </p>
       )}
 
-      <div className="summary-line">
+      <div className="summary-line" data-seller>
         <span>Neto</span>
         <span className="price">{usd(totals.netUsd)}</span>
       </div>
-      <div className="summary-line">
+      <div className="summary-line" data-seller>
         <span>Margen {Math.round(totals.marginPct)} %</span>
         <span className="price">{usd(totals.marginUsd)}</span>
       </div>

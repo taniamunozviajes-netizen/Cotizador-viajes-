@@ -150,9 +150,6 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
               data={c.research}
               loading={c.researchLoading && !c.researchStreaming}
               onPick={c.pickResearchCell}
-              onRefine={c.handleRefine}
-              refineThread={c.refineThread}
-              refining={c.researchLoading || c.researchChatBusy}
             />
         </section>
 
@@ -219,12 +216,14 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
               </p>
             )}
             <ScoringPanel
+              selectedId={c.selectedFlight?.id}
               results={visibleFlights}
               hotel={c.selectedHotel}
               onSelect={c.selectFlight}
               profile={c.session.intent.preferences}
             />
             <FlightResults
+              pax={Math.max(1, c.session.pax.adults + c.session.pax.children + c.session.pax.infantsInSeat)}
               results={visibleFlights}
               selectedId={c.selectedFlight?.id}
               onSelect={c.selectFlight}
@@ -240,6 +239,11 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
             defaultMarkup={c.globalMarkup}
             onSearch={c.searchHotels}
             onSelect={c.selectHotel}
+            suggested={
+              fd?.start && fd.end
+                ? { checkIn: fd.start, checkOut: fd.end, guests: Math.max(1, c.session.pax.adults + c.session.pax.children) }
+                : null
+            }
           />
         </section>
       </div>

@@ -92,9 +92,27 @@ export default function QuotePane({ c, pane, onToggle }: Props) {
               <p className="ws-empty-text">Elegí un vuelo o un hotel en el workspace y aparece acá con su precio.</p>
             </div>
           ) : (
-            <QuoteSummary session={c.session} variant="pane" />
+            <QuoteSummary session={c.session} variant="pane" onRemove={c.removeItem} />
+          )}
+
+          {c.session.clientMode && (
+            <p className="ws-client-mode-note">
+              Modo cliente: neto, margen y proveedores ocultos.{" "}
+              <button type="button" className="ws-link-btn" onClick={c.toggleClientMode}>
+                Salir
+              </button>
+            </p>
           )}
         </div>
+
+        {c.lastChange && (
+          <div className="ws-undo" role="status" key={c.lastChange.id}>
+            <span>{c.lastChange.text}</span>
+            <button type="button" className="ws-link-btn" onClick={c.undoLast}>
+              Deshacer
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );

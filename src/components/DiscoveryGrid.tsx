@@ -1,7 +1,9 @@
 "use client";
 
 import type { DiscoveryGrid, DiscoveryCell } from "@/lib/flights/discovery";
+import { useState } from "react";
 import { isExcludedDate } from "@/lib/quote/constraints";
+import { heatScale } from "@/lib/ui/heat";
 
 const DOW = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const MONTHS_SHORT = [
@@ -102,25 +104,41 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
   const shownDepartures = departureDates.filter(rowComputed);
   const trimmedRows = departureDates.length - shownDepartures.length;
 
-  const prices = cells.filter((c) => c.price !== null).map((c) => c.price as number);
-  const hasPrices = prices.length > 0;
-  const min = prices.length ? Math.min(...prices) : 0;
-  const max = prices.length ? Math.max(...prices) : 0;
-  const span = max - min;
-  const lowCut = min + span / 3;
-  const midCut = min + (2 * span) / 3;
+  // Precio que se muestra en cada celda: el vendible verificado si existe.
+  const shown = (c: DiscoveryCell): number | null =>
+    (c.state ?? (c.price !== null ? "priced" : "uncomputed")) === "priced" && c.currency
+      ? (c.priceSellable ?? c.price)
+      : null;
+  const shownCells = shownDepartures.flatMap((dep) =>
+    nightsOptions.map((n) => cellByKey.get(`${dep}|${n}`)).filter((c): c is DiscoveryCell => Boolean(c)),
+  );
+  const prices = shownCells.map(shown).filter((p): p is number => p !== null);
+  const hasPrices = cells.some((c) => c.price !== null);
+  // Rampa por cuantiles (5 bandas, 1 = barato): un outlier caro no aplana el mapa.
+  const scale = heatScale(prices);
+  const minPrice = prices.length ? scale.min : null;
 
   function level(c: DiscoveryCell): string {
-    if (c.price === null) return "";
-    if (cheapest && c.departureDate === cheapest.departureDate && c.nights === cheapest.nights)
-      return "is-cheap";
-    if (c.price <= lowCut) return "lvl-low";
-    if (c.price <= midCut) return "lvl-mid";
-    return "lvl-high";
+    const p = shown(c);
+    if (p === null) return "";
+    return `heat-${scale.level(p)}${p === minPrice ? " is-min" : ""}`;
   }
 
-  // grid-template-columns: 1 encabezado de fila + N columnas de noches.
-  const gridCols = `minmax(84px, auto) repeat(${nightsOptions.length}, minmax(64px, 1fr))`;
+  // Mínimos marginales: la mejor fecha (por fila) y la mejor duración (por columna).
+  const rowMin = new Map<string, number>();
+  const colMin = new Map<number, number>();
+  for (const c of shownCells) {
+    const p = shown(c);
+    if (p === null) continue;
+    rowMin.set(c.departureDate, Math.min(rowMin.get(c.departureDate) ?? Infinity, p));
+    colMin.set(c.nights, Math.min(colMin.get(c.nights) ?? Infinity, p));
+  }
+
+  // Cruz de hover: fila + columna de la celda apuntada.
+  const [cross, setCross] = useState<{ dep: string; n: number } | null>(null);
+
+  // grid-template-columns: encabezado de fila + N columnas de noches + mínimo de la fila.
+  const gridCols = `minmax(84px, auto) repeat(${nightsOptions.length}, minmax(64px, 1fr)) minmax(64px, auto)`;
 
   return (
     <div className="card pad">
@@ -151,6 +169,22 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
         )}
       </div>
 
+      {prices.length > 1 && currency && (
+        <div className="heat-legend" aria-label="Escala de precios">
+          <span className="heat-legend-v">{money(scale.min, currency)}</span>
+          <span className="heat-ramp" aria-hidden>
+            <i className="heat-1" />
+            <i className="heat-2" />
+            <i className="heat-3" />
+            <i className="heat-4" />
+            <i className="heat-5" />
+          </span>
+          <span className="heat-legend-v">{money(scale.max, currency)}</span>
+          <span className="heat-legend-m">mediana {money(scale.median, currency)}</span>
+          <span className="heat-legend-m">· ~ = estimado, se confirma al elegir</span>
+        </div>
+      )}
+
       {!hasPrices && (
         <p className="muted" style={{ marginTop: 16 }}>
           No se pudieron obtener precios para esta ventana de salida y rango de noches en
@@ -168,11 +202,15 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
             <span className="ax-ret">noches →</span>
           </div>
           {nightsOptions.map((n) => (
-            <div key={`h-${n}`} className="mx-head">
+            <div key={`h-${n}`} className={`mx-head ${cross?.n === n ? "is-cross" : ""}`}>
               <span className="dm">{n}</span>
               <span className="dow">noche{n === 1 ? "" : "s"}</span>
             </div>
           ))}
+          <div className="mx-head mx-marginal-head">
+            <span className="dm">mín.</span>
+            <span className="dow">de la fecha</span>
+          </div>
 
           {/* Filas: encabezado de salida + celdas (solo las salidas efectivamente cotizadas) */}
           {shownDepartures.map((dep) => {
@@ -180,7 +218,10 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
             const rowExcluded = isExcludedDate(dep, excludedDeparture);
             return (
               <div key={`row-${dep}`} className="mx-row" style={{ display: "contents" }}>
-                <div className={`mx-rowhead ${rowExcluded ? "is-excluded" : ""}`} title={rowExcluded ? "El cliente no puede salir este día" : undefined}>
+                <div
+                  className={`mx-rowhead ${rowExcluded ? "is-excluded" : ""} ${cross?.dep === dep ? "is-cross" : ""}`}
+                  title={rowExcluded ? "El cliente no puede salir este día" : undefined}
+                >
                   <span className="dow">{l.dow}</span>
                   <span className="dm">{l.dm}</span>
                 </div>
@@ -221,7 +262,9 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                     <button
                       key={`${dep}|${n}`}
                       type="button"
-                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""}`}
+                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""} ${priced && !verified ? "is-estimate" : ""} ${cross && (cross.dep === dep || cross.n === n) ? "is-cross" : ""}`}
+                      onPointerEnter={() => setCross({ dep, n })}
+                      onPointerLeave={() => setCross(null)}
                       disabled={disabled}
                       onClick={() => onPick(dep, c.returnDate)}
                       style={{
@@ -234,7 +277,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                       {priced ? (
                         <>
                           <span style={{ display: "inline-flex", gap: 2, alignItems: "center", justifyContent: "center" }}>
-                            {verified && <span title="Precio vendible verificado" style={{ fontSize: 9 }}>✓</span>}
+                            {!verified && <span className="mx-est" title="Precio de referencia estimado: se confirma al elegir">~</span>}
                             {c.opportunity && (
                               <span title="Oportunidad: precio anormalmente bajo vs. esta ventana" style={{ fontSize: 10, color: "var(--accent)" }}>★</span>
                             )}
@@ -267,9 +310,24 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                     </button>
                   );
                 })}
+                <div className={`mx-marginal ${minPrice !== null && rowMin.get(dep) === minPrice ? "is-best" : ""}`}>
+                  {rowMin.has(dep) && currency ? money(rowMin.get(dep) as number, currency) : "—"}
+                </div>
               </div>
             );
           })}
+
+          {/* Fila de mínimos por duración */}
+          <div className="mx-rowhead mx-marginal-rowhead">
+            <span className="dm">mín.</span>
+            <span className="dow">por noches</span>
+          </div>
+          {nightsOptions.map((n) => (
+            <div key={`min-${n}`} className={`mx-marginal ${minPrice !== null && colMin.get(n) === minPrice ? "is-best" : ""}`}>
+              {colMin.has(n) && currency ? money(colMin.get(n) as number, currency) : "—"}
+            </div>
+          ))}
+          <div className="mx-marginal" aria-hidden />
         </div>
       </div>
       )}
@@ -291,8 +349,8 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
           <> El recuadro azul marca el <strong>mejor vuelo</strong> (mejor relación precio/calidad),
           que puede no ser el más barato.</>
         )}
-        {" "}Íconos por celda: <strong>✓</strong> = precio vendible verificado · <strong style={{ color: "var(--accent)" }}>★</strong> = oportunidad (precio anormalmente bajo para esta ventana) · <strong>directo/1e/2e</strong> = escalas · 🌙 = vuelo nocturno · ⚠ = autoconexión.
-        {" "}Celdas <strong>·</strong> = no calculadas (fuera del top verificado) · <strong>—</strong> = sin vuelos.
+        {" "}Más oscuro = más barato; el anillo marca el mínimo. <strong>~</strong> = precio de referencia estimado (se confirma al elegir) · <strong>★</strong> = oportunidad · <strong>directo/1e/2e</strong> = escalas · 🌙 = nocturno · ⚠ = autoconexión · la última fila y columna muestran el mínimo por duración y por fecha.
+        {" "}Celdas <strong>·</strong> = no calculadas · <strong>—</strong> = sin vuelos.
       </p>
       )}
     </div>

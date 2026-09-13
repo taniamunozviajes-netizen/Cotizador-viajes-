@@ -12,8 +12,9 @@
  * motor determinista; acá solo se pinta. Clic en una opción → búsqueda real (onPick).
  */
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import PriceChart from "./PriceChart";
+import { alternativesFor, buildComparison, type WinnerColumn } from "@/lib/quote/comparison";
 import type { DestinationRanking, ResearchChampion, ResearchDisplay } from "@/lib/quote/researchPool";
 import type { BudgetSnapshot } from "@/lib/quote/researchBudget";
 import type { DirectorMetric } from "@/lib/quote/researchDirector";
@@ -56,12 +57,6 @@ interface Props {
   loading: boolean;
   /** Clic en una combinación → búsqueda real de esa ruta/fechas. */
   onPick?: (d: ResearchDisplay) => void;
-  /** Refinamiento conversacional: el vendedor pide un ajuste y se re-corre el research. */
-  onRefine?: (phrase: string) => void;
-  /** Hilo de refinamiento (turnos usuario/bot), lo maneja el contenedor. */
-  refineThread?: RefineTurn[];
-  /** true mientras se re-corre por un refinamiento. */
-  refining?: boolean;
 }
 
 function usd(n: number) {
@@ -83,113 +78,163 @@ function stopsLabel(stops: number): string {
   return stops === 0 ? "Directo" : stops === 1 ? "1 escala" : `${stops} escalas`;
 }
 
-/** Datos de hotel/total para la tarjeta de campeón (Fase 1). */
-interface HotelExtra {
-  hotelName: string;
-  stars: number | null;
-  totalUsd: number | null;
-  currencyNote?: string;
+const COLUMN_LABEL: Record<WinnerColumn, string> = {
+  total: "más barato",
+  flight: "vuelo más barato",
+  duration: "más rápido",
+  stops: "menos escalas",
+  hotel: "mejor hotel",
+};
+
+function shortDate(d?: string): string {
+  if (!d) return "—";
+  const [, m, day] = d.split("-").map(Number);
+  const months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  return `${day} ${months[m - 1]}`;
 }
 
-/** Tarjeta de una combinación (desde el candidato scoreado + su presentación). */
-function ComboCard({
-  priceUsd,
-  deltaUsd,
-  display,
-  onPick,
-  emphasis,
-  hotel,
-  opportunity,
-}: {
-  priceUsd: number;
-  deltaUsd?: number;
-  display?: ResearchDisplay;
-  onPick?: (d: ResearchDisplay) => void;
-  emphasis?: boolean;
-  /** Hotel representativo + total vuelo+hotel (solo campeones, Fase 1). */
-  hotel?: HotelExtra | null;
-  /** true si el total es una oportunidad vs. los demás (★). */
-  opportunity?: boolean;
-}) {
+/**
+ * Comparación por destino como TABLA: comparar es alinear columnas. Cada columna marca
+ * su ganador; el delta contra el más barato evita restar; las alternativas de cada
+ * destino se despliegan como filas anidadas con las mismas columnas.
+ */
+function ComparisonTable({ data, onPick }: { data: ResearchResponse; onPick?: (d: ResearchDisplay) => void }) {
+  const { rows, winners } = buildComparison(data.champions);
+  const [open, setOpen] = useState<string | null>(null);
+  const win = (col: WinnerColumn, dest: string) => (winners[col] === dest ? "is-win" : "");
+  const head = (col: WinnerColumn, label: string, num = true) => (
+    <th className={num ? "num" : undefined}>
+      {label}
+      {winners[col] && <span className="cmp-win-label">{COLUMN_LABEL[col]}</span>}
+    </th>
+  );
+  const anyHotel = rows.some((r) => r.hotelName);
+  const best = rows[0];
+  const fastest = rows.find((r) => r.destination === winners.duration);
+
   return (
-    <div
-      style={{
-        border: `1px solid ${opportunity ? "var(--accent)" : emphasis ? "var(--accent-border)" : "var(--border)"}`,
-        borderRadius: 12,
-        padding: "10px 12px",
-        background: emphasis ? "var(--surface)" : "var(--surface-2)",
-        display: "flex",
-        flexDirection: "column",
-        gap: 4,
-        minWidth: 0,
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 17, fontWeight: 700, color: "var(--text)" }}>{usd(priceUsd)}</span>
-        {typeof deltaUsd === "number" && deltaUsd > 0 && (
-          <span style={{ fontSize: 11, color: "var(--warn)" }}>+{usd(deltaUsd)} vs la más barata</span>
-        )}
-        <span
-          className="badge"
-          title="Precio vendible verificado"
-          style={{ background: "var(--success-soft)", color: "var(--success)" }}
-        >
-          confirmado
-        </span>
-        {opportunity && (
-          <span
-            className="badge"
-            title="Precio anormalmente bajo vs. los demás destinos comparados"
-            style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
-          >
-            ★ oportunidad
-          </span>
-        )}
-      </div>
-      {hotel && (
-        <div style={{ fontSize: 12, color: "var(--text-2)" }}>
-          {hotel.totalUsd != null ? (
+    <div className="cmp">
+      {best && rows.length > 1 && (
+        <p className="cmp-summary">
+          <b>{best.destination}</b> es el más barato{anyHotel && best.includesHotel ? " con hotel" : ""}
+          {best.stops === 0 ? " y directo" : ""}.
+          {fastest && fastest.destination !== best.destination && fastest.durationMinutes != null && best.durationMinutes != null && (
             <>
-              <strong style={{ color: "var(--text)" }}>Total vuelo+hotel: {usd(hotel.totalUsd)}</strong>
-              {" · "}
+              {" "}
+              {fastest.destination} es {fmtDur(best.durationMinutes - fastest.durationMinutes)} más rápido pero cuesta +
+              {usd(fastest.deltaUsd)}.
             </>
-          ) : null}
-          🏨 {hotel.hotelName}
-          {hotel.stars ? ` (${hotel.stars}★)` : ""}
-          {hotel.currencyNote ? ` — ${hotel.currencyNote}` : ""}
-        </div>
+          )}
+        </p>
       )}
-      <div style={{ fontSize: 12, color: "var(--text-2)" }}>
-        {stopsLabel(display?.stops ?? 0)} · {fmtDur(display?.durationMinutes ?? null)}
-        {display?.provider ? ` · ${display.provider}` : ""}
+      <div className="ws-table-wrap cmp-wrap">
+        <table className="ws-table cmp-table">
+          <thead>
+            <tr>
+              <th>Destino</th>
+              {head("total", anyHotel ? "Total vuelo + hotel" : "Total")}
+              <th className="num">Δ vs mejor</th>
+              {head("flight", "Vuelo")}
+              {anyHotel && head("hotel", "Hotel", false)}
+              {head("stops", "Escalas", false)}
+              {head("duration", "Duración ida")}
+              <th>Salida</th>
+              <th aria-label="Acciones" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const champion = data.champions.find((c) => c.destination === r.destination);
+              const alts = alternativesFor(r.destination, data.byDestination, champion?.scored.candidate.id);
+              const isOpen = open === r.destination;
+              return (
+                <Fragment key={r.destination}>
+                  <tr className={isOpen ? "is-open" : undefined}>
+                    <td className="strong">
+                      {r.destination}
+                      {r.opportunity && <span className="cmp-flag" title="Total anormalmente bajo vs. los demás destinos">oportunidad</span>}
+                    </td>
+                    <td className={`num strong ${win("total", r.destination)}`}>{usd(r.totalUsd)}</td>
+                    <td className="num">{r.deltaUsd > 0 ? `+${usd(r.deltaUsd)}` : "—"}</td>
+                    <td className={`num ${win("flight", r.destination)}`}>{usd(r.flightUsd)}</td>
+                    {anyHotel && (
+                      <td className={win("hotel", r.destination)}>
+                        {r.hotelName ? (
+                          <>
+                            {r.hotelName}
+                            {r.hotelStars ? ` · ${r.hotelStars}★` : ""}
+                            {r.hotelUsd != null && <span className="cmp-sub"> {usd(r.hotelUsd)}</span>}
+                          </>
+                        ) : (
+                          <span className="cmp-sub">sin hotel</span>
+                        )}
+                      </td>
+                    )}
+                    <td className={win("stops", r.destination)}>{stopsLabel(r.stops).toLowerCase()}</td>
+                    <td className={`num ${win("duration", r.destination)}`}>{fmtDur(r.durationMinutes)}</td>
+                    <td>
+                      {shortDate(r.departureDate)}
+                      {r.nights ? ` · ${r.nights} n` : ""}
+                    </td>
+                    <td className="actions">
+                      {alts.length > 0 && (
+                        <button
+                          type="button"
+                          className="ws-btn quiet"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpen(isOpen ? null : r.destination)}
+                        >
+                          {isOpen ? "Ocultar" : `+${alts.length}`}
+                        </button>
+                      )}
+                      {onPick && r.display && (
+                        <button type="button" className="ws-btn" onClick={() => onPick(r.display as ResearchDisplay)}>
+                          Ver vuelos
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {isOpen &&
+                    alts.map((alt) => (
+                      <tr key={alt.id} className="cmp-alt">
+                        <td className="cmp-sub">alternativa</td>
+                        <td className="num cmp-sub">—</td>
+                        <td className="num">{alt.deltaUsd > 0 ? `+${usd(alt.deltaUsd)}` : "—"}</td>
+                        <td className="num">{usd(alt.flightUsd)}</td>
+                        {anyHotel && <td />}
+                        <td>{stopsLabel(alt.stops).toLowerCase()}</td>
+                        <td className="num">{fmtDur(alt.durationMinutes)}</td>
+                        <td>
+                          {shortDate(alt.display?.departureDate)}
+                          {alt.display?.nights ? ` · ${alt.display.nights} n` : ""}
+                        </td>
+                        <td className="actions">
+                          {onPick && alt.display && (
+                            <button type="button" className="ws-btn quiet" onClick={() => onPick(alt.display as ResearchDisplay)}>
+                              Ver vuelos
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-      {display?.departureDate && (
-        <div style={{ fontSize: 12, color: "var(--text-3)", fontFeatureSettings: '"tnum"' }}>
-          {display.origin ? `${display.origin} → ${display.destinationAirport} · ` : ""}
-          {display.departureDate}
-          {display.returnDate ? ` → ${display.returnDate}` : ""}
-          {display.nights ? ` · ${display.nights} noches` : ""}
-        </div>
-      )}
-      {onPick && display && (
-        <button type="button" className="sm secondary" onClick={() => onPick(display)} style={{ alignSelf: "flex-start" }}>
-          Ver esta combinación
-        </button>
+      {rows.some((r) => r.note) && <p className="cmp-note">{rows.filter((r) => r.note).map((r) => `${r.destination}: ${r.note}`).join(" · ")}</p>}
+      {rows.length > 5 && (
+        <PriceChart
+          title="Total por destino (USD)"
+          items={rows.map((r) => ({ label: r.destination, usd: r.totalUsd, note: stopsLabel(r.stops).toLowerCase() }))}
+        />
       )}
     </div>
   );
 }
 
-export default function ResearchResults({ data, loading, onPick, onRefine, refineThread = [], refining = false }: Props) {
-  const [refinePhrase, setRefinePhrase] = useState("");
-
-  function submitRefine(phrase?: string) {
-    const p = (phrase ?? refinePhrase).trim();
-    if (!p || !onRefine || refining) return;
-    onRefine(p);
-    setRefinePhrase("");
-  }
-
+export default function ResearchResults({ data, loading, onPick }: Props) {
   if (loading) {
     return (
       <div className="card pad" style={{ marginBottom: 16 }}>
@@ -222,158 +267,8 @@ export default function ResearchResults({ data, loading, onPick, onRefine, refin
         </p>
       ) : (
         <>
-          {/* 1) Campeones: el mejor de cada destino, lado a lado. */}
-          <div style={{ padding: "0 2px 6px" }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-2)" }}>
-              Campeón por destino
-            </span>
-            <span className="hint" style={{ fontSize: 11, color: "var(--text-3)", marginLeft: 8 }}>
-              ordenados por precio (no se mezclan destinos en un solo ranking)
-            </span>
-          </div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: 12,
-              padding: "0 2px 14px",
-            }}
-          >
-            {champions.map((c: ResearchChampion) => (
-              <div key={c.destination} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>{c.destination}</div>
-                <ComboCard
-                  priceUsd={c.scored.candidate.priceUsd}
-                  display={c.display}
-                  onPick={onPick}
-                  emphasis
-                  hotel={
-                    c.hotel
-                      ? {
-                          hotelName: c.hotel.hotelName,
-                          stars: c.hotel.stars,
-                          totalUsd: c.totalUsd ?? null,
-                          currencyNote: c.currencyNote,
-                        }
-                      : null
-                  }
-                  opportunity={c.opportunity}
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* Recurso gráfico: campeones por destino (números reales, fundamenta a la IA). */}
-          {champions.length > 1 && (
-            <div style={{ padding: "0 2px 14px" }}>
-              <PriceChart
-                title={champions.some((c) => c.totalUsd != null && c.hotel?.priceUsd != null) ? "Campeón por destino — total vuelo+hotel (USD)" : "Campeón por destino (USD)"}
-                items={champions.map((c: ResearchChampion) => ({
-                  label: c.destination + (c.opportunity ? " ★" : ""),
-                  usd: c.totalUsd ?? c.scored.candidate.priceUsd,
-                  note:
-                    (c.hotel?.priceUsd != null ? "vuelo+hotel · " : "") +
-                    `${(c.display?.stops ?? c.scored.candidate.stops ?? 0) === 0 ? "directo" : `${c.display?.stops ?? c.scored.candidate.stops} esc.`}`,
-                }))}
-              />
-            </div>
-          )}
-
-          {/* 2) Por destino: cada uno con su propio ranking (top opciones). */}
-          {byDestination.map((d: DestinationRanking) => {
-            const top = d.ranking.ranked.slice(0, 3);
-            return (
-              <div key={d.destination} style={{ borderTop: "1px solid var(--border)", padding: "12px 2px" }}>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>{d.destination}</span>
-                  <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-                    {d.ranking.consideredCount} opción(es){d.bestOverallUsd != null ? ` · desde ${usd(d.bestOverallUsd)}` : ""}
-                  </span>
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-                    gap: 10,
-                  }}
-                >
-                  {top.map((sc) => (
-                    <ComboCard
-                      key={sc.candidate.id}
-                      priceUsd={sc.candidate.priceUsd}
-                      deltaUsd={sc.deltaVsCheapestUsd}
-                      display={d.display[sc.candidate.id]}
-                      onPick={onPick}
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+          <ComparisonTable data={data} onPick={onPick} />
         </>
-      )}
-
-      {/* Chat con el bot: preguntá qué conviene (la IA analiza) o pedí un ajuste (re-corre).
-          Se muestra SIEMPRE (incluso si el ajuste dejó el resultado vacío, para poder aflojar). */}
-      {onRefine && (
-        <div style={{ borderTop: "1px solid var(--border)", padding: "12px 2px 4px", display: "flex", flexDirection: "column", gap: 8 }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-2)" }}>Preguntá o ajustá con el bot</span>
-          {!nothing && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {["¿Qué me conviene?", "¿Cuál recomendás?", "Compará las opciones"].map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  className="chip"
-                  onClick={() => submitRefine(q)}
-                  disabled={refining}
-                  style={{ fontSize: 12, cursor: refining ? "default" : "pointer" }}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          )}
-          {refineThread.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {refineThread.map((turn, i) => (
-                <div
-                  key={i}
-                  style={{
-                    alignSelf: turn.role === "user" ? "flex-end" : "flex-start",
-                    maxWidth: "85%",
-                    borderRadius: 12,
-                    padding: "6px 10px",
-                    fontSize: 13,
-                    background: turn.role === "user" ? "var(--accent-soft, var(--surface-2))" : "var(--surface-2)",
-                    color: "var(--text)",
-                    border: "1px solid var(--border)",
-                  }}
-                >
-                  {turn.text}
-                </div>
-              ))}
-            </div>
-          )}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input
-              type="text"
-              value={refinePhrase}
-              onChange={(e) => setRefinePhrase(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submitRefine()}
-              placeholder="Ej.: ¿qué me conviene? · bajá a USD 4000 · sin escalas · una semana antes · sumá FCO"
-              style={{ flex: 1, minWidth: 220 }}
-              aria-label="Preguntá o ajustá para el bot"
-              disabled={refining}
-            />
-            <button type="button" onClick={() => submitRefine()} disabled={refining || !refinePhrase.trim()}>
-              {refining ? "Pensando…" : "Enviar"}
-            </button>
-          </div>
-          <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-            Preguntá qué conviene (la IA analiza) o pedí un ajuste: presupuesto, escalas, escalas largas, nocturnos, autoconexión, noches, fechas (± días), sumar/sacar destino.
-          </span>
-        </div>
       )}
 
       {/* Traza + presupuesto: transparencia de qué hizo el research (solo Fase 1 flat). */}
