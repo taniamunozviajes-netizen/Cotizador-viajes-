@@ -20,6 +20,8 @@ interface Props {
   session: QuoteSessionV2;
   /** Hidrata la sesión con una cotización recuperada (el padre la migra a v2). */
   onRecover: (session: unknown) => void;
+  /** "card" = panel plegable (default); "panel" = contenido suelto, siempre abierto (popover). */
+  variant?: "card" | "panel";
 }
 
 /** Formatea USD sin decimales (mismo criterio que el resto de la UI). */
@@ -33,7 +35,8 @@ function shortDate(iso: string): string {
   return iso.slice(0, 10);
 }
 
-export default function SavedQuotes({ session, onRecover }: Props) {
+export default function SavedQuotes({ session, onRecover, variant = "card" }: Props) {
+  const isPanel = variant === "panel";
   const [quotes, setQuotes] = useState<SavedQuoteSummary[]>([]);
   const [label, setLabel] = useState("");
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -117,7 +120,8 @@ export default function SavedQuotes({ session, onRecover }: Props) {
   }
 
   return (
-    <div className="card flush">
+    <div className={isPanel ? "ws-saved" : "card flush"}>
+      {!isPanel && (
       <div className="card-head">
         <div className="title">
           <h2>Cotizaciones guardadas</h2>
@@ -132,9 +136,10 @@ export default function SavedQuotes({ session, onRecover }: Props) {
           {open ? "Ocultar" : "Ver / guardar"}
         </button>
       </div>
+      )}
 
-      {open && (
-        <div style={{ padding: 16 }}>
+      {(open || isPanel) && (
+        <div style={{ padding: isPanel ? 0 : 16 }}>
           {/* Guardar la sesión en curso */}
           <div className="btn-row" style={{ marginTop: 0, marginBottom: 12 }}>
             <input

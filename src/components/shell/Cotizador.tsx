@@ -1,0 +1,192 @@
+"use client";
+
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useSearchController } from "@/app/useSearchController";
+import CopilotPane from "./CopilotPane";
+import QuotePane from "./QuotePane";
+import TopBar from "./TopBar";
+import Workspace from "./Workspace";
+import {
+  initialLayout,
+  layoutFor,
+  layoutReducer,
+  parseLayout,
+  type LayoutState,
+  type Preset,
+} from "@/lib/ui/layout";
+import { matchShortcut, shortcutKeys } from "@/lib/ui/shortcuts";
+import { isMac } from "@/lib/ui/platform";
+import { useTheme } from "@/lib/ui/useTheme";
+import { activeOption } from "@/lib/quote/v2/selectors";
+import { intentTokens } from "./TopBar";
+
+const LAYOUT_KEY = "to-layout";
+
+/** Ancho del viewport, actualizado al redimensionar. 1440 en el servidor. */
+function useViewportWidth(): number {
+  const [w, setW] = useState(1440);
+  useEffect(() => {
+    const read = () => setW(window.innerWidth);
+    read();
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
+  return w;
+}
+
+function isEditable(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+}
+
+interface Props {
+  /** Cotización guardada a abrir (ruta /cotizacion/[id]). */
+  quoteId?: string;
+}
+
+/**
+ * Raíz del workspace de 3 zonas: Copiloto | Workspace | Cotización.
+ * Orquesta el controlador de búsqueda, la máquina de layout (presets persistidos),
+ * los atajos de teclado y el tema.
+ */
+export default function Cotizador({ quoteId }: Props) {
+  const c = useSearchController();
+  const vw = useViewportWidth();
+  const { theme, toggleTheme } = useTheme();
+  const [mac, setMac] = useState(false);
+  useEffect(() => setMac(isMac()), []);
+
+  // --- layout persistido -----------------------------------------------------
+  const [layoutState, dispatchLayout] = useReducer(layoutReducer, undefined, initialLayout);
+  const layoutReady = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LAYOUT_KEY);
+      if (raw) {
+        const parsed = parseLayout(JSON.parse(raw));
+        dispatchLayout({ type: "SET_PRESET", preset: parsed.preset });
+        if (parsed.copilot) dispatchLayout({ type: "SET_PANE", pane: "copilot", state: parsed.copilot });
+        if (parsed.quote) dispatchLayout({ type: "SET_PANE", pane: "quote", state: parsed.quote });
+      }
+    } catch {
+      /* layout por defecto */
+    }
+    layoutReady.current = true;
+  }, []);
+  useEffect(() => {
+    if (!layoutReady.current) return;
+    try {
+      const { preset, copilot, quote } = layoutState as LayoutState;
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ preset, copilot, quote }));
+    } catch {
+      /* sin persistencia */
+    }
+  }, [layoutState]);
+
+  const layout = layoutFor(layoutState, vw);
+
+  // --- cotización guardada por ruta -------------------------------------------
+  const [loadedLabel, setLoadedLabel] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const { recoverSession } = c;
+  useEffect(() => {
+    if (!quoteId) return;
+    let alive = true;
+    fetch(`/api/quote/${encodeURIComponent(quoteId)}`, { cache: "no-store" })
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok || !data.quote) throw new Error(data?.error?.message ?? "No se encontró la cotización.");
+        if (!alive) return;
+        recoverSession(data.quote.session);
+        setLoadedLabel(data.quote.label);
+      })
+      .catch((e) => alive && setLoadError(e instanceof Error ? e.message : "No se pudo abrir la cotización."));
+    return () => {
+      alive = false;
+    };
+  }, [quoteId, recoverSession]);
+
+  // --- pedidos entre zonas ------------------------------------------------------
+  const [searchRequest, setSearchRequest] = useState(0);
+  const focusCopilot = useCallback(() => {
+    if (layout.copilot.state === "rail") dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: "rail" });
+    // Espera al render del panel abierto (setTimeout y no rAF: rAF no corre con la
+    // pestaña en segundo plano).
+    window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(".ws-copilot textarea, .ws-copilot input[type=text]");
+      el?.focus();
+    }, 30);
+  }, [layout.copilot.state]);
+
+  // --- atajos -------------------------------------------------------------------
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = matchShortcut(e, { mac, inInput: isEditable(e.target) });
+      if (!action) return;
+      switch (action) {
+        case "preset.balanced":
+        case "preset.research":
+        case "preset.converse":
+        case "preset.build":
+          dispatchLayout({ type: "SET_PRESET", preset: action.slice(7) as Preset });
+          break;
+        case "workspace.full":
+          dispatchLayout({ type: "TOGGLE_FULL" });
+          break;
+        case "copilot.focus":
+          focusCopilot();
+          break;
+        case "copilot.toggle":
+          dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state });
+          break;
+        case "escape":
+          // Cierra el copiloto si está flotando encima; lo demás maneja su propio Esc.
+          if (layout.copilot.state === "overlay") dispatchLayout({ type: "SET_PANE", pane: "copilot", state: "rail" });
+          return; // no bloquea el Esc de popovers
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mac, focusCopilot, layout.copilot.state]);
+
+  const option = activeOption(c.session);
+  const quoteLabel =
+    loadedLabel ??
+    c.session.clientName ??
+    (c.session.intent.route?.destinations?.length ? intentTokens(c.session)[0] : "Nueva cotización");
+
+  const columns = `${layout.copilot.width}px minmax(0, 1fr) ${layout.quote.width}px`;
+
+  return (
+    <div className="ws-root" data-client-mode={c.session.clientMode || undefined}>
+      <TopBar
+        session={c.session}
+        quoteLabel={option.label !== "A" ? `${quoteLabel} · ${option.label}` : quoteLabel}
+        preset={layoutState.preset}
+        onPreset={(p) => dispatchLayout({ type: "SET_PRESET", preset: p })}
+        activity={c.activity}
+        busy={c.busy}
+        onCancel={() => c.cancel()}
+        onEditSearch={() => setSearchRequest((n) => n + 1)}
+        onRecover={c.recoverSession}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        mac={mac}
+      />
+
+      {loadError && <div className="error ws-load-error">{loadError}</div>}
+
+      <div className="ws-body" style={{ gridTemplateColumns: columns }}>
+        <CopilotPane
+          c={c}
+          pane={layout.copilot}
+          onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state })}
+          toggleKeys={shortcutKeys("copilot.toggle", mac)}
+        />
+        <Workspace c={c} mode={layout.workspaceMode} searchRequest={searchRequest} />
+        <QuotePane c={c} pane={layout.quote} onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "quote", current: layout.quote.state })} />
+      </div>
+    </div>
+  );
+}

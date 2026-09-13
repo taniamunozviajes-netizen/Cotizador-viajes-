@@ -1,0 +1,222 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import DiscoveryGrid from "@/components/DiscoveryGrid";
+import FlightCalendar from "@/components/FlightCalendar";
+import FlightMatrix from "@/components/FlightMatrix";
+import FlightResults from "@/components/FlightResults";
+import HotelResults from "@/components/HotelResults";
+import ResearchResults from "@/components/ResearchResults";
+import ResearchRunner from "@/components/ResearchRunner";
+import ScoringPanel from "@/components/ScoringPanel";
+import SearchForm from "@/components/SearchForm";
+import { IconSearch } from "@/components/icons";
+import type { SearchController } from "@/app/useSearchController";
+import type { WorkspaceMode } from "@/lib/ui/layout";
+import { shortDay } from "@/lib/quote/v2/items";
+import { flightDates } from "@/lib/quote/package";
+
+export type WorkspaceTab = "search" | "destinations" | "dates" | "flights" | "hotels";
+
+interface Props {
+  c: SearchController;
+  mode: WorkspaceMode;
+  /** Pedido externo de mostrar el formulario (clic en los tokens de la barra). */
+  searchRequest: number;
+}
+
+/** Pestaña que corresponde a los datos que acaban de llegar (la más "adelante" del embudo). */
+function tabForData(c: SearchController): WorkspaceTab | null {
+  if (c.flights.length > 0 || (c.flightLoading && !c.calendar && !c.discovery && !c.matrix)) return "flights";
+  if (c.discovery || c.matrix || c.calendar) return "dates";
+  if (c.research || c.researchStreaming) return "destinations";
+  if (c.hotels.length > 0) return "hotels";
+  return null;
+}
+
+/**
+ * Workspace central: un mismo espacio con modos, no páginas. Las pestañas siguen el
+ * embudo de decisión (Destinos → Fechas → Vuelos → Hoteles) y muestran debajo lo que
+ * ya está elegido. "Búsqueda" es el formulario manual.
+ *
+ * Cambio de pestaña automático: cuando llegan resultados se muestra su pestaña, SALVO
+ * que el vendedor haya cambiado de pestaña a mano desde que lanzó esa búsqueda.
+ */
+export default function Workspace({ c, mode, searchRequest }: Props) {
+  const [tab, setTab] = useState<WorkspaceTab>(() => tabForData(c) ?? "search");
+  // Época de búsqueda en la que el vendedor eligió pestaña a mano.
+  const touchedEpoch = useRef<number>(-1);
+
+  const dataTab = tabForData(c);
+  useEffect(() => {
+    if (!dataTab) return;
+    if (touchedEpoch.current === c.searchEpoch) return;
+    setTab(dataTab);
+  }, [dataTab, c.searchEpoch]);
+
+  useEffect(() => {
+    if (searchRequest > 0) setTab("search");
+  }, [searchRequest]);
+
+  function pick(t: WorkspaceTab) {
+    touchedEpoch.current = c.searchEpoch;
+    setTab(t);
+  }
+
+  const destCount = c.session.intent.route?.destinations?.length ?? 0;
+  const showDestinations = destCount >= 2 || Boolean(c.research) || c.researchStreaming;
+  const flight = c.selectedFlight;
+  const fd = flight ? flightDates(flight) : null;
+
+  const tabs: { id: WorkspaceTab; label: string; sub: string; hidden?: boolean }[] = [
+    { id: "destinations", label: "Destinos", hidden: !showDestinations, sub: c.research ? `${c.research.champions.length} comparados` : c.researchStreaming ? "comparando…" : `${destCount} destinos` },
+    {
+      id: "dates",
+      label: "Fechas",
+      sub: fd?.start ? `${shortDay(fd.start)}${fd.nights ? ` · ${fd.nights} n` : ""}` : c.discovery || c.matrix || c.calendar ? "grilla lista" : "—",
+    },
+    {
+      id: "flights",
+      label: "Vuelos",
+      sub: flight ? `${flight.outbound.carrier} ✓` : c.flights.length ? `${c.flights.length} opciones` : c.flightLoading ? "buscando…" : "—",
+    },
+    {
+      id: "hotels",
+      label: "Hoteles",
+      sub: c.selectedHotel ? `${c.selectedHotel.hotelName} ✓` : c.hotels.length ? `${c.hotels.length} opciones` : "—",
+    },
+  ];
+  const visibleTabs = tabs.filter((t) => !t.hidden);
+  const activeTab = tab === "destinations" && !showDestinations ? "search" : tab;
+
+  const selectedPair = flight?.inbound && fd ? { start: fd.start, end: fd.end } : null;
+
+  return (
+    <main className="ws-pane ws-workspace" data-mode={mode} aria-label="Workspace">
+      <div className="ws-tabs-bar">
+        <div className="ws-tabs" role="tablist" aria-label="Modo del workspace">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "search"}
+            className="ws-tab ws-tab-search"
+            onClick={() => pick("search")}
+          >
+            <IconSearch size={15} />
+            <span className="ws-tab-label">Búsqueda</span>
+          </button>
+          {visibleTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.id}
+              className="ws-tab"
+              onClick={() => pick(t.id)}
+            >
+              <span className="ws-tab-label">{t.label}</span>
+              <span className="ws-tab-sub">{t.sub}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="ws-workspace-body">
+        {c.error && <div className="error">{c.error}</div>}
+        {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
+
+        {/* Los paneles quedan MONTADOS y se ocultan: cambiar de pestaña no pierde el
+            formulario a medio llenar, los filtros ni el scroll. */}
+        <section className="ws-search-panel" role="tabpanel" hidden={activeTab !== "search"}>
+          <SearchForm loading={c.flightLoading} onSearch={c.searchFlights} prefill={c.prefill} />
+        </section>
+
+        <section role="tabpanel" hidden={activeTab !== "destinations"}>
+            <ResearchRunner
+              steps={c.researchSteps}
+              streaming={c.researchStreaming}
+              stoppedBy={c.researchStoppedBy}
+              plan={c.researchPlan}
+              metric={c.research?.metric ?? null}
+            />
+            <ResearchResults
+              data={c.research}
+              loading={c.researchLoading && !c.researchStreaming}
+              onPick={c.pickResearchCell}
+              onRefine={c.handleRefine}
+              refineThread={c.refineThread}
+              refining={c.researchLoading || c.researchChatBusy}
+            />
+        </section>
+
+        <section role="tabpanel" hidden={activeTab !== "dates"}>
+            {c.calendar && (
+              <FlightCalendar calendar={c.calendar} selectedDate={fd?.start} onPick={c.pickCalendarDay} />
+            )}
+            {c.discovery && (
+              <DiscoveryGrid
+                grid={c.discovery}
+                selected={selectedPair ? { departureDate: selectedPair.start, returnDate: selectedPair.end } : undefined}
+                onPick={c.pickDiscoveryCell}
+              />
+            )}
+            {c.matrix && (
+              <FlightMatrix
+                matrix={c.matrix}
+                selected={selectedPair ? { outboundDate: selectedPair.start, returnDate: selectedPair.end } : undefined}
+                onPick={c.pickMatrixCell}
+              />
+            )}
+            {!c.calendar && !c.discovery && !c.matrix && (
+              <div className="ws-empty">
+                <p className="ws-empty-title">Sin grilla de fechas</p>
+                <p className="ws-empty-text">
+                  Pedí una búsqueda flexible (modo calendario) para ver precios por fecha de salida y duración.
+                </p>
+              </div>
+            )}
+        </section>
+
+        <section role="tabpanel" hidden={activeTab !== "flights"}>
+            {c.refLoading && <p className="ws-info">Sumando precios de referencia (Google Flights)… los reservables ya están abajo.</p>}
+            {c.flightLoading && c.flights.length === 0 && <p className="ws-info">Buscando vuelos…</p>}
+            {!c.flightLoading && c.flightSearched && c.flights.length === 0 && (
+              <div className="ws-empty">
+                <p className="ws-empty-title">No se encontraron vuelos</p>
+                <p className="ws-empty-text">Probá otras fechas, otros aeropuertos, o revisá los filtros.</p>
+              </div>
+            )}
+            {!c.flightSearched && !c.flightLoading && (
+              <div className="ws-empty">
+                <p className="ws-empty-title">Todavía no buscaste vuelos</p>
+                <p className="ws-empty-text">Contale el viaje al copiloto o usá la pestaña Búsqueda.</p>
+              </div>
+            )}
+            <ScoringPanel
+              results={c.flights}
+              hotel={c.selectedHotel}
+              onSelect={c.selectFlight}
+              profile={c.session.intent.preferences}
+            />
+            <FlightResults
+              results={c.flights}
+              selectedId={c.selectedFlight?.id}
+              onSelect={c.selectFlight}
+              onLoadBookingOptions={c.loadBookingOptions}
+            />
+        </section>
+
+        <section role="tabpanel" hidden={activeTab !== "hotels"}>
+          <HotelResults
+            loading={c.hotelLoading}
+            rates={c.hotels}
+            selectedId={c.selectedHotel?.id}
+            defaultMarkup={c.globalMarkup}
+            onSearch={c.searchHotels}
+            onSelect={c.selectHotel}
+          />
+        </section>
+      </div>
+    </main>
+  );
+}

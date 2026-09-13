@@ -1,0 +1,743 @@
+"use client";
+
+/**
+ * Controlador de búsqueda del cotizador: TODO el estado y los handlers de vuelos,
+ * grilla, research y hoteles que antes vivían en `page.tsx`. Se extrajo sin cambiar
+ * el comportamiento (F2 del rediseño), con dos agregados:
+ *
+ *  - Cancelación real: cada tipo de operación (vuelos, research, hoteles) tiene su
+ *    AbortController. Lanzar una nueva cancela la anterior del mismo tipo, y
+ *    `cancel()` corta todo (botón "Detener"). Antes no había forma de cortar una
+ *    operación paga de ~50 s.
+ *  - `searchEpoch`: se incrementa al lanzar cualquier búsqueda. El workspace lo usa
+ *    para saber si puede cambiar de pestaña solo cuando llegan resultados.
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FlightFormValues } from "@/components/SearchForm";
+import type { ResearchResponse, RefineTurn } from "@/components/ResearchResults";
+import type { HotelFormValues } from "@/components/HotelResults";
+import type { ResearchStep, DirectorPlan } from "@/lib/quote/researchDirector";
+import { refineIntent } from "@/lib/quote/refineIntent";
+import { useQuote } from "@/lib/quote/context";
+import { planSearch } from "@/lib/quote/planSearch";
+import { planToFormValues } from "@/lib/quote/planToForm";
+import type { QuoteIntent } from "@/lib/quote/session";
+import type { ResearchDisplay } from "@/lib/quote/researchPool";
+import { itemFromFlight, itemFromHotel } from "@/lib/quote/v2/items";
+import { migrateSession } from "@/lib/quote/v2/migrate";
+import {
+  activeOption,
+  selectedFlight as selectedFlightOf,
+  selectedHotel as selectedHotelOf,
+} from "@/lib/quote/v2/selectors";
+import type { BookingOption, FlightResult } from "@/lib/flights/types";
+import type { MultiSearchResult } from "@/lib/flights/multiSearch";
+import type { FlightCalendarResult } from "@/lib/flights/calendar";
+import {
+  applyVerification,
+  type DiscoveryGrid as DiscoveryGridResult,
+  type VerifiedCell,
+} from "@/lib/flights/discovery";
+import type { FlightMatrixResult } from "@/lib/flights/matrix";
+import type { HotelRate } from "@/lib/hotels/types";
+
+/** Default de margen de agencia (base del QuoteSession y del panel de hoteles). */
+export const DEFAULT_MARKUP = 25;
+
+type OpKind = "flights" | "research" | "hotels";
+
+/** Toma el primer código IATA de un campo separado por comas. */
+function firstCode(s: string): string {
+  return (s.split(",")[0] ?? "").trim().toUpperCase();
+}
+
+/** Fusiona listas de vuelos, deduplica por id y ordena por precio ascendente. */
+function mergeFlights(a: FlightResult[], b: FlightResult[]): FlightResult[] {
+  const map = new Map<string, FlightResult>();
+  for (const r of [...a, ...b]) map.set(r.id, r);
+  return [...map.values()].sort((x, y) => x.price - y.price);
+}
+
+/** Suma días a una fecha YYYY-MM-DD (UTC) y devuelve YYYY-MM-DD. */
+function shiftDateStr(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Días entre dos fechas YYYY-MM-DD (para conservar el largo del viaje). */
+function daysBetween(a: string, b: string): number {
+  const [ay, am, ad] = a.split("-").map(Number);
+  const [by, bm, bd] = b.split("-").map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000);
+}
+
+async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const msg = data?.error?.message ?? "Ocurrió un error inesperado.";
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+/** true si el error viene de cancelar la operación (AbortController). */
+function isAbort(e: unknown): boolean {
+  return (e as { name?: string } | null)?.name === "AbortError";
+}
+
+export function useSearchController() {
+  const { session, dispatch } = useQuote();
+  const option = activeOption(session);
+  const selectedFlight = selectedFlightOf(session);
+  const selectedHotel = selectedHotelOf(session);
+  const globalMarkup = option.markupPercent;
+
+  // Un AbortController por tipo de operación (ver cabecera).
+  const aborters = useRef<Partial<Record<OpKind, AbortController>>>({});
+  const begin = useCallback((kind: OpKind): AbortSignal => {
+    aborters.current[kind]?.abort();
+    const c = new AbortController();
+    aborters.current[kind] = c;
+    return c.signal;
+  }, []);
+  const cancel = useCallback((kind?: OpKind) => {
+    const kinds: OpKind[] = kind ? [kind] : ["flights", "research", "hotels"];
+    for (const k of kinds) aborters.current[k]?.abort();
+  }, []);
+  useEffect(() => () => cancel(), [cancel]);
+  const [searchEpoch, setSearchEpoch] = useState(0);
+
+  // Elegir un vuelo/hotel lo agrega a la opción activa como ítem (modelo v2). El
+  // vuelo reemplaza al anterior; el hotel también en este flujo simple (1 hotel).
+  const selectFlight = useCallback(
+    (f: FlightResult | null) => {
+      if (!f) return dispatch({ type: "REMOVE_KIND", kind: "flight" });
+      const v = lastSearchRef.current;
+      const pax = v
+        ? { adults: v.adults, children: v.children, infantsInSeat: v.infantsInSeat, infantsOnLap: v.infantsOnLap }
+        : session.pax;
+      dispatch({ type: "SET_PAX", pax });
+      dispatch({ type: "ADD_ITEM", item: itemFromFlight(f, { pax, optionMarkup: option.markupPercent }) });
+    },
+    [dispatch, option.markupPercent, session.pax],
+  );
+  const selectHotel = useCallback(
+    (h: HotelRate | null) => {
+      if (!h) return dispatch({ type: "REMOVE_KIND", kind: "hotel" });
+      dispatch({
+        type: "ADD_ITEM",
+        mode: "replace-kind",
+        item: itemFromHotel(h, { search: session.hotelSearch, optionMarkup: option.markupPercent }),
+      });
+    },
+    [dispatch, option.markupPercent, session.hotelSearch],
+  );
+  // Recuperar una cotización guardada: reemplaza el estado entero (migrado a v2).
+  const recoverSession = useCallback(
+    (s: unknown) => dispatch({ type: "HYDRATE", session: migrateSession(s, DEFAULT_MARKUP) }),
+    [dispatch],
+  );
+  const setGlobalMarkup = useCallback(
+    (n: number) => dispatch({ type: "SET_OPTION_MARKUP", percent: n }),
+    [dispatch],
+  );
+
+  const [flightLoading, setFlightLoading] = useState(false);
+  const [refLoading, setRefLoading] = useState(false);
+  const [hotelLoading, setHotelLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Secuencia de búsqueda: invalida resultados de referencia de búsquedas viejas.
+  const searchSeq = useRef(0);
+  // Form usado en la última búsqueda de calendario (para re-buscar al elegir un día).
+  const calendarFormRef = useRef<FlightFormValues | null>(null);
+  // Contexto de la última búsqueda (pax, cabina, market) para resolver links de
+  // reserva de fuentes que re-ejecutan la búsqueda (gflights).
+  const lastSearchRef = useRef<FlightFormValues | null>(null);
+
+  // Prefill del SearchForm desde el brief interpretado por la IA (F3). Cuando el
+  // TripBrief planifica una búsqueda, prefila el form avanzado para "afinar a mano".
+  const [prefill, setPrefill] = useState<Partial<FlightFormValues> | undefined>(undefined);
+
+  // Research a lo ancho (comparar destinos). Separado del flujo de búsqueda simple.
+  const [research, setResearch] = useState<ResearchResponse | null>(null);
+  const [researchLoading, setResearchLoading] = useState(false);
+  // Fase 2: bot en vivo (pasos por SSE + causa de parada).
+  const [researchSteps, setResearchSteps] = useState<ResearchStep[]>([]);
+  const [researchStreaming, setResearchStreaming] = useState(false);
+  const [researchStoppedBy, setResearchStoppedBy] = useState<ResearchResponse["stoppedBy"] | null>(null);
+  // Hilo de refinamiento conversacional (chat) sobre el research.
+  const [refineThread, setRefineThread] = useState<RefineTurn[]>([]);
+  // Fase 3: orquestación ADAPTATIVA (la IA elige la próxima palanca). Opt-in, se
+  // recuerda para los refinamientos. No es default (se mide antes de promover).
+  const [researchDirected, setResearchDirected] = useState(false);
+  const [researchPlan, setResearchPlan] = useState<DirectorPlan | null>(null);
+  // Chat del research pensando una respuesta de análisis (no re-corre el bot).
+  const [researchChatBusy, setResearchChatBusy] = useState(false);
+
+  const [flights, setFlights] = useState<FlightResult[]>([]);
+  // true una vez que corrió al menos una búsqueda de vuelos (para distinguir
+  // "todavía no buscaste" de "buscaste y no hubo resultados").
+  const [flightSearched, setFlightSearched] = useState(false);
+  const [searchInfo, setSearchInfo] = useState<string | null>(null);
+  const [calendar, setCalendar] = useState<FlightCalendarResult | null>(null);
+  const [discovery, setDiscovery] = useState<DiscoveryGridResult | null>(null);
+  const [matrix, setMatrix] = useState<FlightMatrixResult | null>(null);
+  const [hotels, setHotels] = useState<HotelRate[]>([]);
+
+  // Proveedores RESERVABLES habilitados (Ignav + LiteAPI si está activo). Se
+  // resuelve del server (respeta el panel de configuración). Default: Ignav.
+  const bookableProvidersRef = useRef<string[]>(["ignav"]);
+  useEffect(() => {
+    fetch("/api/flights/providers", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { providers?: Array<{ id: string; bookable: boolean }> }) => {
+        const ids = (d.providers ?? []).filter((p) => p.bookable).map((p) => p.id);
+        if (ids.length) bookableProvidersRef.current = ids;
+      })
+      .catch(() => {});
+  }, []);
+
+  // Carga las opciones de reserva de un itinerario.
+  // - Ignav (reservable): solo con la referencia.
+  // - gflights (referencia): manda el contexto de búsqueda reconstruido desde el
+  //   itinerario (ruta/fechas) + la última búsqueda (pax/cabina/market), para que
+  //   el sidecar re-ejecute la búsqueda y resuelva los links reales de OTA.
+  async function loadBookingOptions(flight: FlightResult): Promise<BookingOption[]> {
+    const last = lastSearchRef.current;
+    const outSegs = flight.outbound.segments;
+    const search =
+      flight.provider === "gflights" && last
+        ? {
+            origin: outSegs[0]?.from,
+            destination: outSegs[outSegs.length - 1]?.to,
+            departureDate: (outSegs[0]?.departsAt ?? "").slice(0, 10),
+            returnDate: flight.inbound
+              ? (flight.inbound.segments[0]?.departsAt ?? "").slice(0, 10) || undefined
+              : undefined,
+            adults: last.adults,
+            children: last.children,
+            infantsInSeat: last.infantsInSeat,
+            infantsOnLap: last.infantsOnLap,
+            cabinClass: last.cabinClass,
+            maxStops: last.maxStops,
+            market: last.market,
+            currency: flight.currency,
+          }
+        : undefined;
+
+    const { options } = await postJson<{ options: BookingOption[] }>(
+      "/api/flights/booking-link",
+      { provider: flight.provider, ref: flight.providerRef ?? flight.ignavId, search },
+    );
+    return options;
+  }
+
+  // Grilla "mes × noches" en STREAMING (Fase 0): pinta la grilla de referencia
+  // apenas llega y va "encendiendo" las celdas confirmadas a medida que el server
+  // las verifica. Nunca un spinner que timeoutea. Lanza si el server manda `error`.
+  async function runDiscoveryStream(body: Record<string, unknown>, signal: AbortSignal) {
+    const res = await fetch("/api/flights/discovery?stream=true", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error?.message ?? "No se pudo armar la grilla.");
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop() ?? "";
+      for (const chunk of chunks) {
+        const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
+        const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+        if (!evLine || !dataLine) continue;
+        const event = evLine.slice(6).trim();
+        const payload = JSON.parse(dataLine.slice(5).trim());
+        if (event === "grid" || event === "result") {
+          setDiscovery(payload as DiscoveryGridResult);
+        } else if (event === "cell") {
+          // Superpone la celda confirmada sobre la grilla actual (recalcula agregados).
+          setDiscovery((prev) => (prev ? applyVerification(prev, [payload as VerifiedCell]) : prev));
+        } else if (event === "error") {
+          throw new Error(payload?.error?.message ?? "Error al armar la grilla.");
+        }
+      }
+    }
+  }
+
+  async function searchFlights(v: FlightFormValues) {
+    lastSearchRef.current = v; // contexto para resolver links de reserva
+    const seq = (searchSeq.current += 1); // invalida referencias pendientes
+    const signal = begin("flights");
+    setSearchEpoch((n) => n + 1);
+    setError(null);
+    setFlightLoading(true);
+    setRefLoading(false);
+    setFlights([]);
+    setSearchInfo(null);
+    setCalendar(null);
+    setDiscovery(null);
+    setMatrix(null);
+    const advanced = {
+      adults: v.adults,
+      children: v.children,
+      infantsInSeat: v.infantsInSeat,
+      infantsOnLap: v.infantsOnLap,
+      cabinClass: v.cabinClass,
+      maxStops: v.maxStops,
+      maxPrice: v.maxPrice === "" ? null : Number(v.maxPrice),
+      allowSelfTransfer: v.allowSelfTransfer,
+      // Punto de venta (Ignav): define región de tarifas y moneda.
+      market: v.market,
+    };
+    try {
+      if (v.mode === "calendar") {
+        // El calendario es de un solo aeropuerto: tomamos el primero de cada campo.
+        calendarFormRef.current = v; // para re-buscar al elegir un día/celda
+        if (v.roundTrip && v.calMode === "month") {
+          // Ida y vuelta, modo MES (ITA): ventana de salida × rango de noches.
+          // STREAMING: la grilla aparece progresivamente (Fase 0).
+          await runDiscoveryStream({
+            ...advanced,
+            origin: firstCode(v.origin),
+            destination: firstCode(v.destination),
+            departureDate: v.departureDate,
+            returnDate: v.returnDate || undefined,
+            startDate: v.departureDate,
+            windowDays: v.windowDays,
+            nightsMin: v.nightsMin,
+            nightsMax: v.nightsMax,
+          }, signal);
+        } else if (v.roundTrip && v.calMode === "matrix" && v.returnDate) {
+          // Ida y vuelta, modo MATRIZ ida×vuelta clásica (filas ida × columnas vuelta).
+          const result = await postJson<FlightMatrixResult>("/api/flights/matrix", {
+            ...advanced,
+            origin: firstCode(v.origin),
+            destination: firstCode(v.destination),
+            departureDate: v.departureDate,
+            returnDate: v.returnDate,
+            outFlex: v.depFlex,
+            retFlex: v.depFlex,
+          }, signal);
+          setMatrix(result);
+        } else if (v.roundTrip && v.returnDate) {
+          // Ida y vuelta, modo AFINAR (±flex): grilla salida × noches de vecindad.
+          const result = await postJson<DiscoveryGridResult>("/api/flights/discovery", {
+            ...advanced,
+            origin: firstCode(v.origin),
+            destination: firstCode(v.destination),
+            departureDate: v.departureDate,
+            returnDate: v.returnDate,
+            depFlex: v.depFlex,
+            nightsFlex: v.nightsFlex,
+          }, signal);
+          setDiscovery(result);
+        } else {
+          // Solo ida → calendario 1-D (tira de fechas).
+          const result = await postJson<FlightCalendarResult>("/api/flights/calendar", {
+            ...advanced,
+            origin: firstCode(v.origin),
+            destination: firstCode(v.destination),
+            departureDate: v.departureDate,
+            returnDate: undefined,
+            days: v.calendarDays,
+          }, signal);
+          setCalendar(result);
+        }
+      } else {
+        // Cuerpo común de la búsqueda combinada.
+        const baseBody = {
+          ...advanced,
+          origins: v.origin,
+          destinations: v.destination,
+          departureDate: v.departureDate,
+          returnDate: v.roundTrip && v.returnDate ? v.returnDate : undefined,
+          flexOutDays: v.flexOutDays,
+          flexReturnDays: v.roundTrip ? v.flexReturnDays : 0,
+        };
+
+        // 1) Vuelos RESERVABLES (Ignav + LiteAPI si está activo): se muestran
+        //    de inmediato. Gana el más barato en la lista fusionada.
+        const result = await postJson<MultiSearchResult>("/api/flights", {
+          ...baseBody,
+          providers: bookableProvidersRef.current,
+        }, signal);
+        setFlights(result.results);
+        setFlightSearched(true);
+        if (result.combosRun > 1 || result.capped) {
+          setSearchInfo(
+            `${result.results.length} itinerarios de ${result.combosRun} combinación(es)` +
+              (result.combosFailed ? `, ${result.combosFailed} sin resultados` : "") +
+              (result.capped ? ` — recortado al tope de combinaciones` : ""),
+          );
+        }
+
+        // 2) Precios de REFERENCIA (itamx/Apify): lentos, se cargan aparte y se
+        //    agregan cuando llegan, SIN bloquear los resultados de Ignav.
+        const refProviders = [
+          ...(v.useGflights ? ["gflights"] : []),
+          ...(v.useItamx ? ["itamx"] : []),
+          ...(v.useApify ? ["apify-gflights"] : []),
+        ];
+        if (refProviders.length) {
+          setRefLoading(true);
+          postJson<MultiSearchResult>("/api/flights", { ...baseBody, providers: refProviders }, signal)
+            .then((ref) => {
+              if (seq !== searchSeq.current) return; // hubo otra búsqueda después
+              setFlights((prev) => mergeFlights(prev, ref.results));
+            })
+            .catch(() => {
+              /* la referencia es best-effort: su fallo no rompe la búsqueda */
+            })
+            .finally(() => {
+              if (seq === searchSeq.current) setRefLoading(false);
+            });
+        }
+      }
+    } catch (e) {
+      if (isAbort(e)) setSearchInfo("Búsqueda detenida.");
+      else setError(e instanceof Error ? e.message : "Error al buscar vuelos.");
+    } finally {
+      setFlightLoading(false);
+    }
+  }
+
+  // Al elegir un día del calendario: corremos una BÚSQUEDA COMPLETA de esa fecha
+  // (Ignav reservable + referencia), para ver todas las opciones — no solo el
+  // precio de referencia más barato que muestra la celda.
+  function pickCalendarDay(date: string, _flight: FlightResult) {
+    const base = calendarFormRef.current;
+    if (!base) {
+      // Sin contexto del calendario: mostramos al menos el vuelo de la celda.
+      selectFlight(_flight);
+      setFlights([_flight]);
+      return;
+    }
+    const stay =
+      base.roundTrip && base.returnDate
+        ? daysBetween(base.departureDate, base.returnDate)
+        : 0;
+    const v: FlightFormValues = {
+      ...base,
+      mode: "search",
+      origin: firstCode(base.origin),
+      destination: firstCode(base.destination),
+      departureDate: date,
+      returnDate: stay ? shiftDateStr(date, stay) : "",
+      flexOutDays: 0,
+      flexReturnDays: 0,
+    };
+    void searchFlights(v); // limpia el calendario y muestra los resultados del día
+  }
+
+  // Al elegir una celda de la grilla salida×duración: búsqueda COMPLETA de esa
+  // combinación (salida, vuelta).
+  function pickDiscoveryCell(departureDate: string, returnDate: string) {
+    const base = calendarFormRef.current;
+    if (!base) return;
+    const v: FlightFormValues = {
+      ...base,
+      mode: "search",
+      roundTrip: true,
+      origin: firstCode(base.origin),
+      destination: firstCode(base.destination),
+      departureDate,
+      returnDate,
+      flexOutDays: 0,
+      flexReturnDays: 0,
+    };
+    void searchFlights(v); // limpia la grilla y muestra los resultados de la combinación
+  }
+
+  // Elegir una celda de la matriz ida×vuelta = cotizar ese par (misma lógica que discovery).
+  function pickMatrixCell(outboundDate: string, returnDate: string) {
+    pickDiscoveryCell(outboundDate, returnDate);
+  }
+
+  // Research a lo ancho EN VIVO (Fase 2): el bot corre un ladder de estrategias y emite
+  // pasos por SSE. Los pasos se pintan en ResearchRunner; el pool final en ResearchResults.
+  // No toca el flujo de búsqueda simple; sus resultados viven en su propio panel.
+  // Disparo FRESCO desde el front-door (resetea el hilo de refinamiento).
+  function runResearch(intent: QuoteIntent, _hybrid: boolean) {
+    setRefineThread([]);
+    // El disparo desde el front-door usa el modo actual (default: determinista).
+    void runResearchStream(intent, researchDirected);
+  }
+
+  // "Profundizar con el bot" desde la grilla (un destino): escala al research sobre
+  // esa MISMA ruta/fechas, corriendo el bot aunque haya un solo destino (opt-in
+  // explícito al costo del bot). Reconstruye el intent desde el form del calendario
+  // + las preferencias del brief, limpia la grilla y arranca el bot.
+  function deepenFromGrid() {
+    const base = calendarFormRef.current;
+    if (!base) return;
+    const split = (s: string) => s.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+    const intent: QuoteIntent = {
+      route: { origins: split(base.origin), destinations: split(base.destination) },
+      dateWindow: { start: base.departureDate, windowDays: base.windowDays },
+      nightsRange: { min: base.nightsMin, max: base.nightsMax },
+      passengers: {
+        adults: base.adults,
+        children: base.children,
+        infantsInSeat: base.infantsInSeat,
+        infantsOnLap: base.infantsOnLap,
+      },
+      preferences: session.intent.preferences,
+    };
+    setDiscovery(null); // el foco pasa al bot (research runner + resultados)
+    setRefineThread([]);
+    void runResearchStream(intent, researchDirected);
+  }
+
+  // Chat del research. Dos caminos, decididos por `refineIntent`:
+  //   - AJUSTE reconocido ("sin escalas", "bajá a USD 4000", "sumá FCO") → aplica al
+  //     intent y RE-CORRE el bot conservando el modo IA-dirige.
+  //   - Cualquier otra cosa (pregunta / pedido de análisis: "¿qué me conviene?") → la
+  //     IA ANALIZA los resultados actuales y responde en el hilo (no re-corre).
+  function handleRefine(phrase: string) {
+    const current = session.intent;
+    setRefineThread((prev) => [...prev, { role: "user", text: phrase }]);
+    const { intent, changes, understood } = refineIntent(current, phrase);
+    if (understood) {
+      dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
+      setRefineThread((prev) => [...prev, { role: "bot", text: `Apliqué: ${changes.join(" · ")}. Re-buscando…` }]);
+      void runResearchStream(intent, researchDirected); // conserva el modo (adaptativo/determinista)
+      return;
+    }
+    // No es un ajuste → es una pregunta → la IA explica sobre los campeones actuales.
+    if (!research || research.champions.length === 0) {
+      setRefineThread((prev) => [
+        ...prev,
+        { role: "bot", text: "Todavía no hay combinaciones para analizar. Corré una comparación de destinos primero." },
+      ]);
+      return;
+    }
+    void explainResearchChat(phrase, research);
+  }
+
+  // Pide a la IA que analice/recomiende sobre los campeones del research (sin re-correr
+  // el bot). La guarda anti-alucinación (solo números del FactSheet) vive en el server.
+  async function explainResearchChat(question: string, current: ResearchResponse) {
+    setResearchChatBusy(true);
+    try {
+      const { text } = await postJson<{ text: string; source: string }>("/api/ai/explain-research", {
+        question,
+        champions: current.champions.map((c) => ({
+          destination: c.destination,
+          priceUsd: c.scored.candidate.priceUsd,
+          stops: c.display?.stops ?? c.scored.candidate.stops,
+          durationMinutes: c.display?.durationMinutes ?? c.scored.candidate.durationMinutes,
+          confidence: c.scored.candidate.confidence ?? null,
+          opportunity: c.opportunity ?? false,
+        })),
+      });
+      setRefineThread((prev) => [...prev, { role: "bot", text }]);
+    } catch {
+      setRefineThread((prev) => [...prev, { role: "bot", text: "No pude analizarlo ahora. Probá de nuevo." }]);
+    } finally {
+      setResearchChatBusy(false);
+    }
+  }
+
+  async function runResearchStream(intent: QuoteIntent, directed: boolean) {
+    const signal = begin("research");
+    setSearchEpoch((n) => n + 1);
+    setError(null);
+    setResearch(null);
+    setResearchSteps([]);
+    setResearchStoppedBy(null);
+    setResearchPlan(null);
+    setResearchStreaming(true);
+    setResearchLoading(true);
+    try {
+      const res = await fetch(`/api/quote/research?stream=true${directed ? "&directed=true" : ""}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ intent }),
+        signal,
+      });
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error?.message ?? "No se pudo iniciar el research.");
+      }
+      // Parseo de Server-Sent Events sobre el ReadableStream.
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() ?? ""; // el último puede estar incompleto
+        for (const chunk of chunks) {
+          const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
+          const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+          if (!evLine || !dataLine) continue;
+          const event = evLine.slice(6).trim();
+          const payload = JSON.parse(dataLine.slice(5).trim());
+          if (event === "step") {
+            setResearchSteps((prev) => [...prev, payload as ResearchStep]);
+          } else if (event === "plan") {
+            setResearchPlan(payload as DirectorPlan);
+          } else if (event === "result") {
+            setResearch(payload as ResearchResponse);
+            setResearchStoppedBy((payload as ResearchResponse).stoppedBy ?? null);
+          } else if (event === "error") {
+            throw new Error(payload?.error?.message ?? "Error en el research.");
+          }
+        }
+      }
+    } catch (e) {
+      if (!isAbort(e)) setError(e instanceof Error ? e.message : "Error al investigar destinos.");
+    } finally {
+      setResearchStreaming(false);
+      setResearchLoading(false);
+    }
+  }
+
+  // Clic en una combinación del research → búsqueda REAL de esa ruta/fechas (reusa
+  // el mismo flujo que el resto: aparece en la lista de vuelos + panel de scoring).
+  function pickResearchCell(d: ResearchDisplay) {
+    if (!d.origin || !d.departureDate) return;
+    const intent = session.intent;
+    const plan = planSearch(
+      {
+        route: { origins: [d.origin], destinations: [d.destinationAirport ?? ""] },
+        dateWindow: { start: d.departureDate, windowDays: 1 },
+        passengers: intent.passengers,
+        preferences: intent.preferences,
+      },
+      { market: lastSearchRef.current?.market ?? "US" },
+    );
+    const v: FlightFormValues = {
+      ...planToFormValues(plan),
+      mode: "search",
+      roundTrip: !!d.returnDate,
+      returnDate: d.returnDate ?? "",
+    };
+    void searchFlights(v);
+  }
+
+  async function searchHotels(v: HotelFormValues) {
+    const signal = begin("hotels");
+    setSearchEpoch((n) => n + 1);
+    setError(null);
+    setHotelLoading(true);
+    setHotels([]);
+    try {
+      const { rates } = await postJson<{ rates: HotelRate[] }>("/api/hotels", {
+        destination: v.destination,
+        countryCode: v.countryCode,
+        checkIn: v.checkIn,
+        checkOut: v.checkOut,
+        guests: v.guests,
+        markupPercent: v.markupPercent === "" ? undefined : Number(v.markupPercent),
+      }, signal);
+      setHotels(rates);
+      // Guardar las fechas del hotel en el session: el HotelRate no las trae y el
+      // paquete las necesita para reconciliar vuelo↔hotel (aviso de dateMismatch).
+      dispatch({
+        type: "SET_HOTEL_SEARCH",
+        search: { checkIn: v.checkIn, checkOut: v.checkOut, guests: v.guests },
+      });
+    } catch (e) {
+      if (!isAbort(e)) setError(e instanceof Error ? e.message : "Error al buscar hoteles.");
+    } finally {
+      setHotelLoading(false);
+    }
+  }
+
+
+  // Cambiar el modo del research (IA elige la estrategia) y, si ya hay una
+  // comparación, re-correrla con el nuevo modo para comparar.
+  function setDirected(next: boolean) {
+    setResearchDirected(next);
+    if (research && (session.intent.route?.destinations?.length ?? 0) >= 1) {
+      setRefineThread([]);
+      void runResearchStream(session.intent, next);
+    }
+  }
+
+  const busy = flightLoading || researchLoading || researchStreaming || hotelLoading || refLoading;
+  const activity = researchStreaming
+    ? `Comparando destinos · ${researchSteps.length} ${researchSteps.length === 1 ? "paso" : "pasos"}`
+    : flightLoading
+      ? "Buscando vuelos…"
+      : hotelLoading
+        ? "Buscando hoteles…"
+        : refLoading
+          ? "Sumando precios de referencia…"
+          : null;
+
+  return {
+    session,
+    dispatch,
+    option,
+    selectedFlight,
+    selectedHotel,
+    globalMarkup,
+    selectFlight,
+    selectHotel,
+    recoverSession,
+    setGlobalMarkup,
+    flightLoading,
+    refLoading,
+    hotelLoading,
+    error,
+    setError,
+    prefill,
+    setPrefill,
+    research,
+    researchLoading,
+    researchSteps,
+    researchStreaming,
+    researchStoppedBy,
+    refineThread,
+    researchDirected,
+    researchPlan,
+    researchChatBusy,
+    flights,
+    flightSearched,
+    searchInfo,
+    calendar,
+    discovery,
+    matrix,
+    hotels,
+    calendarForm: calendarFormRef.current,
+    searchEpoch,
+    busy,
+    activity,
+    cancel,
+    loadBookingOptions,
+    searchFlights,
+    pickCalendarDay,
+    pickDiscoveryCell,
+    pickMatrixCell,
+    runResearch,
+    deepenFromGrid,
+    handleRefine,
+    pickResearchCell,
+    searchHotels,
+    setDirected,
+  };
+}
+
+export type SearchController = ReturnType<typeof useSearchController>;

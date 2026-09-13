@@ -667,8 +667,11 @@ button.dp-day.selected {
   accent-color: var(--accent);
 }
 
-/* ---------- Botones ---------- */
-button {
+/* ---------- Botones ----------
+   Los botones del workspace v2 (clases ws-*) tienen su propio sistema en
+   workspace.css: se excluyen de estos estilos heredados con :where(), que no
+   suma especificidad. */
+button:where(:not([class*="ws-"])) {
   cursor: pointer;
   border: none;
   border-radius: 999px;
@@ -681,17 +684,17 @@ button {
   transition: background 150ms cubic-bezier(0.2, 0, 0, 1),
     transform 90ms ease-out;
 }
-button:hover {
+button:where(:not([class*="ws-"])):hover {
   background: var(--accent-hover);
 }
-button:active {
+button:where(:not([class*="ws-"])):active {
   transform: scale(0.97);
 }
-button:disabled {
+button:where(:not([class*="ws-"])):disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-button:disabled:active {
+button:where(:not([class*="ws-"])):disabled:active {
   transform: none;
 }
 

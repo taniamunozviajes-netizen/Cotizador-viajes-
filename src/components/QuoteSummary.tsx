@@ -24,6 +24,8 @@ const KIND_LABEL: Record<QuoteItem["kind"], string> = {
 
 interface Props {
   session: QuoteSessionV2;
+  /** "card" = tarjeta con título (default); "pane" = contenido suelto dentro de la columna. */
+  variant?: "card" | "pane";
 }
 
 /**
@@ -34,9 +36,10 @@ interface Props {
  * `optionTotals`. Un vuelo de referencia se muestra marcado (no vendible).
  * NOTA: el export a PDF / texto copiable queda fuera de esta iteración.
  */
-export default function QuoteSummary({ session }: Props) {
+export default function QuoteSummary({ session, variant = "card" }: Props) {
   const option = activeOption(session);
   if (option.items.length === 0) return null;
+  const isPane = variant === "pane";
 
   const totals = optionTotals(option);
   const issues = dateIssues(option);
@@ -45,13 +48,15 @@ export default function QuoteSummary({ session }: Props) {
   const pax = option.items.find((i) => i.kind === "flight")?.pricedPax ?? option.items[0].pricedPax;
 
   return (
-    <div className="card pad">
+    <div className={isPane ? "ws-quote-summary" : "card pad"}>
+      {!isPane && (
       <div className="card-head" style={{ padding: 0, border: 0, marginBottom: 6 }}>
         <div className="title">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16M8 8h8M8 12h8" /></svg>
           <h2>Cotización · Opción {option.label}</h2>
         </div>
       </div>
+      )}
 
       {issues.map((i) => (
         <div key={i.itemId} className="error" style={{ marginTop: 4, marginBottom: 10 }}>
