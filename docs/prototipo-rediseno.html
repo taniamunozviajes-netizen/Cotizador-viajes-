@@ -1,0 +1,1531 @@
+<title>Rediseño del Cotizador</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+/* ============================================================
+   Tokens — heredados de src/app/globals.css del proyecto,
+   con las tres correcciones de la auditoría marcadas [FIX].
+   ============================================================ */
+:root{
+  color-scheme:light;                  /* scrollbars, range e inputs nativos */
+  --bg:#f4f3f1; --surface:#ffffff; --surface-2:#f0efec; --surface-3:#e6e4df;
+  --border:#e3e1dc; --border-strong:#cdcac4;
+  --text:#0b0b0a; --text-2:#5e5d59;
+  --text-3:#6f6d67;                    /* [FIX P2.6] era #93918b (3,15:1) */
+  --accent:#121211; --accent-fg:#ffffff; --accent-soft:#edecea; --accent-border:#cbc9c4;
+  --success:#2f6250; --success-soft:#eaefec;
+  --warn:#6c6963; --warn-soft:#eceae6;
+  --danger:#b4432f;
+
+  /* [FIX M.1] rampa monótona de 5 bandas, oscuro = barato */
+  --heat-1:#ffffff; --heat-2:#e8e6e1; --heat-3:#cfccc5; --heat-4:#a8a49b; --heat-5:#121211;
+  --heat-1-fg:#6f6d67; --heat-2-fg:#5e5d59; --heat-3-fg:#2b2a27; --heat-4-fg:#141412; --heat-5-fg:#ffffff;
+
+  --shadow:0 1px 2px rgba(11,11,10,.05),0 8px 24px rgba(11,11,10,.07);
+  --shadow-edge:6px 0 8px -6px rgba(11,11,10,.16);
+  --page:#eceae6;
+
+  /* --- capa material (macOS): profundidad por tono y sombra, no por borde --- */
+  --bg:#e9e7e3;                        /* ground más hondo: los paneles flotan */
+  --mat:rgba(255,255,255,.68);         /* barras translúcidas */
+  --mat-2:rgba(247,246,244,.82);
+  --ring:0 0 0 .5px rgba(11,11,10,.13);          /* filo de medio pixel */
+  --sh-1:0 1px 2px rgba(11,11,10,.05), 0 4px 14px rgba(11,11,10,.05);
+  --sh-2:0 2px 8px rgba(11,11,10,.07), 0 16px 40px rgba(11,11,10,.10);
+  --sh-pop:0 4px 12px rgba(11,11,10,.10), 0 24px 60px rgba(11,11,10,.16);
+  --r-win:14px; --r-card:12px; --r-ctl:999px; --r-cell:8px; --r-panel:18px;
+  /* alturas de control de macOS */
+  --h-ctl:30px; --h-sm:24px; --h-field:26px;
+  --tl-red:#ff5f57; --tl-yellow:#febc2e; --tl-green:#28c840;
+  /* filo de vidrio: la línea clara del borde de los paneles */
+  --glass:inset 0 0 0 1px rgba(11,11,10,.07), inset 0 1px 0 rgba(255,255,255,.9);
+  --ease-out:cubic-bezier(.25,.46,.45,.94);
+  --ease-spring:cubic-bezier(.34,1.56,.64,1);
+  /* acento de sistema: EXCLUSIVO de botones. Deliberadamente separado de
+     --accent, que sigue gobernando datos (rampa, totales, selección). */
+  --btn:#007aff; --btn-hover:#0069d9; --btn-fg:#ffffff;
+  --btn-ring:rgba(0,122,255,.30);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0a0a09; --surface:#131312; --surface-2:#1b1b1a; --surface-3:#242422;
+    --border:#262625; --border-strong:#3a3a37;
+    --text:#f6f5f2; --text-2:#a3a19b; --text-3:#8b8982;
+    --accent:#f6f5f2; --accent-fg:#0a0a09; --accent-soft:#1f1f1d; --accent-border:#45443f;
+    --success:#86b7a2; --success-soft:#182220;
+    --warn:#a9a69f; --warn-soft:#201f1d;
+    --danger:#d78a78;
+    --heat-1:#131312; --heat-2:#22221f; --heat-3:#3b3a36; --heat-4:#8d8a83; --heat-5:#f6f5f2;
+    --heat-1-fg:#8b8982; --heat-2-fg:#a3a19b; --heat-3-fg:#d6d4ce; --heat-4-fg:#0f0f0e; --heat-5-fg:#0a0a09;
+    --shadow:0 1px 2px rgba(0,0,0,.5),0 8px 28px rgba(0,0,0,.55);
+    --shadow-edge:6px 0 8px -6px rgba(0,0,0,.6);
+    --page:#050504;
+    --bg:#171615;
+    --surface:#232221; --surface-2:#2b2a28; --surface-3:#35332f;
+    --border:#302f2d; --border-strong:#403e3a;
+    --text:#f5f4f1; --text-2:#a9a7a1; --text-3:#8b8982;
+    --mat:rgba(35,34,33,.72); --mat-2:rgba(43,42,40,.86);
+    --ring:0 0 0 .5px rgba(255,255,255,.09);
+    --sh-1:0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.35);
+    --sh-2:0 2px 8px rgba(0,0,0,.45), 0 16px 40px rgba(0,0,0,.5);
+    --sh-pop:0 4px 12px rgba(0,0,0,.5), 0 24px 60px rgba(0,0,0,.6);
+  --glass:inset 0 0 0 1px rgba(255,255,255,.075), inset 0 1px 0 rgba(255,255,255,.10);
+  --btn:#0a84ff; --btn-hover:#3d9bff; --btn-fg:#ffffff;
+  --btn-ring:rgba(10,132,255,.36);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0a0a09; --surface:#131312; --surface-2:#1b1b1a; --surface-3:#242422;
+  --border:#262625; --border-strong:#3a3a37;
+  --text:#f6f5f2; --text-2:#a3a19b; --text-3:#8b8982;
+  --accent:#f6f5f2; --accent-fg:#0a0a09; --accent-soft:#1f1f1d; --accent-border:#45443f;
+  --success:#86b7a2; --success-soft:#182220;
+  --warn:#a9a69f; --warn-soft:#201f1d;
+  --danger:#d78a78;
+  --heat-1:#131312; --heat-2:#22221f; --heat-3:#3b3a36; --heat-4:#8d8a83; --heat-5:#f6f5f2;
+  --heat-1-fg:#8b8982; --heat-2-fg:#a3a19b; --heat-3-fg:#d6d4ce; --heat-4-fg:#0f0f0e; --heat-5-fg:#0a0a09;
+  --shadow:0 1px 2px rgba(0,0,0,.5),0 8px 28px rgba(0,0,0,.55);
+  --shadow-edge:6px 0 8px -6px rgba(0,0,0,.6);
+  --page:#050504;
+  --bg:#171615;
+  --surface:#232221; --surface-2:#2b2a28; --surface-3:#35332f;
+  --border:#302f2d; --border-strong:#403e3a;
+  --text:#f5f4f1; --text-2:#a9a7a1; --text-3:#8b8982;
+  --mat:rgba(35,34,33,.72); --mat-2:rgba(43,42,40,.86);
+  --ring:0 0 0 .5px rgba(255,255,255,.09);
+  --sh-1:0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.35);
+  --sh-2:0 2px 8px rgba(0,0,0,.45), 0 16px 40px rgba(0,0,0,.5);
+  --sh-pop:0 4px 12px rgba(0,0,0,.5), 0 24px 60px rgba(0,0,0,.6);
+  --glass:inset 0 0 0 1px rgba(255,255,255,.075), inset 0 1px 0 rgba(255,255,255,.10);
+  --btn:#0a84ff; --btn-hover:#3d9bff; --btn-fg:#ffffff;
+  --btn-ring:rgba(10,132,255,.36);
+}
+
+*,*::before,*::after{box-sizing:border-box}
+button,summary,a,input{touch-action:manipulation}
+
+/* ---------- despliegues: progressive disclosure con HTML nativo ---------- */
+details{border:0}
+summary{
+  list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  font-size:12px;font-weight:600;color:var(--text-2);
+  border:1px solid transparent;border-radius:999px;padding:5px 11px 5px 10px
+}
+summary::-webkit-details-marker{display:none}
+summary:hover{background:var(--surface-2);color:var(--text)}
+summary .caret{
+  display:inline-block;transition:transform .16s ease;font-size:9px;color:var(--text-3)
+}
+details[open] > summary .caret{transform:rotate(90deg)}
+details[open] > summary{color:var(--text)}
+.disclose{
+  margin-top:9px;
+  animation:reveal .18s cubic-bezier(.16,1,.3,1) both
+}
+@keyframes reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+/* ---------- tooltip real del heatmap [dataviz: hover por celda] ---------- */
+.tip{
+  position:fixed;z-index:60;pointer-events:none;opacity:0;
+  min-width:172px;padding:9px 11px;
+  border:1px solid var(--border-strong);border-radius:11px;
+  background:var(--surface);box-shadow:var(--shadow);
+  transition:opacity .1s ease
+}
+.tip.on{opacity:1}
+.tip .th{font-size:12.5px;font-weight:650;color:var(--text);margin-bottom:5px}
+.tip .tr{display:flex;justify-content:space-between;gap:14px;font-size:11.5px;color:var(--text-2);padding:1px 0}
+.tip .tr b{
+  font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;
+  color:var(--text);font-weight:600
+}
+.tip .tv{margin-top:5px;padding-top:5px;border-top:1px solid var(--border);font-size:11px;color:var(--success)}
+body{
+  background:var(--page); color:var(--text);
+  /* SF Pro real en macOS; Inter (la sustituta más cercana) en el resto */
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",
+              "Inter",system-ui,"Segoe UI",sans-serif;
+  font-size:13px;                      /* 13px es el cuerpo estándar de macOS */
+  line-height:1.46; letter-spacing:-.005em;
+  -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.tnum{font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px} /* [FIX P0.4] */
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- envoltorio del documento ---------- */
+.doc{max-width:1300px;margin:0 auto;padding:40px 24px 72px}
+.doc-head{max-width:62ch;margin-bottom:8px}
+.eyebrow{
+  font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--text-3);margin:0 0 10px
+}
+h1{
+  font-size:clamp(26px,3.4vw,38px);font-weight:760;letter-spacing:-.03em;
+  line-height:1.1;margin:0 0 12px;text-wrap:balance
+}
+.lede{font-size:16px;color:var(--text-2);margin:0}
+.doc-note{
+  max-width:62ch;margin:18px 0 30px;padding:12px 14px;
+  border-left:2px solid var(--accent-border);
+  font-size:13.5px;color:var(--text-2)
+}
+h2.sec{
+  font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--text-3);margin:52px 0 14px;
+  padding-bottom:8px;border-bottom:1px solid var(--border)
+}
+
+/* ---------- marco del prototipo ---------- */
+/* ventana macOS: 0.5px de filo + dos capas de sombra */
+.frame{
+  background:var(--bg);border-radius:var(--r-win);overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(11,11,10,.14),
+             0 2px 8px rgba(11,11,10,.08),
+             0 10px 40px rgba(11,11,10,.14)
+}
+[data-theme="dark"] .frame,
+:root:not([data-theme="light"]) .frame{
+  box-shadow:0 0 0 .5px rgba(255,255,255,.10),
+             0 2px 8px rgba(0,0,0,.4),
+             0 14px 48px rgba(0,0,0,.55)
+}
+/* zona de arrastre: 8px del borde, puntos de 12px */
+.frame-bar{
+  display:flex;align-items:center;gap:8px;padding:0 14px;height:38px;
+  background:var(--mat);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px)
+}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--border-strong)}
+.dot.r{background:var(--tl-red)}
+.dot.y{background:var(--tl-yellow)}
+.dot.g{background:var(--tl-green)}
+.frame-bar .cap{
+  margin:0 auto;font-size:11.5px;font-weight:500;color:var(--text-3);
+  letter-spacing:-.005em
+}
+.frame-bar .pad{width:52px;flex-shrink:0}
+
+/* ---------- shell de la app ---------- */
+.app{display:flex;flex-direction:column;height:760px;background:var(--bg)}
+
+/* toolbar: 50px, translúcida, ESCASA en acciones (regla de la skill) */
+.topbar{
+  display:flex;align-items:center;gap:12px;flex-shrink:0;
+  padding:0 16px;height:50px;
+  background:var(--mat);
+  box-shadow:inset 0 -.5px 0 rgba(11,11,10,.12);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px)
+}
+[data-theme="dark"] .topbar,
+:root:not([data-theme="light"]) .topbar{box-shadow:inset 0 -.5px 0 rgba(255,255,255,.09)}
+.brand{font-size:13px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.crumb{font-size:13px;color:var(--text-2)}
+.crumb b{color:var(--text);font-weight:600}
+.grow{flex:1}
+.saved{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:11.5px;color:var(--success)
+}
+.saved::before{
+  content:"";width:6px;height:6px;border-radius:50%;background:var(--success)
+}
+.kbd{
+  font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:500;
+  padding:4px 8px;border:1px solid var(--border-strong);border-radius:7px;
+  background:var(--surface-2);color:var(--text-2)
+}
+/* botón de ícono = círculo con filo, como los de la referencia */
+.iconbtn{
+  width:32px;height:32px;border-radius:50%;border:0;padding:0;
+  background:var(--surface-2);color:var(--text-2);cursor:pointer;
+  display:grid;place-items:center;
+  box-shadow:var(--ring);
+  transition:background 150ms var(--ease-out),color 150ms var(--ease-out),
+             transform 150ms var(--ease-spring)
+}
+.iconbtn:hover{background:var(--surface-3);color:var(--text)}
+.iconbtn:active{transform:scale(.92)}
+/* variante rellena de alto contraste: la flecha blanca de la referencia */
+.iconbtn.solid{
+  background:var(--btn);color:var(--btn-fg);
+  box-shadow:0 1px 3px rgba(11,11,10,.20)
+}
+.iconbtn.solid:hover{background:var(--btn-hover)}
+/* círculo grande: la acción prominente de la referencia */
+.iconbtn.lg{width:40px;height:40px}
+
+/* barra de contexto — altura mínima, NUNCA fija: el resumen puede envolver */
+.ctxbar{
+  display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;flex-shrink:0;
+  padding:8px 16px;min-height:40px;
+  background:var(--mat-2);
+  box-shadow:inset 0 -.5px 0 rgba(11,11,10,.12);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px)
+}
+[data-theme="dark"] .ctxbar,
+:root:not([data-theme="light"]) .ctxbar{box-shadow:inset 0 -.5px 0 rgba(255,255,255,.09)}
+.ctx-seg{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;
+  font-size:13px;color:var(--text-2);white-space:nowrap
+}
+.ctx-seg b{color:var(--text);font-weight:600}
+.ctx-sep{color:var(--border-strong)}
+/* botón macOS: 28px, radio chico, filo de medio pixel + lift sutil */
+.btn{
+  cursor:pointer;border:0;border-radius:var(--r-ctl);
+  background:var(--surface);color:var(--text);
+  box-shadow:var(--ring),0 1px 1.5px rgba(11,11,10,.06);
+  height:var(--h-ctl);padding:0 16px;font:inherit;font-size:12.5px;font-weight:550;
+  letter-spacing:-.005em;
+  transition:background 150ms var(--ease-out),transform 150ms var(--ease-spring)
+}
+.btn:hover{background:var(--surface-2)}
+.btn:active{background:var(--surface-3);transform:scale(.97)}
+.btn.primary{
+  background:var(--btn);color:var(--btn-fg);
+  box-shadow:0 1px 2px rgba(11,11,10,.18);font-weight:600
+}
+.btn.primary:hover{background:var(--btn-hover)}
+.btn.sm{height:var(--h-sm);padding:0 12px;font-size:11.5px}
+.btn.quiet{background:transparent;box-shadow:none;color:var(--text-2)}
+.btn.quiet:hover{background:var(--surface-2);color:var(--text)}
+
+/* cuerpo: copiloto + lienzo + riel */
+.body{
+  display:grid;grid-template-columns:340px minmax(0,1fr) 316px;
+  flex:1;min-height:0;
+  gap:10px;padding:10px;           /* el aire que separa las tres ventanas */
+  transition:grid-template-columns 250ms var(--ease-out)
+}
+.body.co-closed{grid-template-columns:0 minmax(0,1fr) 316px;gap:0 10px}
+.body.co-closed .copilot{display:none}
+
+/* ---------- copiloto: un cerebro, tres superficies [FIX G] ---------- */
+/* Panel FLOTANTE: profundidad por capas y sombra, sin un solo borde de 1px.
+   El resto de la app se queda plana — una tabla densa no quiere vibrancy. */
+.copilot{
+  position:relative;
+  display:flex;flex-direction:column;min-height:0;
+  overflow:hidden
+}
+.co-head{
+  display:flex;align-items:center;gap:9px;flex-shrink:0;
+  padding:0 10px;height:50px;
+  background:var(--mat);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px)
+}
+.co-head .t{font-size:13px;font-weight:650;letter-spacing:-.01em}
+/* círculos visibles: superficie + filo, no botones fantasma */
+.co-head .iconbtn{
+  width:30px;height:30px;background:var(--surface-2);
+  box-shadow:var(--glass);color:var(--text-2)
+}
+.co-head .iconbtn:hover{background:var(--surface-3);color:var(--text)}
+
+/* el contexto es una píldora, no una banda: lo que lo hace un cerebro y no un chatbot */
+.co-ctx{
+  flex-shrink:0;margin:12px 16px 2px;padding:5px 11px;
+  align-self:flex-start;border-radius:999px;
+  background:var(--surface-2);
+  font-size:11px;color:var(--text-3);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 32px)
+}
+.co-ctx b{color:var(--text-2);font-weight:600}
+
+.co-thread{
+  flex:1;overflow-y:auto;overscroll-behavior:contain;
+  padding:12px 16px 16px;
+  display:flex;flex-direction:column;gap:12px;min-height:0
+}
+.msg{max-width:88%;font-size:13px;line-height:1.5}
+.msg.me{
+  align-self:flex-end;border-radius:16px 16px 5px 16px;padding:8px 12px;
+  background:var(--surface-3);color:var(--text);margin:0
+}
+/* respuesta del copiloto: RAIL de traza — punto, línea, punto terminal.
+   La propuesta cuelga del rail, como el asset de la referencia. */
+.trace{position:relative;padding-left:24px;align-self:stretch;max-width:100%}
+.trace::before{                       /* la línea vertical */
+  content:"";position:absolute;left:6px;top:14px;bottom:14px;
+  width:1.5px;border-radius:2px;background:var(--border-strong)
+}
+.trace .node{
+  position:absolute;left:0;width:14px;height:14px;border-radius:50%;
+  display:grid;place-items:center
+}
+.trace .node.start{top:2px;background:var(--surface-3);box-shadow:var(--ring)}
+.trace .node.start i{width:6px;height:6px;border-radius:50%;background:var(--text-2)}
+.trace .node.end{bottom:2px}
+.trace .node.end i{width:8px;height:8px;border-radius:50%;background:var(--success)}
+.trace .meta{
+  font-size:11.5px;color:var(--text-3);margin:0 0 6px;
+  display:flex;gap:8px;align-items:baseline
+}
+.trace .meta b{color:var(--text-2);font-weight:600}
+
+.msg.it{
+  align-self:stretch;max-width:100%;margin:0 0 10px;color:var(--text-2)
+}
+.msg.it b{color:var(--text);font-weight:650}
+
+/* la propuesta: un diff con evidencia y precio, nunca prosa.
+   Ícono + título + meta, como una fila de archivo de macOS. */
+.prop{
+  border-radius:var(--r-card);
+  background:var(--surface-2);box-shadow:var(--glass);
+  padding:12px;display:flex;flex-direction:column;gap:10px
+}
+.prop .pr-top{display:flex;gap:12px;align-items:center}
+/* ícono grande de asset, como el "3D Renders" de la referencia */
+.prop .pic{
+  width:48px;height:48px;flex-shrink:0;border-radius:13px;
+  background:var(--surface-3);color:var(--text);
+  display:grid;place-items:center;
+  box-shadow:var(--glass),0 2px 6px rgba(11,11,10,.10)
+}
+.prop .pt{display:block;font-size:13px;font-weight:650;color:var(--text);line-height:1.3}
+.prop .pd{
+  display:block;
+  font-family:"IBM Plex Mono",monospace;font-size:12.5px;font-weight:600;
+  color:var(--success);margin-top:3px
+}
+.prop .pm{display:block;font-size:11.5px;color:var(--text-3);margin-top:3px}
+.prop .pa{display:flex;gap:6px;flex-wrap:wrap}
+
+/* pie: input pill + botón circular, como el de la referencia */
+.co-foot{
+  flex-shrink:0;padding:10px 12px 12px;
+  display:flex;gap:8px;align-items:center;
+  background:var(--mat);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px)
+}
+/* un solo pill que contiene el campo y el botón circular, como la referencia */
+.co-field{
+  flex:1;min-width:0;display:flex;align-items:center;gap:6px;
+  height:48px;padding:5px 5px 5px 16px;border-radius:999px;
+  background:var(--surface-2);box-shadow:var(--glass);
+  transition:box-shadow 150ms var(--ease-out)
+}
+.co-field:focus-within{box-shadow:var(--glass),0 0 0 3px var(--accent-soft)}
+.co-field .opt-key{
+  font-size:13px;color:var(--text-3);flex-shrink:0;
+  font-family:"IBM Plex Mono",monospace
+}
+.co-field input{
+  flex:1;min-width:0;height:100%;padding:0;font:inherit;font-size:13px;
+  border:0;background:transparent;color:var(--text)
+}
+.co-field input:focus{outline:none}
+.co-field input::placeholder{color:var(--text-3)}
+.co-send{
+  width:38px;height:38px;flex-shrink:0;border-radius:50%;border:0;padding:0;
+  background:var(--btn);color:var(--btn-fg);cursor:pointer;
+  display:grid;place-items:center;
+  box-shadow:0 1px 3px rgba(11,11,10,.20);
+  transition:background 150ms var(--ease-out),transform 150ms var(--ease-spring)
+}
+.co-send:hover{background:var(--btn-hover)}
+.co-send:active{transform:scale(.92)}
+
+/* dock flotante: acciones que no son conversación */
+.co-dock{
+  position:absolute;left:50%;bottom:70px;transform:translateX(-50%);
+  display:flex;align-items:center;gap:3px;padding:5px;
+  border-radius:999px;
+  background:var(--mat-2);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px);
+  box-shadow:var(--ring),var(--sh-pop);
+  z-index:8
+}
+.co-dock button{
+  width:32px;height:32px;border-radius:50%;border:0;padding:0;
+  background:transparent;color:var(--text-2);cursor:pointer;
+  display:grid;place-items:center
+}
+.co-dock button:hover{background:var(--surface-3);color:var(--text)}
+.co-dock .sep{width:1px;height:18px;background:var(--border-strong);margin:0 3px}
+/* manija de arrastre de 6 puntos, como la del dock de la referencia */
+.co-dock .handle{
+  display:grid;grid-template-columns:repeat(2,3px);gap:3px;
+  padding:0 7px;cursor:grab
+}
+.co-dock .handle i{width:3px;height:3px;border-radius:50%;background:var(--text-3)}
+.co-dock .add{background:var(--btn);color:var(--btn-fg)}
+.co-dock .add:hover{background:var(--btn-hover)}
+.co-wrap{position:relative;display:flex;flex-direction:column;min-height:0}
+
+/* ---------- barra de filtros [FIX P1.3] ---------- */
+.filterbar{
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+  margin:14px 0 2px
+}
+.fchip{
+  display:inline-flex;align-items:center;gap:5px;
+  border:0;border-radius:var(--r-ctl);background:var(--accent);
+  color:var(--accent-fg);height:var(--h-sm);padding:0 6px 0 10px;
+  font:inherit;font-size:11.5px;font-weight:500;cursor:pointer
+}
+.fchip .x{opacity:.6;font-size:13px;line-height:1}
+.fchip:hover .x{opacity:1}
+
+/* ---------- rankings como modo de orden, no como 4 tarjetas [FIX P1.4] ---------- */
+.rankbar{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin:12px 0 0;padding-bottom:12px;border-bottom:1px solid var(--border)
+}
+.rank{
+  display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--surface-2);
+  box-shadow:inset 0 0 0 .5px rgba(11,11,10,.10)
+}
+[data-theme="dark"] .rank,
+:root:not([data-theme="light"]) .rank{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.07)}
+.rank button{
+  cursor:pointer;border:0;background:transparent;font:inherit;
+  font-size:12px;font-weight:500;color:var(--text-2);
+  padding:0 12px;height:24px;border-radius:6px
+}
+.rank button:hover{color:var(--text)}
+.rank button[aria-pressed="true"]{
+  background:var(--surface);color:var(--text);font-weight:600;
+  box-shadow:var(--ring),0 1px 2px rgba(11,11,10,.10)
+}
+
+.weights{
+  position:relative;margin-top:10px;
+  border-radius:var(--r-card);background:var(--surface-2);box-shadow:var(--ring);
+  padding:12px 14px 14px
+}
+.weights .wh{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px
+}
+.weights .wt{font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3)}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:11px 18px}
+.w{display:flex;flex-direction:column;gap:4px}
+.w .wl{display:flex;justify-content:space-between;font-size:12px;color:var(--text-2)}
+.w .wl b{font-family:"IBM Plex Mono",monospace;font-weight:600;color:var(--text)}
+.w input[type=range]{width:100%;accent-color:var(--accent);height:16px}
+.weights .wn{margin:11px 0 0;font-size:11.5px;color:var(--text-3)}
+/* ---- las tres ventanas: aire entre ellas, el ground se ve por debajo ---- */
+.canvas,.rail,.copilot{
+  border-radius:var(--r-panel);
+  background:var(--surface);
+  box-shadow:var(--glass),var(--sh-2)
+}
+.canvas{overflow-y:auto;padding:0 16px 20px;min-width:0}
+/* inspector derecho: ventana propia */
+.rail{
+  padding:14px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:10px
+}
+
+/* pestañas del lienzo */
+/* segmented control de macOS: pista hundida, pastilla que se desliza */
+.tabs{
+  display:inline-flex;gap:2px;align-items:center;
+  position:sticky;top:0;z-index:5;
+  margin:12px 0 4px;padding:2px;
+  border-radius:8px;background:var(--surface-2);
+  box-shadow:inset 0 0 0 .5px rgba(11,11,10,.10)
+}
+[data-theme="dark"] .tabs,
+:root:not([data-theme="light"]) .tabs{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.07)}
+.tab{
+  cursor:pointer;border:0;background:transparent;font:inherit;
+  font-size:12.5px;font-weight:500;color:var(--text-2);letter-spacing:-.005em;
+  padding:0 14px;height:24px;border-radius:6px
+}
+.tab:hover{color:var(--text)}
+.tab[aria-selected="true"]{
+  background:var(--surface);color:var(--text);font-weight:600;
+  box-shadow:var(--ring),0 1px 2px rgba(11,11,10,.10)
+}
+.panel[hidden]{display:none}
+
+/* ---------- línea de estado del bot [FIX M.2] ---------- */
+.botline{
+  display:flex;align-items:center;gap:12px;
+  margin:12px 0 4px;padding:9px 12px;
+  border-radius:var(--r-card);background:var(--surface);
+  box-shadow:var(--ring),var(--sh-1)
+}
+.spin{
+  width:15px;height:15px;flex-shrink:0;border-radius:50%;
+  border:2px solid var(--border-strong);border-top-color:var(--accent);
+  animation:spin .9s linear infinite
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.botline .txt{font-size:13px;color:var(--text);min-width:0}
+.botline .txt b{font-weight:650}
+.botline .best{color:var(--success);font-weight:650}
+.bar{
+  flex:1;min-width:60px;height:4px;border-radius:999px;
+  background:var(--surface-3);overflow:hidden
+}
+.bar i{display:block;height:100%;width:38%;background:var(--accent);border-radius:999px}
+
+/* bitácora del bot, plegada */
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
+.steps li{
+  display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
+  padding:6px 12px;border-radius:var(--r-ctl);
+  background:var(--surface-2);box-shadow:var(--ring)
+}
+.steps .sl{
+  font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--text-3);min-width:104px
+}
+.steps .sd{font-size:12.5px;font-weight:650;color:var(--text)}
+.steps .sr{font-size:12px;color:var(--text-2)}
+
+/* ---------- el cuadro [FIX M.1] ---------- */
+.block{margin-top:18px}
+.block-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.block-head h3{font-size:14px;font-weight:680;letter-spacing:-.01em;margin:0}
+.block-head .sub{font-size:11.5px;color:var(--text-3)}
+
+/* leyenda de escala — el dato que hoy falta */
+.scale{
+  display:flex;align-items:center;gap:9px;margin:10px 0 12px;
+  font-size:11px;color:var(--text-3)
+}
+.scale .ramp{display:flex;height:9px;width:132px;border-radius:3px;overflow:hidden;border:1px solid var(--border)}
+.scale .ramp i{flex:1}
+.scale .med{color:var(--text-2)}
+.scale b{color:var(--text);font-weight:600}
+
+.gridwrap{overflow-x:auto;padding-bottom:2px}
+.grid{display:grid;gap:4px;min-width:min-content}
+.gh{
+  display:flex;flex-direction:column;align-items:center;gap:1px;
+  padding:2px 4px 6px;font-size:10.5px;color:var(--text-3)
+}
+.gh .n{font-size:12px;font-weight:650;color:var(--text-2)}
+.grow-head{
+  display:flex;flex-direction:column;justify-content:center;gap:0;
+  padding:4px 12px 4px 2px;
+  position:sticky;left:0;z-index:2;background:var(--bg);
+  box-shadow:var(--shadow-edge)
+}
+.grow-head .dw{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3)}
+.grow-head .dm{font-size:12px;font-weight:650;white-space:nowrap}
+.corner{
+  position:sticky;left:0;z-index:3;background:var(--bg);
+  display:flex;flex-direction:column;justify-content:flex-end;
+  padding:2px 12px 6px 2px;font-size:9.5px;color:var(--text-3);
+  box-shadow:var(--shadow-edge)
+}
+.cell{
+  cursor:pointer;border:0;box-shadow:var(--ring);border-radius:var(--r-cell);
+  min-width:74px;height:44px;padding:0 6px;font:inherit;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  transition:transform .12s ease,box-shadow .12s ease
+}
+.cell:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
+.cell .p{
+  font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600;
+  font-variant-numeric:tabular-nums;line-height:1.15
+}
+.cell .q{font-size:9.5px;opacity:.72;line-height:1}
+.cell.h1{background:var(--heat-1);color:var(--heat-1-fg)}
+.cell.h2{background:var(--heat-2);color:var(--heat-2-fg)}
+.cell.h3{background:var(--heat-3);color:var(--heat-3-fg);box-shadow:none}
+.cell.h4{background:var(--heat-4);color:var(--heat-4-fg);box-shadow:none}
+.cell.h5{background:var(--heat-5);color:var(--heat-5-fg);box-shadow:none}
+.cell.best{box-shadow:0 0 0 2px var(--accent)}
+.cell.void{
+  cursor:default;background:transparent;color:var(--text-3);box-shadow:none;
+  border:1px dashed var(--border-strong)
+}
+.cell.void:hover{transform:none;box-shadow:none}
+/* verificado = filo inferior, no un carácter ✓ [FIX M.1].
+   Va por inset para no alterar la caja ni pelear con la rampa. */
+.cell.vf{box-shadow:var(--ring),inset 0 -3px 0 var(--success)}
+.cell.h3.vf,.cell.h4.vf,.cell.h5.vf{box-shadow:inset 0 -3px 0 var(--success)}
+.cell.best.vf{box-shadow:0 0 0 2px var(--accent),inset 0 -3px 0 var(--success)}
+
+.legend{
+  display:flex;gap:16px;flex-wrap:wrap;align-items:center;
+  margin-top:11px;font-size:11px;color:var(--text-3)
+}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.swatch{width:16px;height:9px;border-radius:2px;display:inline-block}
+
+/* ---------- tabla de comparación [FIX M.3] ---------- */
+.tablewrap{overflow-x:auto;margin-top:10px}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:13px}
+thead th{
+  text-align:left;font-size:10.5px;font-weight:700;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--text-3);
+  padding:0 10px 8px;border-bottom:1px solid var(--border);white-space:nowrap
+}
+thead th.num,tbody td.num{text-align:right}
+tbody td{
+  padding:11px 10px;border-bottom:1px solid var(--border);
+  color:var(--text-2);vertical-align:middle
+}
+tbody tr:hover td{background:var(--surface)}
+tbody tr.on td{background:var(--accent-soft)}
+td.dest{color:var(--text);font-weight:650;font-size:13.5px}
+td.total{color:var(--text);font-weight:700;font-size:14px}
+.star{color:var(--accent);font-size:11px;margin-left:4px}
+.pill{
+  display:inline-block;padding:2px 8px;border-radius:999px;
+  font-size:10px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;
+  background:var(--success-soft);color:var(--success)
+}
+.expand{
+  padding:0!important;
+}
+.expand-in{
+  padding:4px 10px 14px;display:flex;gap:8px;flex-wrap:wrap
+}
+.opt{
+  border-radius:var(--r-card);background:var(--surface-2);box-shadow:var(--ring);
+  padding:9px 12px;display:flex;flex-direction:column;gap:2px;min-width:158px
+}
+.opt .op{font-size:14px;font-weight:700;color:var(--text)}
+.opt .om{font-size:11.5px;color:var(--text-3)}
+
+/* dot plot honesto [FIX M.3] */
+.plot{margin-top:16px}
+.plot svg{display:block;width:100%;height:auto;overflow:visible}
+
+/* ---------- riel de cotización [FIX P0.1] ---------- */
+.rail h4{
+  font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--text-3);margin:0
+}
+.slot{
+  border-radius:var(--r-card);padding:10px 12px;
+  display:flex;flex-direction:column;gap:2px;
+  background:var(--surface-2);box-shadow:var(--ring)
+}
+.slot .lab{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.slot .t{font-size:13px;font-weight:650;color:var(--text)}
+.slot .m{font-size:11.5px;color:var(--text-3)}
+.slot .pr{
+  font-family:"IBM Plex Mono",monospace;font-size:14px;font-weight:600;
+  color:var(--text);margin-top:3px
+}
+.slot.empty{
+  background:transparent;box-shadow:none;
+  border:1px dashed var(--border-strong)
+}
+.slot.empty .t{color:var(--text-3);font-weight:500}
+.lines{display:flex;flex-direction:column;gap:7px;margin-top:2px}
+.line{display:flex;justify-content:space-between;font-size:12.5px;color:var(--text-2)}
+.line .v{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;color:var(--text)}
+.line.m .v{color:var(--success)}
+.totalbox{
+  margin-top:2px;padding:13px 14px;border-radius:15px;
+  background:var(--accent);color:var(--accent-fg);
+  display:flex;align-items:flex-end;justify-content:space-between;gap:10px
+}
+.totalbox .cap{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;opacity:.72}
+.totalbox .amt{
+  font-family:"IBM Plex Mono",monospace;font-size:24px;font-weight:600;
+  letter-spacing:-.02em;line-height:1
+}
+.railactions{display:flex;gap:8px;margin-top:2px}
+.railactions .btn{flex:1;justify-content:center}
+
+/* ---------- antes / después ---------- */
+.compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:18px;margin-top:8px}
+.pane{
+  border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--surface)
+}
+.pane-h{
+  padding:11px 14px;border-bottom:1px solid var(--border);
+  display:flex;align-items:baseline;gap:9px;background:var(--surface-2)
+}
+.pane-h .k{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+.pane-h .k.bad{color:var(--danger)}
+.pane-h .k.good{color:var(--success)}
+.pane-h .d{font-size:11.5px;color:var(--text-3)}
+.pane-b{padding:14px}
+.minigrid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.mini{
+  height:34px;border-radius:7px;border:1px solid var(--border);
+  display:grid;place-items:center;
+  font-family:"IBM Plex Mono",monospace;font-size:10.5px;font-weight:600
+}
+.pane-b p{margin:11px 0 0;font-size:12px;color:var(--text-3)}
+
+/* ---------- notas ---------- */
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(272px,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+.note{background:var(--surface);padding:15px 16px;display:flex;flex-direction:column;gap:6px}
+.note .ref{
+  font-family:"IBM Plex Mono",monospace;font-size:10.5px;font-weight:600;
+  color:var(--text-3);letter-spacing:.02em
+}
+.note .h{font-size:13.5px;font-weight:680;color:var(--text);line-height:1.3}
+.note .b{font-size:12.5px;color:var(--text-2);margin:0}
+
+.foot{
+  margin-top:40px;padding-top:16px;border-top:1px solid var(--border);
+  font-size:12px;color:var(--text-3);max-width:62ch
+}
+
+@media (max-width:900px){
+  .body{grid-template-columns:minmax(0,1fr)}
+  .rail{border-left:0;border-top:1px solid var(--border)}
+  .app{height:auto}
+  .canvas{overflow:visible}
+}
+</style>
+
+<div class="doc">
+
+  <header class="doc-head">
+    <p class="eyebrow">Travel One · Propuesta de rediseño</p>
+    <h1>El cotizador como espacio de trabajo</h1>
+    <p class="lede">
+      Zonas persistentes en vez de catorce paneles apilados: el copiloto a la izquierda,
+      la evidencia en el centro, la cotización siempre a la derecha. Y las tres superficies
+      de exploración —el cuadro, el bot y el research— rehechas para mostrar la respuesta
+      en lugar del proceso.
+    </p>
+  </header>
+
+  <div class="doc-note">
+    Prototipo de referencia sobre los tokens reales del proyecto (<span class="mono">globals.css</span>).
+    Datos de ejemplo: consulta Pérez, Brasil, octubre.
+    Es navegable: cambiá de pestaña en el lienzo, cerrá y abrí el copiloto, movés los pesos en
+    <b>Vuelos</b>. Dos cosas para mirar — <b>el riel de la derecha nunca cambia</b>, y el copiloto
+    <b>empuja</b> el lienzo en vez de taparlo.
+  </div>
+
+  <div class="frame">
+    <div class="frame-bar">
+      <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+      <span class="cap">Pérez · Brasil octubre</span>
+      <span class="pad"></span>
+    </div>
+
+    <div class="app">
+
+      <!-- ============ barra superior ============ -->
+      <div class="topbar">
+        <span class="brand">TRAVEL ONE</span>
+        <span class="grow"></span>
+        <span class="saved">Guardado 14:32</span>
+        <button class="btn sm" type="button" id="co-open">Copiloto</button>
+        <span class="kbd" translate="no">⌘&nbsp;K</span>
+        <button class="iconbtn" type="button" aria-label="Configuración">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>
+        </button>
+        <button class="iconbtn" type="button" id="theme" aria-label="Cambiar tema">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>
+        </button>
+      </div>
+
+      <!-- ============ barra de contexto (el form colapsado) ============ -->
+      <div class="ctxbar">
+        <span class="ctx-seg"><b>EZE</b> → <b>GIG, SSA, GRU</b></span>
+        <span class="ctx-sep">·</span>
+        <span class="ctx-seg">desde <b>20 sep</b>, ventana 30 d</span>
+        <span class="ctx-sep">·</span>
+        <span class="ctx-seg"><b>7–10</b> noches</span>
+        <span class="ctx-sep">·</span>
+        <span class="ctx-seg"><b>2</b> adultos</span>
+        <span class="ctx-sep">·</span>
+        <span class="ctx-seg">POS <b>US</b></span>
+        <span class="grow"></span>
+        <button class="btn sm" type="button">Editar búsqueda</button>
+      </div>
+
+      <!-- ============ lienzo + riel ============ -->
+      <div class="body" id="body">
+
+        <!-- ============ copiloto: UN hilo, no tres chats ============ -->
+        <aside class="copilot" aria-label="Copiloto">
+          <div class="co-head">
+            <button class="iconbtn" type="button" aria-label="Propuesta anterior" title="Propuesta anterior">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M12 5l-7 7 7 7"/></svg>
+            </button>
+            <span class="t">Copiloto</span>
+            <span class="grow"></span>
+            <button class="iconbtn" type="button" aria-label="Fijar" title="Fijar abierto">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 15v5"/></svg>
+            </button>
+            <button class="iconbtn" type="button" id="co-close" aria-label="Cerrar copiloto">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+
+          <!-- lo que lo hace un cerebro y no un chatbot genérico -->
+          <div class="co-ctx">Viendo · <b>Salida × duración — GIG</b> · 40 combinaciones</div>
+
+          <div class="co-thread">
+            <p class="msg it">Sobre esta grilla: lo más barato es <b>US$&nbsp;1.180</b> saliendo el 21 sep por 8 noches. Directo, confirmado.</p>
+
+            <p class="msg me">el cliente no puede salir un domingo</p>
+
+            <p class="msg it">Sacando domingos, lo mejor de la grilla es <b>US$&nbsp;1.240</b> (sáb 20, 7 noches). Encontré algo mejor corriendo la ventana:</p>
+
+            <div class="trace">
+              <span class="node start" aria-hidden="true"><i></i></span>
+              <span class="node end" aria-hidden="true"><i></i></span>
+              <p class="meta"><b>Exploró 40 combinaciones</b><span>6,2 s</span></p>
+              <div class="prop">
+                <div class="pr-top">
+                  <span class="pic" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+                  </span>
+                  <span style="min-width:0">
+                    <span class="pt">Salir el sáb 27 en vez del sáb 20</span>
+                    <span class="pd">US$ 1.195 · −US$ 45</span>
+                    <span class="pm">directo · 9h 40 · LATAM · vendible confirmado</span>
+                  </span>
+                </div>
+                <div class="pa">
+                  <button class="btn sm primary" type="button">Aplicar</button>
+                  <button class="btn sm" type="button">Ver en la grilla</button>
+                  <button class="btn sm quiet" type="button">Descartar</button>
+                </div>
+              </div>
+            </div>
+
+            <p class="msg it">Si querés, comparo GIG contra SSA y GRU con el hotel incluido — son 3 destinos, unas 8 movidas.</p>
+          </div>
+
+          <div class="co-dock">
+            <button type="button" aria-label="Explorar fechas" title="Explorar fechas">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            </button>
+            <button type="button" aria-label="Comparar destinos" title="Comparar destinos">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg>
+            </button>
+            <button type="button" aria-label="Historial de la conversación" title="Historial">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </button>
+            <span class="handle" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="sep" aria-hidden="true"></span>
+            <button type="button" class="add" aria-label="Agregar a la cotización" title="Agregar a la cotización">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+
+          <div class="co-foot">
+            <div class="co-field">
+              <span class="opt-key" aria-hidden="true">⌥</span>
+              <input type="text" name="copilot" autocomplete="off" spellcheck="false"
+                     placeholder="Pedile algo al copiloto…" aria-label="Mensaje para el copiloto">
+              <button class="co-send" type="button" aria-label="Enviar mensaje">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <main class="canvas">
+
+          <div class="tabs" role="tablist" aria-label="Modo del lienzo">
+            <button class="tab" role="tab" aria-selected="true"  aria-controls="p-explorar" id="t-explorar">Explorar</button>
+            <button class="tab" role="tab" aria-selected="false" aria-controls="p-comparar" id="t-comparar">Comparar destinos</button>
+            <button class="tab" role="tab" aria-selected="false" aria-controls="p-vuelos"   id="t-vuelos">Vuelos</button>
+          </div>
+
+          <!-- ---------- EXPLORAR: el cuadro ---------- -->
+          <section class="panel" id="p-explorar" role="tabpanel" aria-labelledby="t-explorar">
+
+            <div class="block">
+              <div class="block-head">
+                <h3>Salida × duración — GIG</h3>
+                <span class="sub">Ignav + LiteAPI · reservable</span>
+              </div>
+
+              <!-- la leyenda de escala que hoy no existe -->
+              <div class="scale" aria-label="Escala de precios">
+                <span class="mono"><b>US$&nbsp;1.180</b></span>
+                <span class="ramp" aria-hidden="true">
+                  <i style="background:var(--heat-5)"></i>
+                  <i style="background:var(--heat-4)"></i>
+                  <i style="background:var(--heat-3)"></i>
+                  <i style="background:var(--heat-2)"></i>
+                  <i style="background:var(--heat-1)"></i>
+                </span>
+                <span class="mono"><b>US$&nbsp;2.640</b></span>
+                <span class="med mono">mediana US$&nbsp;1.520</span>
+              </div>
+
+              <div class="gridwrap">
+                <div class="grid" id="heat" style="grid-template-columns:minmax(92px,auto) repeat(5,minmax(74px,1fr))"></div>
+              </div>
+
+              <details style="margin-top:10px">
+                <summary><span class="caret" aria-hidden="true">▶</span>Cómo leer la grilla</summary>
+                <div class="legend disclose">
+                  <span><i class="swatch" style="background:var(--heat-5)"></i> más barato</span>
+                  <span><i class="swatch" style="background:var(--heat-1);border:1px solid var(--border)"></i> más caro</span>
+                  <span><i class="swatch" style="background:transparent;border-bottom:3px solid var(--success);height:10px"></i> precio vendible verificado</span>
+                  <span><i class="swatch" style="background:transparent;border:1px dashed var(--border-strong);height:11px"></i> sin vuelos</span>
+                  <span>cada celda es el ida y vuelta más barato de esa combinación</span>
+                </div>
+              </details>
+            </div>
+
+          </section>
+
+          <!-- ---------- COMPARAR: bot + tabla ---------- -->
+          <section class="panel" id="p-comparar" role="tabpanel" aria-labelledby="t-comparar" hidden>
+
+            <!-- una línea, no un log -->
+            <div class="botline">
+              <span class="spin" aria-hidden="true"></span>
+              <span class="txt">Explorando <b>SSA</b> · movida <b>3</b> de 8 · mejor hasta ahora <span class="best mono">US$&nbsp;2.210</span></span>
+              <span class="bar" role="progressbar" aria-valuenow="38" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso del bot"><i></i></span>
+              <button class="btn sm" type="button">Detener</button>
+            </div>
+
+            <!-- la bitácora existe, pero plegada: deja de interponerse entre vos y la respuesta -->
+            <details style="margin-top:8px">
+              <summary><span class="caret" aria-hidden="true">▶</span>Ver qué probó el bot <span style="font-weight:500;color:var(--text-3)">· 3 movidas</span></summary>
+              <ol class="disclose steps">
+                <li><span class="sl">Baseline</span><span class="sd">GIG</span><span class="sr">4 confirmadas · mejor US$ 2.210</span></li>
+                <li><span class="sl">Punto de venta</span><span class="sd">GIG</span><span class="sr">sin mejora</span></li>
+                <li><span class="sl">Ampliar fechas</span><span class="sd">SSA</span><span class="sr">2 confirmadas · mejor US$ 2.380</span></li>
+              </ol>
+            </details>
+
+            <div class="block">
+              <div class="block-head">
+                <h3>Comparación por destino</h3>
+                <span class="sub">total vuelo + hotel en USD · sólo precios confirmados · ordená por cualquier columna</span>
+              </div>
+
+              <div class="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Destino</th>
+                      <th class="num">Total v+h</th>
+                      <th class="num">Vuelo</th>
+                      <th class="num">Hotel</th>
+                      <th>Escalas</th>
+                      <th class="num">Duración</th>
+                      <th>Salida</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="on">
+                      <td class="dest">GIG <span class="star">★ oportunidad</span></td>
+                      <td class="num total mono">2.210</td>
+                      <td class="num mono">1.240</td>
+                      <td class="num mono">970</td>
+                      <td>directo</td>
+                      <td class="num mono">9h 40</td>
+                      <td class="mono">20 sep · 7n</td>
+                      <td><button class="btn sm primary" type="button">Cotizar</button></td>
+                    </tr>
+                    <tr>
+                      <td class="expand" colspan="8">
+                        <details style="padding:2px 10px 8px">
+                          <summary><span class="caret" aria-hidden="true">▶</span>Ver las otras opciones de GIG <span style="font-weight:500;color:var(--text-3)">· 3</span></summary>
+                        <div class="expand-in disclose">
+                          <div class="opt">
+                            <span class="op mono">US$ 2.210</span>
+                            <span class="om">directo · 9h 40 · LATAM</span>
+                            <span class="om">Windsor Copa · 4★</span>
+                          </div>
+                          <div class="opt">
+                            <span class="op mono">US$ 2.340</span>
+                            <span class="om">directo · 9h 40 · GOL</span>
+                            <span class="om">Arena Copacabana · 4★</span>
+                          </div>
+                          <div class="opt">
+                            <span class="op mono">US$ 2.395</span>
+                            <span class="om">1 escala · 13h 05 · Avianca</span>
+                            <span class="om">Windsor Copa · 4★</span>
+                          </div>
+                        </div>
+                        </details>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td class="dest">SSA</td>
+                      <td class="num total mono">2.380</td>
+                      <td class="num mono">1.390</td>
+                      <td class="num mono">990</td>
+                      <td>1 escala</td>
+                      <td class="num mono">12h 10</td>
+                      <td class="mono">22 sep · 7n</td>
+                      <td><button class="btn sm" type="button">Cotizar</button></td>
+                    </tr>
+                    <tr>
+                      <td class="dest">GRU</td>
+                      <td class="num total mono">2.640</td>
+                      <td class="num mono">1.520</td>
+                      <td class="num mono">1.120</td>
+                      <td>directo</td>
+                      <td class="num mono">8h 55</td>
+                      <td class="mono">21 sep · 8n</td>
+                      <td><button class="btn sm" type="button">Cotizar</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- dot plot: muestra el delta sin mentir sobre la proporción -->
+              <div class="plot">
+                <div class="block-head" style="margin-bottom:2px">
+                  <h3 style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)">Total vuelo + hotel</h3>
+                </div>
+                <svg viewBox="0 0 640 92" role="img" aria-label="Total por destino: GIG 2210, SSA 2380, GRU 2640 dólares">
+                  <line x1="40" y1="58" x2="600" y2="58" stroke="var(--border-strong)" stroke-width="1"/>
+                  <line x1="40" y1="54" x2="40" y2="62" stroke="var(--border-strong)" stroke-width="1"/>
+                  <line x1="600" y1="54" x2="600" y2="62" stroke="var(--border-strong)" stroke-width="1"/>
+                  <text x="40" y="78" fill="var(--text-3)" font-size="11" font-family="IBM Plex Mono, monospace" text-anchor="middle">2.100</text>
+                  <text x="600" y="78" fill="var(--text-3)" font-size="11" font-family="IBM Plex Mono, monospace" text-anchor="middle">2.700</text>
+
+                  <circle cx="143" cy="58" r="6.5" fill="var(--accent)"/>
+                  <text x="143" y="40" fill="var(--text)" font-size="12" font-weight="700" font-family="Public Sans, sans-serif" text-anchor="middle">GIG</text>
+                  <text x="143" y="24" fill="var(--text-2)" font-size="11" font-family="IBM Plex Mono, monospace" text-anchor="middle">2.210</text>
+
+                  <circle cx="301" cy="58" r="6.5" fill="var(--text-3)"/>
+                  <text x="301" y="40" fill="var(--text)" font-size="12" font-weight="700" font-family="Public Sans, sans-serif" text-anchor="middle">SSA</text>
+                  <text x="301" y="24" fill="var(--text-2)" font-size="11" font-family="IBM Plex Mono, monospace" text-anchor="middle">2.380</text>
+
+                  <circle cx="544" cy="58" r="6.5" fill="var(--text-3)"/>
+                  <text x="544" y="40" fill="var(--text)" font-size="12" font-weight="700" font-family="Public Sans, sans-serif" text-anchor="middle">GRU</text>
+                  <text x="544" y="24" fill="var(--text-2)" font-size="11" font-family="IBM Plex Mono, monospace" text-anchor="middle">2.640</text>
+                </svg>
+              </div>
+            </div>
+
+          </section>
+
+          <!-- ---------- VUELOS ---------- -->
+          <section class="panel" id="p-vuelos" role="tabpanel" aria-labelledby="t-vuelos" hidden>
+            <div class="block">
+              <div class="block-head">
+                <h3>EZE → GIG · 20 sep — 27 sep</h3>
+                <span class="sub">14 itinerarios reservables · 6 de referencia (aparte)</span>
+              </div>
+
+              <!-- filtros: los activos SIEMPRE visibles como chips; el resto en popover -->
+              <div class="filterbar">
+                <button class="fchip" type="button" aria-label="Quitar filtro: sólo directos">directo <span class="x" aria-hidden="true">×</span></button>
+                <button class="fchip" type="button" aria-label="Quitar filtro: duración hasta 15 horas">≤ 15&nbsp;h <span class="x" aria-hidden="true">×</span></button>
+                <button class="fchip" type="button" aria-label="Quitar filtro: con equipaje en bodega">con bodega <span class="x" aria-hidden="true">×</span></button>
+                <button class="btn sm" type="button">Filtros</button>
+                <button class="btn sm quiet" type="button">Limpiar</button>
+                <span class="grow"></span>
+                <span style="font-size:11.5px;color:var(--text-3)">14 de 20 itinerarios</span>
+              </div>
+
+              <!-- los 4 rankings dejan de ser 4 tarjetas duplicadas: son un modo de orden -->
+              <div class="rankbar">
+                <div class="rank" role="group" aria-label="Ordenar por">
+                  <button type="button" aria-pressed="false">Más barato</button>
+                  <button type="button" aria-pressed="true">Mejor valor</button>
+                  <button type="button" aria-pressed="false">Mejores horarios</button>
+                  <button type="button" aria-pressed="false">Mejor en general</button>
+                </div>
+              </div>
+
+              <!-- los pesos: plegados por defecto, no 200px permanentes.
+                   El summary lleva el estado, así que no hay que abrirlo para saber cómo rankea. -->
+              <details>
+                <summary>
+                  <span class="caret" aria-hidden="true">▶</span>
+                  Ajustar prioridades
+                  <span style="font-weight:500;color:var(--text-3)">· Precio 45 · Duración 20 · Escalas 20 · Horarios 15</span>
+                </summary>
+                <div class="weights disclose">
+                <div class="wh">
+                  <span class="wt">Cómo se calcula “Mejor valor”</span>
+                  <button class="btn sm quiet" type="button">Restablecer</button>
+                </div>
+                <div class="wgrid">
+                  <label class="w"><span class="wl">Precio <b>45</b></span><input type="range" min="0" max="100" step="5" value="45" aria-label="Peso de precio"></label>
+                  <label class="w"><span class="wl">Duración <b>20</b></span><input type="range" min="0" max="100" step="5" value="20" aria-label="Peso de duración"></label>
+                  <label class="w"><span class="wl">Escalas <b>20</b></span><input type="range" min="0" max="100" step="5" value="20" aria-label="Peso de escalas"></label>
+                  <label class="w"><span class="wl">Horarios <b>15</b></span><input type="range" min="0" max="100" step="5" value="15" aria-label="Peso de horarios"></label>
+                  <label class="w"><span class="wl">Hotel <b>0</b></span><input type="range" min="0" max="100" step="5" value="0" aria-label="Peso de hotel"></label>
+                </div>
+                <p class="wn">
+                  El cálculo es determinista y en USD. La IA no rankea: sembró estos pesos
+                  desde el pedido del cliente y vos los corregís.
+                </p>
+                </div>
+              </details>
+
+              <div class="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Horario</th><th>Aerolínea</th><th>Escalas</th>
+                      <th class="num">Duración</th><th class="num">Precio</th><th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="on">
+                      <td class="mono" style="color:var(--text);font-weight:600">08:15 → 17:55</td>
+                      <td>LATAM <span class="pill">mejor valor</span></td>
+                      <td>directo</td><td class="num mono">9h 40</td>
+                      <td class="num total mono">1.240</td>
+                      <td><button class="btn sm" type="button">✓ Elegido</button></td>
+                    </tr>
+                    <tr>
+                      <td class="mono" style="color:var(--text);font-weight:600">10:30 → 20:05</td>
+                      <td>GOL</td><td>directo</td><td class="num mono">9h 35</td>
+                      <td class="num total mono">1.310</td>
+                      <td><button class="btn sm" type="button">Elegir</button></td>
+                    </tr>
+                    <tr>
+                      <td class="mono" style="color:var(--text);font-weight:600">06:40 → 19:45</td>
+                      <td>Avianca</td><td>1 escala · BOG</td><td class="num mono">13h 05</td>
+                      <td class="num total mono">1.195</td>
+                      <td><button class="btn sm" type="button">Elegir</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p style="margin:14px 0 0;font-size:12px;color:var(--text-3)">
+                Los precios de referencia (no vendibles) viven en una franja aparte, más abajo —
+                nunca mezclados con los reservables.
+              </p>
+            </div>
+          </section>
+
+        </main>
+
+        <!-- ============ riel: la cotización, siempre visible ============ -->
+        <aside class="rail" aria-label="Cotización en curso">
+          <h4>Cotización</h4>
+
+          <div class="slot">
+            <span class="lab">Vuelo</span>
+            <span class="t">EZE → GIG · LATAM</span>
+            <span class="m">20 sep · directo · 9h 40 · ida y vuelta</span>
+            <span class="pr">US$ 1.240</span>
+          </div>
+
+          <div class="slot">
+            <span class="lab">Hotel</span>
+            <span class="t">Windsor Copa · 4★</span>
+            <span class="m">27 sep · 7 noches · 2 huéspedes</span>
+            <span class="pr">US$ 970</span>
+          </div>
+
+          <div class="slot empty">
+            <span class="lab">Traslados</span>
+            <span class="t">Sin agregar</span>
+          </div>
+
+          <div class="lines">
+            <span class="line"><span>Neto</span><span class="v">US$ 1.768</span></span>
+            <span class="line m"><span>Margen 25 %</span><span class="v">US$ 442</span></span>
+            <span class="line"><span>Redondeo</span><span class="v">US$ 0</span></span>
+          </div>
+
+          <div class="totalbox">
+            <div>
+              <div class="cap">Total al cliente</div>
+              <div style="font-size:11px;opacity:.7;margin-top:3px">2 pasajeros · USD</div>
+            </div>
+            <div class="amt">2.210</div>
+          </div>
+
+          <div class="railactions">
+            <button class="btn primary" type="button">Vista previa</button>
+            <button class="btn" type="button">Guardar</button>
+          </div>
+        </aside>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ antes / después del heatmap ============ -->
+  <h2 class="sec">El hallazgo del sistema visual · sección M.1</h2>
+
+  <div class="compare">
+    <div class="pane">
+      <div class="pane-h">
+        <span class="k bad">Hoy</span>
+        <span class="d">terciles del rango, tokens casi idénticos</span>
+      </div>
+      <div class="pane-b">
+        <div class="minigrid">
+          <span class="mini" style="background:#edecea;color:#5e5d59;border-color:#e3e1dc">1.240</span>
+          <span class="mini" style="background:#f0efec;color:#5e5d59;border-color:#e3e1dc">1.520</span>
+          <span class="mini" style="background:#f0efec;color:#5e5d59;border-color:#e3e1dc">1.780</span>
+          <span class="mini" style="background:#ffffff;color:#5e5d59;border-color:#e3e1dc">2.310</span>
+          <span class="mini" style="background:#121211;color:#fff;border-color:#121211">1.180</span>
+        </div>
+        <p>
+          <span class="mono">--accent-soft #edecea</span> contra <span class="mono">--surface-2 #f0efec</span>:
+          <b style="color:var(--text)">3 valores RGB de diferencia</b>. La rampa además se invierte —
+          la banda barata es la más clara y el mínimo salta a negro.
+        </p>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="pane-h">
+        <span class="k good">Propuesta</span>
+        <span class="d">5 bandas por cuantil, monótonas</span>
+      </div>
+      <div class="pane-b">
+        <div class="minigrid">
+          <span class="mini" style="background:var(--heat-4);color:var(--heat-4-fg);border-color:transparent">1.240</span>
+          <span class="mini" style="background:var(--heat-3);color:var(--heat-3-fg);border-color:transparent">1.520</span>
+          <span class="mini" style="background:var(--heat-2);color:var(--heat-2-fg);border-color:transparent">1.780</span>
+          <span class="mini" style="background:var(--heat-1);color:var(--heat-1-fg)">2.310</span>
+          <span class="mini" style="background:var(--heat-5);color:var(--heat-5-fg);border-color:transparent;box-shadow:0 0 0 2px var(--accent)">1.180</span>
+        </div>
+        <p>
+          Más oscuro = más barato, sin saltos. El mínimo se marca con <b style="color:var(--text)">anillo</b>,
+          sin salirse de la escala. Recién ahí el cuadro es un mapa y no una tabla con un ganador.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ notas ============ -->
+  <h2 class="sec">Qué resuelve cada pieza</h2>
+
+  <div class="notes">
+    <div class="note">
+      <span class="ref">P0.1 · riel derecho</span>
+      <span class="h">El total deja de ser un destino</span>
+      <p class="b">Hoy vive en <span class="mono">y=2051px</span> y no se ve al elegir un vuelo. Pasa a ser un hecho permanente en pantalla.</p>
+    </div>
+    <div class="note">
+      <span class="ref">P0.2 · barra de contexto</span>
+      <span class="h">El formulario deja de ser un objeto fijo</span>
+      <p class="b">Se convierte en el resumen de una decisión ya tomada. Ahí se recuperan los 1.173px que hoy tapan los resultados.</p>
+    </div>
+    <div class="note">
+      <span class="ref">M.1 · el cuadro</span>
+      <span class="h">Rampa monótona y leyenda de escala</span>
+      <p class="b">Cinco bandas perceptibles más mínimo, mediana y máximo rotulados: convierte un precio suelto en un juicio.</p>
+    </div>
+    <div class="note">
+      <span class="ref">M.2 · el bot</span>
+      <span class="h">Progreso, mejor precio y Detener</span>
+      <p class="b">Una línea en vez de 720px de bitácora. Para una espera paga de ~50 s, poder cortarla es innegociable.</p>
+    </div>
+    <div class="note">
+      <span class="ref">M.3 · el research</span>
+      <span class="h">Tabla ordenable en vez de tarjetas</span>
+      <p class="b">Comparar es alinear columnas. Se elimina la duplicación del campeón y el gráfico pasa a dot plot honesto.</p>
+    </div>
+    <div class="note">
+      <span class="ref">P0.4 / P2.6 · base</span>
+      <span class="h">Foco visible y contraste AA</span>
+      <p class="b">Anillo de foco en toda la app y <span class="mono">--text-3</span> subido a 4,5:1. Navegá esta página con Tab para verlo.</p>
+    </div>
+    <div class="note">
+      <span class="ref">G · copiloto</span>
+      <span class="h">Un hilo, no tres chats</span>
+      <p class="b">Hoy hay tres chats aislados (brief, grilla, research). Acá es una sola columna izquierda que sabe qué estás mirando y empuja el lienzo — no flota encima.</p>
+    </div>
+    <div class="note">
+      <span class="ref">G · propuestas</span>
+      <span class="h">La IA propone diffs, no párrafos</span>
+      <p class="b">Cada sugerencia es un cambio concreto con su evidencia y su precio, y tres botones: Aplicar, Ver, Descartar. Nunca reserva.</p>
+    </div>
+    <div class="note">
+      <span class="ref">P1.3 · filtros</span>
+      <span class="h">Los activos se ven sin abrir nada</span>
+      <p class="b">Chips removibles en línea más un popover para el resto, en vez de cinco selects fijos y un panel desplegable de 300px.</p>
+    </div>
+    <div class="note">
+      <span class="ref">P1.4 · pesos</span>
+      <span class="h">Los 4 rankings son un orden, no 4 tarjetas</span>
+      <p class="b">Hoy duplican vuelos que ya están en la lista de abajo. Pasan a ser un segmented control que reordena, con los pesos en un popover.</p>
+    </div>
+  </div>
+
+  <p class="foot">
+    Prototipo de referencia — no es código de producción. Los datos son de ejemplo.
+    Detalle completo en <span class="mono">AUDITORIA-UX-ARQUITECTURA.md</span>,
+    secciones E, F, I y M.
+  </p>
+
+</div>
+
+<script>
+(function(){
+  // pestañas del lienzo
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+
+  function select(tab, focus){
+    tabs.forEach(function(t){
+      var sel = t === tab;
+      t.setAttribute('aria-selected', sel ? 'true' : 'false');
+      // roving tabindex: el tablist es UNA parada de Tab, se recorre con flechas
+      t.tabIndex = sel ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !sel;
+    });
+    if (focus) tab.focus();
+  }
+
+  tabs.forEach(function(tab, i){
+    tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+    tab.addEventListener('click', function(){ select(tab); });
+    tab.addEventListener('keydown', function(e){
+      var to = null;
+      if (e.key === 'ArrowRight') to = tabs[(i + 1) % tabs.length];
+      else if (e.key === 'ArrowLeft') to = tabs[(i - 1 + tabs.length) % tabs.length];
+      else if (e.key === 'Home') to = tabs[0];
+      else if (e.key === 'End') to = tabs[tabs.length - 1];
+      if (!to) return;
+      e.preventDefault();
+      select(to, true);
+    });
+  });
+
+  // copiloto: abre y cierra empujando el lienzo (no flota encima)
+  var body = document.getElementById('body');
+  document.getElementById('co-close').addEventListener('click', function(){
+    body.classList.add('co-closed');
+  });
+  document.getElementById('co-open').addEventListener('click', function(){
+    body.classList.toggle('co-closed');
+  });
+
+  // modo de orden (los 4 rankings)
+  var rank = Array.prototype.slice.call(document.querySelectorAll('.rank button'));
+  rank.forEach(function(b){
+    b.addEventListener('click', function(){
+      rank.forEach(function(o){ o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+    });
+  });
+
+  // los sliders de peso muestran su valor
+  Array.prototype.slice.call(document.querySelectorAll('.w input')).forEach(function(r){
+    r.addEventListener('input', function(){
+      r.parentNode.querySelector('b').textContent = r.value;
+    });
+  });
+
+  // toggle de tema
+  var btn = document.getElementById('theme');
+  btn.addEventListener('click', function(){
+    var root = document.documentElement;
+    var dark = root.getAttribute('data-theme') === 'dark' ||
+      (!root.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  });
+
+  // ---------- el cuadro ----------
+  var NIGHTS = [7, 8, 9, 10, 11];
+  var ROWS = [
+    { dw:'sáb', dm:'20 sep', p:[1240, 1265, 1310, 1395, null] },
+    { dw:'dom', dm:'21 sep', p:[1290, 1180, 1250, 1340, 1520] },
+    { dw:'lun', dm:'22 sep', p:[1455, 1420, 1390, 1465, 1610] },
+    { dw:'mar', dm:'23 sep', p:[1610, 1575, 1520, 1595, 1740] },
+    { dw:'mié', dm:'24 sep', p:[1780, 1720, 1690, 1755, null] },
+    { dw:'jue', dm:'25 sep', p:[2050, 1990, 1930, 2010, 2180] },
+    { dw:'vie', dm:'26 sep', p:[2310, 2240, 2185, 2260, 2440] },
+    { dw:'sáb', dm:'27 sep', p:[2640, 2520, 2470, 2555, 2610] }
+  ];
+  var QUALITY = ['directo','directo','1 esc','directo','1 esc'];
+  var DURATION = ['9h 40','9h 40','13h 05','9h 35','12h 50'];
+  var RETURNS = ['27 sep','28 sep','29 sep','30 sep','1 oct'];
+
+  var all = [];
+  ROWS.forEach(function(r){ r.p.forEach(function(v){ if (v !== null) all.push(v); }); });
+  var sorted = all.slice().sort(function(a,b){ return a-b; });
+  var min = sorted[0];
+
+  // bandas por CUANTIL (no por tercios del rango): un outlier no apaga el mapa
+  function band(v){
+    var rank = sorted.indexOf(v) / (sorted.length - 1); // 0 = más barato
+    if (rank < 0.20) return 5;
+    if (rank < 0.40) return 4;
+    if (rank < 0.60) return 3;
+    if (rank < 0.80) return 2;
+    return 1;
+  }
+  function fmt(n){ return n.toLocaleString('es-AR'); }
+
+  var grid = document.getElementById('heat');
+  var html = '<div class="corner"><span>salida ↓</span><span>noches →</span></div>';
+  NIGHTS.forEach(function(n){
+    html += '<div class="gh"><span class="n">' + n + '</span><span>noches</span></div>';
+  });
+
+  ROWS.forEach(function(r){
+    html += '<div class="grow-head"><span class="dw">' + r.dw + '</span><span class="dm">' + r.dm + '</span></div>';
+    r.p.forEach(function(v, i){
+      if (v === null){
+        html += '<span class="cell void" aria-hidden="true">—</span>';
+        return;
+      }
+      var b = band(v);
+      var isBest = v === min;
+      // Sólo el top-K más barato se re-pricea de verdad contra el proveedor:
+      // marcar el 60% de la grilla como "verificado" era ruido y además mentía.
+      var verified = b === 5;
+      var cls = 'cell h' + b + (isBest ? ' best' : '') + (verified ? ' vf' : '');
+      var lbl = r.dm + ', ' + NIGHTS[i] + ' noches: ' + fmt(v) + ' dólares, ' + QUALITY[i];
+      var ret = RETURNS[i];
+      html += '<button type="button" class="' + cls + '" aria-label="' + lbl + '"' +
+              ' data-dep="' + r.dw + ' ' + r.dm + '" data-ret="' + ret + '"' +
+              ' data-n="' + NIGHTS[i] + '" data-p="' + fmt(v) + '"' +
+              ' data-q="' + QUALITY[i] + '" data-d="' + DURATION[i] + '"' +
+              ' data-v="' + (verified ? '1' : '') + '">' +
+              '<span class="p">' + fmt(v) + '</span>' +
+              '<span class="q">' + QUALITY[i] + '</span>' +
+              '</button>';
+    });
+  });
+  grid.innerHTML = html;
+
+  // tooltip por celda: posicionado, estructurado y con teclado.
+  // Reemplaza el `title` nativo (1s de demora, sin estilo, inexistente en touch).
+  var tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+
+  function show(cell){
+    var d = cell.dataset;
+    tip.innerHTML =
+      '<div class="th">' + d.dep + ' → ' + d.ret + '</div>' +
+      '<div class="tr"><span>Precio</span><b>US$ ' + d.p + '</b></div>' +
+      '<div class="tr"><span>Noches</span><b>' + d.n + '</b></div>' +
+      '<div class="tr"><span>Vuelo</span><b>' + d.q + ' · ' + d.d + '</b></div>' +
+      (d.v ? '<div class="tv">Precio vendible confirmado</div>' : '');
+    var r = cell.getBoundingClientRect();
+    tip.classList.add('on');
+    var t = tip.getBoundingClientRect();
+    var left = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), window.innerWidth - t.width - 8);
+    var top = r.top - t.height - 8;
+    if (top < 8) top = r.bottom + 8;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+  function hide(){ tip.classList.remove('on'); }
+
+  grid.addEventListener('mouseover', function(e){
+    var c = e.target.closest('.cell:not(.void)');
+    if (c) show(c);
+  });
+  grid.addEventListener('mouseout', hide);
+  grid.addEventListener('focusin', function(e){
+    var c = e.target.closest('.cell:not(.void)');
+    if (c) show(c);
+  });
+  grid.addEventListener('focusout', hide);
+  window.addEventListener('scroll', hide, true);
+})();
+</script>
