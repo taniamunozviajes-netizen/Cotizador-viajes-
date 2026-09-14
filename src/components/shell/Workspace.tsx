@@ -68,6 +68,10 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
     setTab(t);
   }
 
+  // La barra de pestañas flota sobre el contenido: con scroll pasa a vidrio (hay
+  // contenido detrás); arriba del todo es la misma hoja que el workspace.
+  const [stuck, setStuck] = useState(false);
+
   // Dirección del cambio de pestaña (el contenido entra desde ese lado).
   const ORDER: WorkspaceTab[] = ["search", "destinations", "dates", "flights", "hotels"];
   const prevTab = useRef<WorkspaceTab>(tab);
@@ -116,7 +120,7 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
   return (
     <main className="ws-pane ws-workspace" data-mode={mode} aria-label="Workspace">
       {preview}
-      <div className="ws-tabs-bar" hidden={Boolean(preview)}>
+      <div className="ws-tabs-bar glass-l3" data-stuck={stuck || undefined} hidden={Boolean(preview)}>
         <div className="ws-tabs" role="tablist" aria-label="Modo del workspace">
           <button
             type="button"
@@ -146,7 +150,15 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
         </div>
       </div>
 
-      <div className="ws-workspace-body" data-dir={dir} hidden={Boolean(preview)}>
+      <div
+        className="ws-workspace-body"
+        data-dir={dir}
+        hidden={Boolean(preview)}
+        onScroll={(e) => {
+          const next = e.currentTarget.scrollTop > 2;
+          if (next !== stuck) setStuck(next);
+        }}
+      >
         {c.error && <div className="error">{c.error}</div>}
         {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
 

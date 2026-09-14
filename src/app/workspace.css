@@ -2648,3 +2648,107 @@ button.mx-cell:active:not(:disabled) {
     transition-duration: 1ms !important;
   }
 }
+
+
+/* ============================================================
+   F8 — Liquid Glass: SOLO donde pasa contenido por detrás
+   L3 = barras pegadas sobre contenido que scrollea (vidrio fino, sin sombra).
+   L4 = flotantes (popovers, menú, copiloto flotante, píldoras): vidrio más
+        denso con filo de luz y sombra. Nunca vidrio sobre vidrio: lo que se abre
+        desde un flotante es sólido. Zonas acopladas y modales: sólidos.
+   ============================================================ */
+:root,
+[data-theme="light"] {
+  --glass-l3: color-mix(in srgb, var(--paper) 72%, transparent);
+  --glass-l4: color-mix(in srgb, var(--paper) 64%, transparent);
+  --glass-edge: rgba(255, 255, 255, 0.7);
+}
+[data-theme="dark"] {
+  --glass-edge: rgba(255, 245, 230, 0.1);
+}
+
+/* La barra de pestañas flota sobre el cuerpo del workspace */
+.ws-workspace {
+  position: relative;
+}
+.ws-tabs-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  border-bottom-color: transparent;
+  transition: background 160ms ease-out, border-color 160ms ease-out;
+}
+.ws-workspace-body {
+  padding-top: calc(59px + 16px);
+  scroll-padding-top: 59px;
+}
+.glass-l3 {
+  background: var(--paper);
+}
+.glass-l3[data-stuck] {
+  background: var(--glass-l3);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border-bottom-color: var(--hairline);
+}
+
+.glass-l4,
+.ws-popover,
+.ws-copilot[data-state="overlay"] > .ws-pane-inner,
+.fr-reorder {
+  background: var(--glass-l4);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: inset 0 0.5px 0 var(--glass-edge), 0 0 0 0.5px var(--hairline), var(--sh-pop);
+}
+.fr-reorder {
+  top: calc(59px + 8px); /* debajo de la barra de pestañas flotante */
+  color: var(--text);
+}
+.fr-reorder .ws-link-btn {
+  color: var(--text);
+}
+/* Nunca vidrio sobre vidrio: lo que vive dentro de un flotante es sólido */
+.ws-popover .ws-popover,
+.ws-popover .qb-table-wrap,
+.ws-popover input,
+.ws-popover select {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Sin soporte o con transparencia reducida: superficies sólidas */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-l3[data-stuck],
+  .glass-l4,
+  .ws-popover,
+  .ws-copilot[data-state="overlay"] > .ws-pane-inner,
+  .fr-reorder {
+    background: var(--paper);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-l3[data-stuck],
+  .glass-l4,
+  .ws-popover,
+  .ws-copilot[data-state="overlay"] > .ws-pane-inner,
+  .fr-reorder {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* Más contraste: filos de 1px visibles en vez de sombras sutiles */
+@media (prefers-contrast: more) {
+  .glass-l3[data-stuck] {
+    border-bottom: 1px solid var(--text-3);
+  }
+  .glass-l4,
+  .ws-popover,
+  .ws-copilot[data-state="overlay"] > .ws-pane-inner,
+  .fr-reorder {
+    box-shadow: 0 0 0 1px var(--text-3), var(--sh-pop);
+  }
+}
