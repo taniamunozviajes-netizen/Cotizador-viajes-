@@ -2752,3 +2752,154 @@ button.mx-cell:active:not(:disabled) {
     box-shadow: 0 0 0 1px var(--text-3), var(--sh-pop);
   }
 }
+
+
+/* ============================================================
+   F9 — responsive
+   ============================================================ */
+/* Barra superior en pantallas chicas: lo que no entra se va al menú o a la hoja */
+@media (max-width: 1099px) {
+  .ws-presets { display: none; }
+}
+@media (max-width: 767px) {
+  .ws-topbar { gap: 8px; padding: 0 8px 0 10px; }
+  .ws-intent { display: none; }
+  .ws-save { display: none; }
+  .ws-activity-text { display: none; }
+  .ws-quote-name { max-width: 58vw; }
+}
+
+/* Tablet: sin columna de copiloto (vive en una hoja) */
+.ws-copilot-slot { width: 0; }
+.ws-root[data-device="tablet"] .ws-body { column-gap: 0; }
+.ws-root[data-device="tablet"] .ws-quote { margin-left: 8px; }
+.tb-copilot-fab {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px 0 6px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tb-copilot-fab .ws-rail-icon { width: 32px; height: 32px; }
+
+/* Hojas inferiores */
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(20, 16, 12, 0.18);
+  animation: fade-in 160ms ease-out both;
+}
+.sheet-scrim[data-detent="full"] { background: rgba(20, 16, 12, 0.3); }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  max-width: 720px;
+  margin: 0 auto;
+  border-radius: var(--r-float) var(--r-float) 0 0;
+  background: var(--paper-2);
+  box-shadow: 0 0 0 0.5px var(--hairline), 0 -12px 40px rgba(20, 16, 12, 0.18);
+  overflow: hidden;
+}
+.sheet[data-detent="closed"] { box-shadow: none; pointer-events: none; }
+.sheet-head {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0 4px;
+  cursor: grab;
+  touch-action: none;
+}
+.sheet-grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--border-strong); }
+.sheet-body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.sheet-body > .ws-pane { flex: 1; min-height: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.sheet-body .ws-copilot .ws-pane-head .ws-icon-btn { display: none; }
+
+/* Teléfono: una superficie a la vez + mini-barra de cotización + barra inferior */
+.mb-shell {
+  position: relative;
+  min-height: 0;
+  padding: 0 8px;
+}
+.mb-surface {
+  height: 100%;
+  padding-bottom: 132px; /* mini-barra + barra inferior */
+}
+.mb-surface > .ws-pane { height: 100%; }
+.mb-surface .ws-copilot .ws-pane-head .ws-icon-btn { display: none; }
+.mb-bottom {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mb-quotebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-zone);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.mb-quotebar-label { display: flex; flex-direction: column; font-size: 13px; font-weight: 650; }
+.mb-quotebar-count { font-size: var(--t-caption); font-weight: 500; color: var(--text-2); }
+.mb-quotebar-total { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mb-tabbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+}
+.mb-tabbar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mb-tabbar button[aria-pressed="true"] { background: var(--paper); color: var(--text); box-shadow: var(--sh-1); }
+@media (max-width: 767px) {
+  .ws-workspace-body { padding: calc(59px + 12px) 10px 12px; }
+  .ws-tabs-bar { padding: 6px; }
+  .ws-tab { padding: 5px 10px 6px; }
+  .mx-rowhead { position: sticky; left: 0; z-index: 2; background: var(--paper); }
+  .doc { padding: 28px 22px; }
+  .doc-lines li { grid-template-columns: 80px 1fr; }
+  .doc-lists { grid-template-columns: 1fr; }
+  .qb-add { grid-template-columns: 1fr 1fr; }
+  .qb-text-grid, .qb-pax { grid-template-columns: 1fr; }
+}

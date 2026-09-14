@@ -4,6 +4,10 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { motion, MotionConfig, useMotionTemplate, useReducedMotion, useSpring, useTransform } from "motion/react";
 import { spring } from "@/lib/ui/motion";
 import PaneResizer from "./PaneResizer";
+import MobileShell from "./MobileShell";
+import Sheet from "./Sheet";
+import { IconSpark } from "@/components/icons";
+import { deviceClass, type Detent } from "@/lib/ui/sheet";
 import { installFlyOrigin } from "@/lib/ui/fly";
 import { useSearchController } from "@/app/useSearchController";
 import CopilotPane from "./CopilotPane";
@@ -16,6 +20,7 @@ import {
   layoutReducer,
   parseLayout,
   type LayoutState,
+  type PaneLayout,
   type Preset,
 } from "@/lib/ui/layout";
 import { matchShortcut, shortcutKeys } from "@/lib/ui/shortcuts";
@@ -88,7 +93,21 @@ export default function Cotizador({ quoteId }: Props) {
     }
   }, [layoutState]);
 
-  const layout = layoutFor(layoutState, vw);
+  const device = deviceClass(vw);
+  const baseLayout = layoutFor(layoutState, vw);
+  // Tablet (768–1099): el copiloto vive en una hoja inferior y la cotización es el
+  // único lateral (riel o abierta; el editor solo si entra).
+  const [copilotSheet, setCopilotSheet] = useState<Detent>("closed");
+  const tabletQuote: PaneLayout =
+    layoutState.quote === "rail"
+      ? { state: "rail", width: 64 }
+      : layoutState.quote === "editor" && vw >= 1000
+        ? { state: "editor", width: 500 }
+        : { state: "normal", width: 300 };
+  const layout =
+    device === "tablet"
+      ? { ...baseLayout, copilot: { state: "rail" as const, width: 0 }, quote: tabletQuote }
+      : baseLayout;
   const tight = vw < 1440;
   // Arrastre en vivo de un separador: el ancho sigue al puntero hasta soltar.
   const [drag, setDrag] = useState<{ pane: "copilot" | "quote"; width: number } | null>(null);
@@ -130,6 +149,10 @@ export default function Cotizador({ quoteId }: Props) {
   // --- pedidos entre zonas ------------------------------------------------------
   const [searchRequest, setSearchRequest] = useState(0);
   const focusCopilot = useCallback(() => {
+    if (device !== "desktop") {
+      setCopilotSheet("half");
+      return;
+    }
     if (layout.copilot.state === "rail") dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: "rail" });
     // Espera al render del panel abierto (setTimeout y no rAF: rAF no corre con la
     // pestaña en segundo plano).
@@ -137,7 +160,7 @@ export default function Cotizador({ quoteId }: Props) {
       const el = document.querySelector<HTMLElement>(".ws-copilot textarea, .ws-copilot input[type=text]");
       el?.focus();
     }, 30);
-  }, [layout.copilot.state]);
+  }, [layout.copilot.state, device]);
 
   // --- atajos -------------------------------------------------------------------
   useEffect(() => {
@@ -161,18 +184,20 @@ export default function Cotizador({ quoteId }: Props) {
           c.toggleClientMode();
           break;
         case "copilot.toggle":
-          dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state });
+          if (device === "tablet") setCopilotSheet((d) => (d === "closed" ? "half" : "closed"));
+          else dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state });
           break;
         case "escape":
           // Cierra el copiloto si está flotando encima; lo demás maneja su propio Esc.
           if (layout.copilot.state === "overlay") dispatchLayout({ type: "SET_PANE", pane: "copilot", state: "rail" });
+          setCopilotSheet("closed");
           return; // no bloquea el Esc de popovers
       }
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mac, focusCopilot, layout.copilot.state, c]);
+  }, [mac, focusCopilot, layout.copilot.state, c, device]);
 
   const option = activeOption(c.session);
   // El nombre es la identidad del trabajo (cliente o nombre guardado), no la ruta:
@@ -213,7 +238,7 @@ export default function Cotizador({ quoteId }: Props) {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="ws-root" data-client-mode={c.session.clientMode || undefined}>
+    <div className="ws-root" data-device={device} data-client-mode={c.session.clientMode || undefined}>
       <TopBar
         session={c.session}
         quoteLabel={option.label !== "A" ? `${quoteLabel} · ${option.label}` : quoteLabel}
@@ -248,15 +273,22 @@ export default function Cotizador({ quoteId }: Props) {
 
       {loadError && <div className="error ws-load-error">{loadError}</div>}
 
+      {device === "mobile" ? (
+        <MobileShell c={c} searchRequest={searchRequest} />
+      ) : (
       <motion.div className="ws-body" data-dragging={drag ? drag.pane : undefined} style={{ gridTemplateColumns: columns }}>
-        {layout.copilot.state !== "overlay" && resizer("copilot")}
-        {resizer("quote")}
-        <CopilotPane
-          c={c}
-          pane={layout.copilot}
-          onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state })}
-          toggleKeys={shortcutKeys("copilot.toggle", mac)}
-        />
+        {device === "desktop" && layout.copilot.state !== "overlay" && resizer("copilot")}
+        {device === "desktop" && resizer("quote")}
+        {device === "desktop" ? (
+          <CopilotPane
+            c={c}
+            pane={layout.copilot}
+            onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state })}
+            toggleKeys={shortcutKeys("copilot.toggle", mac)}
+          />
+        ) : (
+          <div className="ws-copilot-slot" aria-hidden="true" />
+        )}
         <Workspace
           c={c}
           mode={layout.workspaceMode}
@@ -272,6 +304,28 @@ export default function Cotizador({ quoteId }: Props) {
           previewing={previewing}
         />
       </motion.div>
+      )}
+
+      {device === "tablet" && (
+        <>
+          {copilotSheet === "closed" && (
+            <button type="button" className="tb-copilot-fab glass-l4" onClick={() => setCopilotSheet("half")}>
+              <span className="ws-rail-icon" data-busy={c.busy || undefined}>
+                <IconSpark size={16} />
+              </span>
+              Copiloto
+            </button>
+          )}
+          <Sheet label="Copiloto" detent={copilotSheet} onDetent={setCopilotSheet}>
+            <CopilotPane
+              c={c}
+              pane={{ state: "normal", width: 0 }}
+              onToggle={() => setCopilotSheet("closed")}
+              toggleKeys={shortcutKeys("copilot.toggle", mac)}
+            />
+          </Sheet>
+        </>
+      )}
     </div>
     </MotionConfig>
   );
