@@ -12,7 +12,8 @@ import ResearchResults from "@/components/ResearchResults";
 import ResearchRunner from "@/components/ResearchRunner";
 import ScoringPanel from "@/components/ScoringPanel";
 import SearchForm from "@/components/SearchForm";
-import { IconSearch } from "@/components/icons";
+import { IconSearch, IconSpark } from "@/components/icons";
+import { GridSkeleton, RowsSkeleton } from "./Skeleton";
 import type { SearchController } from "@/app/useSearchController";
 import type { WorkspaceMode } from "@/lib/ui/layout";
 import { shortDay } from "@/lib/quote/v2/items";
@@ -29,6 +30,8 @@ interface Props {
   searchRequest: number;
   /** Documento para el cliente: en modo `preview` reemplaza a las pestañas. */
   preview?: ReactNode;
+  /** Lleva el foco a la caja del copiloto (estados vacíos). */
+  onFocusCopilot?: () => void;
 }
 
 /** Pestaña que corresponde a los datos que acaban de llegar (la más "adelante" del embudo). */
@@ -48,7 +51,7 @@ function tabForData(c: SearchController): WorkspaceTab | null {
  * Cambio de pestaña automático: cuando llegan resultados se muestra su pestaña, SALVO
  * que el vendedor haya cambiado de pestaña a mano desde que lanzó esa búsqueda.
  */
-export default function Workspace({ c, mode, searchRequest, preview }: Props) {
+export default function Workspace({ c, mode, searchRequest, preview, onFocusCopilot }: Props) {
   const [tab, setTab] = useState<WorkspaceTab>(() => tabForData(c) ?? "search");
   // Época de búsqueda en la que el vendedor eligió pestaña a mano.
   const touchedEpoch = useRef<number>(-1);
@@ -235,30 +238,54 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
                 excludedReturn={k?.excludeReturnWeekdays}
               />
             )}
-            {!c.calendar && !c.discovery && !c.matrix && (
+            {!c.calendar && !c.discovery && !c.matrix && (c.flightLoading ? (
+              <GridSkeleton />
+            ) : (
               <div className="ws-empty">
-                <p className="ws-empty-title">Sin grilla de fechas</p>
+                <p className="ws-empty-title">Todavía no hay grilla de fechas</p>
                 <p className="ws-empty-text">
-                  Pedí una búsqueda flexible (modo calendario) para ver precios por fecha de salida y duración.
+                  Contale al copiloto el viaje con fechas flexibles y te muestra los precios por salida y cantidad de noches.
                 </p>
+                {onFocusCopilot && (
+                  <button type="button" className="ws-btn ws-empty-action" onClick={onFocusCopilot}>
+                    <IconSpark size={14} />
+                    Hablarle al copiloto
+                  </button>
+                )}
               </div>
-            )}
+            ))}
         </section>
 
         <section role="tabpanel" hidden={activeTab !== "flights"}>
             {proposalFor("flights")}
             {c.refLoading && <p className="ws-info">Sumando precios de referencia (Google Flights)… los reservables ya están abajo.</p>}
-            {c.flightLoading && c.flights.length === 0 && <p className="ws-info">Buscando vuelos…</p>}
+            {c.flightLoading && c.flights.length === 0 && !c.discovery && !c.calendar && !c.matrix && <RowsSkeleton label="Buscando vuelos" />}
             {!c.flightLoading && c.flightSearched && c.flights.length === 0 && (
               <div className="ws-empty">
                 <p className="ws-empty-title">No se encontraron vuelos</p>
-                <p className="ws-empty-text">Probá otras fechas, otros aeropuertos, o revisá los filtros.</p>
+                <p className="ws-empty-text">Probá otras fechas u otros aeropuertos; o pedile al copiloto que explore alternativas.</p>
+                {onFocusCopilot && (
+                  <button type="button" className="ws-btn ws-empty-action" onClick={onFocusCopilot}>
+                    Pedir alternativas
+                  </button>
+                )}
               </div>
             )}
             {!c.flightSearched && !c.flightLoading && (
               <div className="ws-empty">
                 <p className="ws-empty-title">Todavía no buscaste vuelos</p>
-                <p className="ws-empty-text">Contale el viaje al copiloto o usá la pestaña Búsqueda.</p>
+                <p className="ws-empty-text">Contale el viaje al copiloto o cargá la búsqueda a mano.</p>
+                <div className="ws-empty-actions">
+                  {onFocusCopilot && (
+                    <button type="button" className="ws-btn ws-empty-action" onClick={onFocusCopilot}>
+                      <IconSpark size={14} />
+                      Hablarle al copiloto
+                    </button>
+                  )}
+                  <button type="button" className="ws-btn quiet ws-empty-action" onClick={() => pick("search")}>
+                    Búsqueda manual
+                  </button>
+                </div>
               </div>
             )}
             {excludedCount > 0 && (

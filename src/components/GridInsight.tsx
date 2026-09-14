@@ -51,7 +51,14 @@ export default function GridInsight({ grid, destination, onAsk, busy = false }: 
             : "La grilla no trajo precios para esta ventana: pedile que explore otras fechas o aeropuertos."}
         </span>
       </div>
-      {hasOptions && <PriceChart items={chartItems} title="Combinaciones más baratas" />}
+      {hasOptions && (
+        <details className="gi-chart">
+          <summary>
+            Más barata: {chartItems[0].label} · US$ {Math.round(chartItems[0].usd).toLocaleString("es-AR")}
+          </summary>
+          <PriceChart items={chartItems} />
+        </details>
+      )}
       <div className="gi-chips">
         {chips.map((q) => (
           <button key={q} type="button" className="gi-chip" onClick={() => onAsk(q)} disabled={busy}>

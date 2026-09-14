@@ -267,7 +267,7 @@ export default function QuoteEditor(props: Props) {
             aria-label="Neto en USD"
             className="qb-add-net"
           />
-          <button type="submit" className="ws-btn" disabled={!canAdd}>
+          <button type="submit" className="ws-btn" disabled={!canAdd} title={canAdd ? undefined : "Completá la descripción y el neto"}>
             Agregar
           </button>
         </form>

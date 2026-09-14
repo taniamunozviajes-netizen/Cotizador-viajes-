@@ -15,6 +15,11 @@ const win = { mac: false, inInput: false };
 const mac = { mac: true, inInput: false };
 
 describe("matchShortcut", () => {
+  it("? abre el mapa de atajos, pero no mientras se escribe", () => {
+    expect(matchShortcut(k({ key: "?", code: "Minus", shiftKey: true }), win)).toBe("help");
+    expect(matchShortcut(k({ key: "?", code: "Minus", shiftKey: true }), { mac: false, inInput: true })).toBeNull();
+  });
+
   it("presets con Alt+número en ambas plataformas", () => {
     expect(matchShortcut(k({ code: "Digit1", key: "1", altKey: true }), win)).toBe("preset.balanced");
     expect(matchShortcut(k({ code: "Digit4", key: "¢", altKey: true }), mac)).toBe("preset.build");

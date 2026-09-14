@@ -320,22 +320,26 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
         <p className="muted mx-foot">
           Grilla acotada por costo: mostramos las <strong>{shownDepartures.length}</strong> salidas
           más cercanas a tu fecha (de {departureDates.length}). Para el mes entero (ampliar fechas
-          y aeropuertos), pedile a la <strong>IA</strong> que explore y ella despliega el bot.
+          y aeropuertos), pedíselo al copiloto: te propone desplegar el bot.
         </p>
       )}
 
       {hasPrices && (
-      <p className="u-mt14 muted">
-        Cada celda es el ida×vuelta más barato para esa salida y esa cantidad de noches
-        {isReal ? " (reservable real, con margen)" : " (referencia)"}
-        . Hacé click para cotizar esa combinación con los proveedores reales.
-        {bestDiffers && (
-          <> El recuadro azul marca el <strong>mejor vuelo</strong> (mejor relación precio/calidad),
-          que puede no ser el más barato.</>
-        )}
-        {" "}Más oscuro = más barato; el anillo marca el mínimo. <strong>~</strong> = precio de referencia estimado (se confirma al elegir) · <strong>★</strong> = oportunidad · <strong>directo/1e/2e</strong> = escalas · 🌙 = nocturno · ⚠ = autoconexión · la última fila y columna muestran el mínimo por duración y por fecha.
-        {" "}Celdas <strong>·</strong> = no calculadas · <strong>—</strong> = sin vuelos.
-      </p>
+        <details className="mx-help">
+          <summary>Cómo leer la grilla</summary>
+          <ul>
+            <li>
+              Cada celda es el ida y vuelta más barato para esa salida y esa cantidad de noches
+              {isReal ? " (tarifa reservable, con margen)" : " (precio de referencia)"}. Tocala para cotizarla con los proveedores.
+            </li>
+            <li>Más oscuro = más barato; el anillo marca el mínimo. La última fila y columna dan el mínimo por duración y por fecha.</li>
+            {bestDiffers && <li>El recuadro marca el mejor vuelo (precio y calidad), que puede no ser el más barato.</li>}
+            <li>
+              <b>~</b> estimado (se confirma al elegir) · <b>★</b> oportunidad · <b>directo / 1e / 2e</b> escalas · 🌙 nocturno ·
+              ⚠ autoconexión · <b>·</b> sin calcular · <b>—</b> sin vuelos.
+            </li>
+          </ul>
+        </details>
       )}
     </div>
   );

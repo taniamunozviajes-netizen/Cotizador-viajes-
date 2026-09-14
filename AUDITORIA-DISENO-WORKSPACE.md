@@ -2,7 +2,37 @@
 
 > **Fecha:** 2026-09-13 · **Base:** `docs/prototipo-rediseno.html` (commit `47001cc`) + código real (`src/app/page.tsx`, `src/lib/quote/session.ts`, `globals.css`) + auditorías previas (`AUDITORIA-UX-ARQUITECTURA.md`, sección M).
 > **Referencias:** skill `emilkowalski/skills › apple-design` (leída, no instalada) y skill `liquid-glass` de rshankras (leída; está pensada para SwiftUI `.glassEffect()`, así que acá se traducen sus principios a web).
-> **Estado:** auditoría y dirección de diseño. **Todavía no hay nada implementado.** Sirve como blueprint para Claude Code.
+> **Estado (2026-09-14):** **implementada** en 12 fases (F0–F11), una por commit. Ver "Estado de la implementación" abajo; el resto del documento es la auditoría original y queda como referencia de las decisiones.
+
+---
+
+## Estado de la implementación (2026-09-14)
+
+| Fase | Commit | Qué quedó |
+|---|---|---|
+| F0 | `3eb9f17` | `motion` 13.2 y helper de plataforma (atajos Ctrl/⌘). |
+| F1 | `8974f2a` | **QuoteSession v2**: opciones A/B/C → ítems tipados con neto, markup por ítem, por persona, redondeo; migración de v1 al leer. Se corrigieron los 4 errores de datos del prototipo (neto que cierra, fechas vuelo/hotel, ida y vuelta, por persona vs total). |
+| F2 | `9d2c220` | Workspace de 3 zonas real (`components/shell`), `useSearchController` con cancelación, presets en px con invariantes (`lib/ui/layout.ts`), atajos, rutas `/cotizaciones` y `/cotizacion/[id]`. |
+| F3 | `508170d` | Restricciones del cliente como estado (días excluidos, parser rioplatense), pedido editable como tokens en la barra, grillas rayadas. |
+| F4 | `c018504` | Calor por cuantiles con mínimo marcado, marginales y cruz; un solo verbo "Agregar" con deshacer (sin barra flotante: un clic menos); destinos como tabla; modo cliente. |
+| F5 | `9817950` | Quote builder: estados riel/compacto/normal/editor, opciones con total, editor con margen por ítem, traslados/asistencia/extras, pax por tipo, re-cotizar, vista previa sin datos del vendedor y **autoguardado** (sin botón Guardar). |
+| F6 | `6f43987` | Limpieza visual: 214 → 8 estilos inline (solo dinámicos), sin mayúsculas espaciadas, precios en sans tabular, `--text-3` a AA, un solo azul por zona, íconos 1.5. |
+| F7 | `54dcbb5` | Movimiento: columnas con resortes interrumpibles, separadores arrastrables con snap por momentum, indicador de pestaña compartido, fantasma de "Agregar", cifras con fundido, orden estable bajo el cursor, reduce-motion. |
+| F8 | `b58502d` | Liquid Glass solo con contenido detrás: barra de pestañas al scrollear (L3), popovers/menú/copiloto flotante (L4); sólido con transparencia reducida; filos con más contraste. |
+| F9 | `cde29bc` | Responsive: teléfono con una superficie a la vez + mini-barra de cotización en hoja con detents; tablet con copiloto en hoja. |
+| F10 | `7e0292c` | **La IA en un solo hilo por cotización**: una caja que interpreta, ajusta y analiza; lo que gasta queda como propuesta (Aplicar/Descartar) y se anota en el workspace. |
+| F11 | (este) | Pulido: esqueletos con forma real, estados vacíos con acción, motivos en deshabilitados, ayuda de grilla plegable, mapa de atajos (`?`), microcopy. |
+
+**Desvíos deliberados respecto del plan**
+- Sin barra flotante de selección (F4): "Agregar" directo + deshacer es un clic menos.
+- El hilo del copiloto se agregó como campo opcional de v2 (`session.thread`) en vez de subir a v3: es aditivo y las sesiones viejas siguen siendo válidas.
+- Las columnas no se animan con CSS: Chrome no interpola `grid-template-columns` con `1fr`; se usan resortes de `motion`.
+- El prompt de `explain-research` no se tocó (citar columnas queda pendiente, es del lado server).
+
+**Pendiente / no verificado**
+- La tabla de Destinos y la actividad del research en el hilo no se probaron contra el bot real (consume Apify/Ignav pagos); están cubiertas por tests.
+- Export a PDF: sigue fuera de alcance.
+- En el equipo de la usuaria, Windows tiene **reducir movimiento** y **transparencia** desactivados: la app respeta eso (sin animaciones, superficies sólidas). Para ver motion y vidrio, activarlos en Configuración de Windows.
 
 ---
 

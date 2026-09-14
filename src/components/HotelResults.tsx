@@ -1,5 +1,7 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/shell/Skeleton";
+
 import { useEffect, useState } from "react";
 import type { HotelRate } from "@/lib/hotels/types";
 
@@ -216,13 +218,15 @@ export default function HotelResults({
             );
           })}
         </div>
+      ) : loading ? (
+        <RowsSkeleton rows={3} label="Buscando hoteles" />
       ) : (
         <div className="empty">
           <div className="icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12" /><circle cx="8.5" cy="10.5" r="2" /></svg>
           </div>
           <div className="t1">Sin hoteles cargados</div>
-          <div className="t2">La búsqueda trae hoteles del destino y las fechas elegidas.</div>
+          <div className="t2">Las fechas se completan solas con el vuelo de la cotización: elegí el destino y buscá.</div>
         </div>
       )}
     </div>

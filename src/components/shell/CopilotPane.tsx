@@ -66,7 +66,13 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
           {e.detail && <p className="cp-proposal-detail">{e.detail}</p>}
           {e.status === "pending" && (
             <div className="cp-proposal-actions">
-              <button type="button" className="ws-btn-primary" onClick={() => c.applyProposal(e.id)} disabled={c.busy}>
+              <button
+                type="button"
+                className="ws-btn-primary"
+                onClick={() => c.applyProposal(e.id)}
+                disabled={c.busy}
+                title={c.busy ? "Esperá a que termine lo que está corriendo (o detenelo)" : undefined}
+              >
                 Aplicar
               </button>
               <button type="button" className="ws-btn quiet" onClick={() => c.dismissProposal(e.id)}>
@@ -272,7 +278,13 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
               placeholder={placeholder}
               aria-label="Escribile al copiloto"
             />
-            <button type="submit" className="ws-send" aria-label="Enviar" disabled={!text.trim() || c.copilotBusy}>
+            <button
+              type="submit"
+              className="ws-send"
+              aria-label="Enviar"
+              disabled={!text.trim() || c.copilotBusy}
+              title={c.copilotBusy ? "El copiloto está respondiendo" : undefined}
+            >
               <IconChevronRight size={16} />
             </button>
           </form>

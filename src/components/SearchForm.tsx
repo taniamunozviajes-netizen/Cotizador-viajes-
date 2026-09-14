@@ -549,7 +549,12 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
             {!values.departureDate ? "Elegí la fecha de ida" : "Elegí la fecha de vuelta"}
           </span>
         )}
-        <button type="submit" className="ws-btn-primary sf-go" disabled={loading || missingDates}>
+        <button
+          type="submit"
+          className="ws-btn-primary sf-go"
+          disabled={loading || missingDates}
+          title={loading ? "Hay una búsqueda en curso" : missingDates ? "Faltan las fechas" : undefined}
+        >
           {loading ? "Buscando…" : "Buscar vuelos"}
         </button>
       </div>

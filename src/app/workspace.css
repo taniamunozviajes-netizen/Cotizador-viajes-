@@ -2986,3 +2986,92 @@ button.mx-cell:active:not(:disabled) {
   .qb-add { grid-template-columns: 1fr 1fr; }
   .qb-text-grid, .qb-pax { grid-template-columns: 1fr; }
 }
+
+
+/* ============================================================
+   F11 — pulido: esqueletos, mapa de atajos, estados vacíos, ayuda de grilla
+   ============================================================ */
+.sk {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--paper-3) 0%, var(--paper-2) 50%, var(--paper-3) 100%);
+  background-size: 200% 100%;
+  animation: sk-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes sk-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.sk-grid { padding: 8px 0; }
+.sk-grid-inner { display: grid; grid-template-columns: 64px repeat(3, 1fr); gap: 6px; }
+.sk-row { display: contents; }
+.sk-corner, .sk-rowhead { height: 40px; width: 52px; }
+.sk-head { height: 28px; }
+.sk-cell { height: 40px; border-radius: 9px; }
+.sk-rows { display: flex; flex-direction: column; gap: 8px; }
+.sk-result {
+  display: grid;
+  grid-template-columns: 40px 1fr 96px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 0 0 0.5px var(--hairline);
+}
+.sk-avatar { width: 40px; height: 40px; border-radius: 12px; }
+.sk-lines { display: flex; flex-direction: column; gap: 8px; }
+.sk-line { height: 10px; width: 45%; }
+.sk-line.is-wide { height: 12px; width: 70%; }
+.sk-price { height: 18px; }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+
+.ws-empty-actions { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+.ws-empty > .ws-empty-action { margin-top: 12px; }
+.ws-empty-action { gap: 6px; }
+
+.mx-help { margin-top: 14px; font-size: 12.5px; color: var(--text-2); }
+.mx-help > summary { cursor: pointer; font-weight: 600; color: var(--text-2); width: fit-content; }
+.mx-help > summary:hover { color: var(--text); }
+.mx-help ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; line-height: 1.45; }
+
+.kb-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(20, 16, 12, 0.3);
+  animation: fade-in 140ms ease-out both;
+}
+.kb-dialog {
+  width: min(460px, 100%);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 18px 20px;
+  border-radius: var(--r-float);
+  background: var(--paper);
+  box-shadow: 0 0 0 0.5px var(--hairline), var(--sh-pop);
+  outline: none;
+  animation: pop 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.kb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.kb-head h2 { margin: 0; font-size: var(--t-title); font-weight: 680; }
+.kb-list { margin: 0; }
+.kb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--hairline); }
+.kb-row:last-child { border-bottom: 0; }
+.kb-row dt { font-size: 13px; }
+.kb-row dd { margin: 0; display: flex; gap: 4px; }
+.kb-row kbd {
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--paper-2);
+  box-shadow: inset 0 -1px 0 var(--hairline), 0 0 0 0.5px var(--hairline);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--text-2);
+}
+.kb-foot { margin: 12px 0 0; font-size: 12px; color: var(--text-3); }
+
+.gi-chart > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.gi-chart[open] > summary { margin-bottom: 8px; }

@@ -6,6 +6,7 @@ import { spring } from "@/lib/ui/motion";
 import PaneResizer from "./PaneResizer";
 import MobileShell from "./MobileShell";
 import Sheet from "./Sheet";
+import ShortcutsDialog from "./ShortcutsDialog";
 import { IconSpark } from "@/components/icons";
 import { deviceClass, type Detent } from "@/lib/ui/sheet";
 import { installFlyOrigin } from "@/lib/ui/fly";
@@ -148,6 +149,7 @@ export default function Cotizador({ quoteId }: Props) {
 
   // --- pedidos entre zonas ------------------------------------------------------
   const [searchRequest, setSearchRequest] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
   const focusCopilot = useCallback(() => {
     if (device !== "desktop") {
       setCopilotSheet("half");
@@ -182,6 +184,9 @@ export default function Cotizador({ quoteId }: Props) {
           break;
         case "client.toggle":
           c.toggleClientMode();
+          break;
+        case "help":
+          setHelpOpen((v) => !v);
           break;
         case "copilot.toggle":
           if (device === "tablet") setCopilotSheet((d) => (d === "closed" ? "half" : "closed"));
@@ -293,6 +298,7 @@ export default function Cotizador({ quoteId }: Props) {
           c={c}
           mode={layout.workspaceMode}
           searchRequest={searchRequest}
+          onFocusCopilot={focusCopilot}
           preview={previewing ? <ClientDocument session={c.session} onExit={togglePreview} /> : null}
         />
         <QuotePane
@@ -326,6 +332,7 @@ export default function Cotizador({ quoteId }: Props) {
           </Sheet>
         </>
       )}
+      {helpOpen && <ShortcutsDialog mac={mac} onClose={() => setHelpOpen(false)} />}
     </div>
     </MotionConfig>
   );

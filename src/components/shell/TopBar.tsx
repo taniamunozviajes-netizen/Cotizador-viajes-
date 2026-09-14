@@ -336,7 +336,7 @@ export default function TopBar(props: Props) {
               Configuración
             </Link>
             <div className="ws-menu-sep" role="separator" />
-            <div className="ws-menu-label">Atajos</div>
+            <div className="ws-menu-label">Atajos · tocá ? para verlos todos</div>
             {SHORTCUTS.filter((s) => s.action !== "escape").map((s) => (
               <div key={s.action} className="ws-menu-shortcut">
                 <span>{s.label}</span>

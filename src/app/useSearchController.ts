@@ -1003,7 +1003,9 @@ export function useSearchController() {
         options: topGridOptions(discovery),
         message: question,
       });
-      say("assistant", d.text, "ai");
+      // La IA suele redactar "Despliego el bot…": acá solo PROPONE, el texto no debe mentir.
+      const text = d.action === "deploy_bot" ? d.text.replace(/^(te )?(despliego|desplego|voy a desplegar|lanzo)\s+/i, "Te propongo desplegar ") : d.text;
+      say("assistant", text, "ai");
       if (d.action === "deploy_bot") {
         propose({
           title: `Explorar ${destination} con el bot`,

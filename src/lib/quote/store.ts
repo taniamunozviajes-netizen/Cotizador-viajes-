@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { migrateSession } from "./v2/migrate";
+import { shortDay } from "./v2/items";
 import { activeOption, optionTotals } from "./v2/selectors";
 import type { QuoteSessionV2 } from "./v2/types";
 
@@ -114,7 +115,7 @@ function defaultLabel(session: QuoteSessionV2): string {
     session.hotelSearch?.checkIn ??
     session.intent.dateWindow?.start ??
     new Date().toISOString().slice(0, 10);
-  return `${session.clientName ? `${session.clientName} · ` : ""}${dest} · ${date}`;
+  return `${session.clientName?.trim() ? `${session.clientName.trim()} · ` : ""}${dest} · ${shortDay(date)}`;
 }
 
 /** Destino + total de la opción activa para el resumen de la lista. */
