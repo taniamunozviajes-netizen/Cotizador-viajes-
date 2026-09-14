@@ -112,9 +112,9 @@ export default function FlightCalendar({ calendar, selectedDate, onPick, exclude
 
   return (
     <div className="card pad">
-      <div className="card-head" style={{ padding: 0, border: 0 }}>
+      <div className="card-head is-bare">
         <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3" /></svg>
           <h2>Calendario de precios</h2>
           <span className="count">{days.length} días</span>
         </div>
@@ -203,7 +203,7 @@ export default function FlightCalendar({ calendar, selectedDate, onPick, exclude
         })}
       </div>
 
-      <p className="muted" style={{ marginTop: 14 }}>
+      <p className="u-mt14 muted">
         Hacé click en un día para cotizar el vuelo más barato de esa fecha. {sourceNote(source)}
       </p>
     </div>

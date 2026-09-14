@@ -17,7 +17,7 @@ interface Item {
 }
 
 function usd(n: number) {
-  return new Intl.NumberFormat("es-AR", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+  return `US$ ${Math.round(n).toLocaleString("es-AR")}`;
 }
 
 export default function PriceChart({ items, title }: { items: Item[]; title?: string }) {
@@ -27,53 +27,26 @@ export default function PriceChart({ items, title }: { items: Item[]; title?: st
   const min = Math.min(...priced.map((i) => i.usd));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {title && (
-        <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-          {title}
-        </span>
-      )}
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+    <div className="pc">
+      {title && <span className="pc-title">{title}</span>}
+      <div className="pc-rows">
         {priced.map((i, k) => {
           const cheapest = i.usd === min;
           const pct = Math.max(6, Math.round((i.usd / max) * 100));
           const delta = Math.round(i.usd - min);
           return (
-            <div key={`${i.label}-${k}`} style={{ display: "grid", gridTemplateColumns: "minmax(72px, 96px) 1fr", gap: 8, alignItems: "center" }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {i.label}
-                </div>
-                {i.note && (
-                  <div style={{ fontSize: 10, color: "var(--text-3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {i.note}
-                  </div>
-                )}
+            <div key={`${i.label}-${k}`} className="pc-row" data-cheapest={cheapest || undefined}>
+              <div className="pc-label">
+                <span className="pc-name">{i.label}</span>
+                {i.note && <span className="pc-note">{i.note}</span>}
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                <div style={{ flex: 1, height: 18, background: "var(--surface-2)", borderRadius: 6, overflow: "hidden", minWidth: 40 }}>
-                  <div
-                    style={{
-                      width: `${pct}%`,
-                      height: "100%",
-                      borderRadius: 6,
-                      background: cheapest ? "var(--success, #2a9d5c)" : "var(--accent, #4b9fff)",
-                      opacity: cheapest ? 1 : 0.55,
-                      transition: "width .3s ease",
-                    }}
-                  />
+              <div className="pc-bar-wrap">
+                <div className="pc-track">
+                  {/* ancho dinámico: único estilo inline permitido */}
+                  <div className="pc-bar" style={{ width: `${pct}%` }} />
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap", fontFeatureSettings: '"tnum"' }}>
-                  {usd(i.usd)}
-                </span>
-                {delta > 0 && (
-                  <span style={{ fontSize: 10, color: "var(--text-3)", whiteSpace: "nowrap" }}>+{usd(delta)}</span>
-                )}
-                {cheapest && (
-                  <span className="badge" style={{ background: "var(--success-soft)", color: "var(--success)", fontSize: 10 }}>
-                    + barato
-                  </span>
-                )}
+                <span className="pc-price">{usd(i.usd)}</span>
+                <span className="pc-delta">{delta > 0 ? `+${usd(delta)}` : "más barato"}</span>
               </div>
             </div>
           );

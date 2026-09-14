@@ -110,74 +110,49 @@ export default function GridInsight({ grid, destination, onDeploy, deployLoading
   }
 
   return (
-    <div className="card pad" style={{ marginBottom: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>Analizá {destination} con la IA</span>
-        <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
+    <div className="gi">
+      <div className="gi-head">
+        <span className="gi-title">Analizá {destination} con la IA</span>
+        <span className="gi-hint">
           {hasOptions
-            ? "la IA recomienda sobre esta grilla y, si hace falta explorar más (fechas, aeropuertos), despliega el bot sola"
-            : "la grilla no trajo precios para esta ventana — pedile a la IA que explore con el bot (otras fechas / aeropuertos)"}
+            ? "Recomienda sobre esta grilla y, si hace falta explorar más fechas o aeropuertos, despliega el bot."
+            : "La grilla no trajo precios para esta ventana: pedile que explore otras fechas o aeropuertos."}
         </span>
       </div>
 
-      {/* Recurso gráfico: precios reales de la grilla (fundamenta a la IA). Solo si hay datos. */}
-      {hasOptions && <PriceChart items={chartItems} title="Combinaciones más baratas (USD)" />}
+      {/* Precios reales de la grilla (fundamentan a la IA). Solo si hay datos. */}
+      {hasOptions && <PriceChart items={chartItems} title="Combinaciones más baratas" />}
 
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div className="gi-chips">
         {chips.map((q) => (
-          <button
-            key={q}
-            type="button"
-            className="chip"
-            onClick={() => send(q)}
-            disabled={busy || deployLoading}
-            style={{ fontSize: 12, cursor: busy || deployLoading ? "default" : "pointer" }}
-          >
+          <button key={q} type="button" className="gi-chip" onClick={() => send(q)} disabled={busy || deployLoading}>
             {q}
           </button>
         ))}
       </div>
 
       {thread.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="gi-thread">
           {thread.map((t, i) => (
-            <div
-              key={i}
-              style={{
-                alignSelf: t.role === "user" ? "flex-end" : "flex-start",
-                maxWidth: "85%",
-                borderRadius: 12,
-                padding: "6px 10px",
-                fontSize: 13,
-                lineHeight: 1.5,
-                background: t.role === "user" ? "var(--accent-soft, var(--surface-2))" : "var(--surface-2)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-              }}
-            >
+            <div key={i} className="gi-msg" data-role={t.role}>
               {t.text}
             </div>
           ))}
-          {deployLoading && (
-            <div style={{ alignSelf: "flex-start", fontSize: 12, color: "var(--text-3)", padding: "2px 4px" }}>
-              🤖 Desplegando el bot…
-            </div>
-          )}
+          {deployLoading && <div className="gi-status">Desplegando el bot…</div>}
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div className="gi-input">
         <input
           type="text"
           value={phrase}
           onChange={(e) => setPhrase(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && send(phrase)}
-          placeholder="Preguntale a la IA (ej.: ¿qué me conviene? · buscá más barato en el mes)"
-          style={{ flex: 1, minWidth: 220 }}
-          aria-label="Preguntá a la IA sobre la grilla"
+          placeholder="¿Qué me conviene? · buscá más barato en el mes"
+          aria-label="Preguntale a la IA sobre la grilla"
           disabled={busy || deployLoading}
         />
-        <button type="button" onClick={() => send(phrase)} disabled={busy || deployLoading || !phrase.trim()}>
+        <button type="button" className="ws-btn" onClick={() => send(phrase)} disabled={busy || deployLoading || !phrase.trim()}>
           {busy ? "Pensando…" : "Preguntar"}
         </button>
       </div>

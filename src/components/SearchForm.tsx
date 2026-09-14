@@ -163,13 +163,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
     <form className="card pad" onSubmit={submit}>
       {/* Modo de búsqueda + cabina */}
       <div
-        className="btn-row"
-        style={{
-          marginTop: 0,
-          paddingBottom: 14,
-          borderBottom: "1px solid var(--border)",
-          gap: 12,
-        }}
+        className="btn-row sf-modes"
       >
         <div className="segmented sm">
           <button
@@ -201,7 +195,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
           ))}
         </div>
 
-        <div className="spacer" style={{ flex: 1 }} />
+        <div className="u-grow spacer" />
 
         <label className="checkbox-row" htmlFor="roundTrip">
           <input
@@ -214,7 +208,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
         </label>
       </div>
 
-      <div className="grid grid-form" style={{ paddingTop: 16 }}>
+      <div className="u-pt16 grid grid-form">
         <div>
           <label htmlFor="origin">Origen (IATA)</label>
           <input
@@ -262,21 +256,20 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
           }
         />
       </div>
-      <p className="muted" style={{ marginTop: 8 }}>
+      <p className="u-mt8 muted">
         Podés poner varios aeropuertos separados por coma (ej. <code>EZE, AEP</code>).
       </p>
 
-      <div className="btn-row" style={{ marginTop: 12 }}>
+      <div className="u-mt12 btn-row">
         {values.mode === "search" && (
           <>
             <label className="checkbox-row" htmlFor="flexOutDays">
               <span>± días ida</span>
-              <input
+              <input className="u-w60"
                 id="flexOutDays"
                 type="number"
                 min={0}
                 max={3}
-                style={{ width: 60 }}
                 value={values.flexOutDays}
                 onChange={(e) => set("flexOutDays", Number(e.target.value))}
               />
@@ -284,12 +277,11 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
             {values.roundTrip && (
               <label className="checkbox-row" htmlFor="flexReturnDays">
                 <span>± días vuelta</span>
-                <input
+                <input className="u-w60"
                   id="flexReturnDays"
                   type="number"
                   min={0}
                   max={3}
-                  style={{ width: 60 }}
                   value={values.flexReturnDays}
                   onChange={(e) => set("flexReturnDays", Number(e.target.value))}
                 />
@@ -301,12 +293,11 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
         {values.mode === "calendar" && !values.roundTrip && (
           <label className="checkbox-row" htmlFor="calendarDays">
             <span>días de calendario</span>
-            <input
+            <input className="u-w72"
               id="calendarDays"
               type="number"
               min={7}
               max={60}
-              style={{ width: 72 }}
               value={values.calendarDays}
               onChange={(e) => set("calendarDays", Number(e.target.value))}
             />
@@ -317,9 +308,8 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
           <>
             <label className="checkbox-row" htmlFor="calMode">
               <span>Explorar</span>
-              <select
+              <select className="u-w150"
                 id="calMode"
-                style={{ width: 150 }}
                 value={values.calMode}
                 onChange={(e) => set("calMode", e.target.value as "month" | "flex" | "matrix")}
               >
@@ -332,12 +322,11 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
             {values.calMode === "matrix" ? (
               <label className="checkbox-row" htmlFor="depFlexMatrix">
                 <span>± días (grilla)</span>
-                <input
+                <input className="u-w60"
                   id="depFlexMatrix"
                   type="number"
                   min={0}
                   max={5}
-                  style={{ width: 60 }}
                   value={values.depFlex}
                   onChange={(e) => set("depFlex", Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
                 />
@@ -346,36 +335,33 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
               <>
                 <label className="checkbox-row" htmlFor="windowDays">
                   <span>Ventana de salida (días)</span>
-                  <input
+                  <input className="u-w64"
                     id="windowDays"
                     type="number"
                     min={7}
                     max={60}
-                    style={{ width: 64 }}
                     value={values.windowDays}
                     onChange={(e) => set("windowDays", Math.max(7, Math.min(60, Number(e.target.value) || 30)))}
                   />
                 </label>
-                <div className="checkbox-row" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <div className="checkbox-row sf-inline">
                   <span>Noches</span>
-                  <input
+                  <input className="u-w52"
                     id="nightsMin"
                     aria-label="Noches mínimas"
                     type="number"
                     min={1}
                     max={60}
-                    style={{ width: 52 }}
                     value={values.nightsMin}
                     onChange={(e) => set("nightsMin", Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
                   />
                   <span>a</span>
-                  <input
+                  <input className="u-w52"
                     id="nightsMax"
                     aria-label="Noches máximas"
                     type="number"
                     min={1}
                     max={60}
-                    style={{ width: 52 }}
                     value={values.nightsMax}
                     onChange={(e) => set("nightsMax", Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
                   />
@@ -385,24 +371,22 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
               <>
                 <label className="checkbox-row" htmlFor="depFlex">
                   <span>± días salida</span>
-                  <input
+                  <input className="u-w60"
                     id="depFlex"
                     type="number"
                     min={0}
                     max={5}
-                    style={{ width: 60 }}
                     value={values.depFlex}
                     onChange={(e) => set("depFlex", Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
                   />
                 </label>
                 <label className="checkbox-row" htmlFor="nightsFlex">
                   <span>± noches</span>
-                  <input
+                  <input className="u-w60"
                     id="nightsFlex"
                     type="number"
                     min={0}
                     max={4}
-                    style={{ width: 60 }}
                     value={values.nightsFlex}
                     onChange={(e) => set("nightsFlex", Math.max(0, Math.min(4, Number(e.target.value) || 0)))}
                   />
@@ -418,14 +402,14 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
       </div>
 
       {values.mode === "search" && combos > 1 && (
-        <p className="muted" style={{ marginTop: 4 }}>
+        <p className="u-mt4 muted">
           Esta búsqueda combinará <strong>{combos}</strong> consulta(s) a Ignav
           {combos > 60 ? " (se recortará a 60; achicá aeropuertos o días)" : ""}.
         </p>
       )}
 
       {values.mode === "calendar" && (
-        <p className="muted" style={{ marginTop: 4 }}>
+        <p className="u-mt4 muted">
           {values.roundTrip
             ? values.calMode === "month"
               ? "Modo mes (estilo ITA): explora salida × duración en toda la ventana (desde la fecha de ida, N días) con noches en el rango elegido. La vuelta no hace falta. Muestra el ida×vuelta más barato de cada combinación."
@@ -438,7 +422,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
       )}
 
       {values.mode === "search" && (
-        <div className="btn-row" style={{ marginTop: 8, gap: 16, alignItems: "center" }}>
+        <div className="btn-row sf-refs">
           <span className="muted">Precios de referencia (Google Flights):</span>
           <label className="checkbox-row" htmlFor="useGflights">
             <input
@@ -500,7 +484,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
                 onChange={(e) => set("infantsOnLap", Number(e.target.value))} />
             </div>
           </div>
-          <div className="grid grid-form" style={{ marginTop: 12 }}>
+          <div className="u-mt12 grid grid-form">
             <div>
               <label htmlFor="maxstops">Escalas máximas</label>
               <select
@@ -521,7 +505,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
               <input id="maxprice" type="number" min={0} placeholder="—" value={values.maxPrice}
                 onChange={(e) => set("maxPrice", e.target.value)} />
             </div>
-            <div style={{ display: "flex", alignItems: "flex-end" }}>
+            <div className="sf-bottom">
               <label className="checkbox-row" htmlFor="allowSelfTransfer">
                 <input
                   id="allowSelfTransfer"
@@ -533,7 +517,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
               </label>
             </div>
           </div>
-          <div className="grid grid-form" style={{ marginTop: 12 }}>
+          <div className="u-mt12 grid grid-form">
             <div>
               <label htmlFor="market">Punto de venta (mercado)</label>
               <select
@@ -549,23 +533,23 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
               </select>
             </div>
           </div>
-          <p className="muted" style={{ marginTop: 8 }}>
+          <p className="u-mt8 muted">
             El punto de venta cambia la región de tarifas en <strong>todos</strong> los
             proveedores (Ignav, Google Flights e ITA Matrix, que ahora usa la ciudad de venta
             correspondiente). A veces una región distinta tiene tarifas más baratas para la
             misma ruta (ej. EE.UU. suele ser ~US$100 más barato que la local).
           </p>
-          <p className="muted" style={{ marginTop: 8 }}>{totalPax} pasajero(s) en total.</p>
+          <p className="u-mt8 muted">{totalPax} pasajero(s) en total.</p>
         </div>
       )}
 
-      <div className="btn-row" style={{ marginTop: 16, justifyContent: "flex-end", alignItems: "center", gap: 12 }}>
+      <div className="btn-row sf-submit">
         {missingDates && (
           <span className="muted">
             {!values.departureDate ? "Elegí la fecha de ida" : "Elegí la fecha de vuelta"}
           </span>
         )}
-        <button type="submit" disabled={loading || missingDates}>
+        <button type="submit" className="ws-btn-primary sf-go" disabled={loading || missingDates}>
           {loading ? "Buscando…" : "Buscar vuelos"}
         </button>
       </div>

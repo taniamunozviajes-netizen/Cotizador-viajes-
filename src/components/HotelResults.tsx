@@ -82,17 +82,17 @@ export default function HotelResults({
     <div className="card flush">
       <div className="card-head">
         <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12" /><circle cx="8.5" cy="10.5" r="2" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 18.5v-11M3.5 12h17v6.5M20.5 12v-1.5a3 3 0 0 0-3-3h-4V12" /><circle cx="8.5" cy="10.5" r="2" /></svg>
           <h2>Hoteles</h2>
           {rates.length > 0 && <span className="count">{rates.length}</span>}
         </div>
         <div className="matrix-legend">
-          <span><i style={{ borderRadius: 999, background: "var(--text-3)" }} />neto</span>
-          <span><i style={{ borderRadius: 999, background: "var(--accent)" }} />cliente</span>
+          <span data-seller><i className="lg-dot is-net" />neto</span>
+          <span><i className="lg-dot is-sell" />cliente</span>
         </div>
       </div>
 
-      <form onSubmit={submit} style={{ padding: "16px 18px", borderBottom: "1px solid var(--border)" }}>
+      <form onSubmit={submit} className="hr-form">
         <div className="grid grid-form">
           <div>
             <label htmlFor="hdest">Destino (ciudad)</label>
@@ -158,8 +158,8 @@ export default function HotelResults({
             />
           </div>
         </div>
-        <div className="btn-row" style={{ marginTop: 14, justifyContent: "flex-end" }}>
-          <button type="submit" className="secondary" disabled={loading}>
+        <div className="btn-row hr-actions">
+          <button type="submit" className="ws-btn-primary" disabled={loading}>
             {loading ? "Buscando…" : "Buscar hoteles"}
           </button>
         </div>
@@ -176,11 +176,11 @@ export default function HotelResults({
                 style={{ animationDelay: `${idx * 45}ms` }}
               >
                 <div className="row-main hotel-main" onClick={() => onSelect(r)}>
-                  <div style={{ minWidth: 0 }}>
+                  <div className="u-minw0">
                     <div className="row-title">
                       <span>{r.hotelName}</span>
                       {r.stars ? (
-                        <span style={{ color: "var(--warn)", letterSpacing: ".06em", fontSize: 11 }}>
+                        <span className="hr-stars">
                           {"★".repeat(r.stars)}
                         </span>
                       ) : null}
@@ -201,7 +201,7 @@ export default function HotelResults({
                   </div>
                   <button
                     type="button"
-                    className={`sm ${isSel ? "secondary" : ""}`}
+                    className={isSel ? "ws-btn quiet" : "ws-btn"}
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelect(r);

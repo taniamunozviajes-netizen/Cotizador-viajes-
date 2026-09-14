@@ -79,9 +79,9 @@ export default function FlightMatrix({ matrix, selected, onPick, excludedDepartu
 
   return (
     <div className="card pad">
-      <div className="card-head" style={{ padding: 0, border: 0 }}>
+      <div className="card-head is-bare">
         <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3M3.5 15h17" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3M3.5 15h17" /></svg>
           <h2>Matriz ida × vuelta</h2>
           <span className="count">{outboundDates.length}×{returnDates.length}</span>
           {srcLabel && <span className="count">{srcLabel}</span>}
@@ -98,7 +98,7 @@ export default function FlightMatrix({ matrix, selected, onPick, excludedDepartu
       </div>
 
       {!hasPrices && (
-        <p className="muted" style={{ marginTop: 16 }}>
+        <p className="u-mt16 muted">
           No se pudieron obtener precios para estas fechas en este momento (ninguna fuente
           disponible respondió: LiteAPI, Google Flights ni Ignav). Probá de nuevo en unos
           minutos, achicá la ventana de días, o hacé una búsqueda normal eligiendo ida y vuelta.
@@ -127,7 +127,7 @@ export default function FlightMatrix({ matrix, selected, onPick, excludedDepartu
           {outboundDates.map((out) => {
             const lo = shortLabel(out);
             return (
-              <div key={`row-${out}`} className="mx-row" style={{ display: "contents" }}>
+              <div key={`row-${out}`} className="mx-row">
                 <div className={`mx-rowhead ${isExcludedDate(out, excludedDeparture) ? "is-excluded" : ""}`}>
                   <span className="dow">{lo.dow}</span>
                   <span className="dm">{lo.dm}</span>
@@ -164,7 +164,7 @@ export default function FlightMatrix({ matrix, selected, onPick, excludedDepartu
       )}
 
       {hasPrices && (
-      <p className="muted" style={{ marginTop: 14 }}>
+      <p className="u-mt14 muted">
         Cada celda es el ida×vuelta más barato para ese par de fechas
         {isReal
           ? source === "ignav"

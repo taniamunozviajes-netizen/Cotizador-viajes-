@@ -142,9 +142,9 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
 
   return (
     <div className="card pad">
-      <div className="card-head" style={{ padding: 0, border: 0 }}>
+      <div className="card-head is-bare">
         <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3M12 13v4M9 15h6" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3M12 13v4M9 15h6" /></svg>
           <h2>Salida × duración</h2>
           <span className="count">{(shownDepartures.length || departureDates.length)}×{nightsOptions.length}</span>
           {srcLabel && <span className="count">{srcLabel}</span>}
@@ -160,7 +160,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
         )}
         {bestDiffers && bestValue && currency && (
           <div className="cal-best" title="Mejor relación precio / calidad de vuelo (menos escalas, sin autoconexión ni nocturno)">
-            <span className="dot" style={{ background: "var(--accent, #4b9fff)" }} />
+            <span className="dot is-accent" />
             Mejor vuelo&nbsp;<strong>{money(bestValue.price, currency)}</strong>
             <span className="cal-best-date">
               {shortLabel(bestValue.departureDate).dm} · {bestValue.nights} noche{bestValue.nights === 1 ? "" : "s"}
@@ -186,7 +186,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
       )}
 
       {!hasPrices && (
-        <p className="muted" style={{ marginTop: 16 }}>
+        <p className="u-mt16 muted">
           No se pudieron obtener precios para esta ventana de salida y rango de noches en
           este momento. Probá de nuevo en unos minutos, achicá la ventana/el rango, o hacé
           una búsqueda normal eligiendo ida y vuelta.
@@ -217,7 +217,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
             const l = shortLabel(dep);
             const rowExcluded = isExcludedDate(dep, excludedDeparture);
             return (
-              <div key={`row-${dep}`} className="mx-row" style={{ display: "contents" }}>
+              <div key={`row-${dep}`} className="mx-row">
                 <div
                   className={`mx-rowhead ${rowExcluded ? "is-excluded" : ""} ${cross?.dep === dep ? "is-cross" : ""}`}
                   title={rowExcluded ? "El cliente no puede salir este día" : undefined}
@@ -262,40 +262,24 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                     <button
                       key={`${dep}|${n}`}
                       type="button"
-                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""} ${priced && !verified ? "is-estimate" : ""} ${cross && (cross.dep === dep || cross.n === n) ? "is-cross" : ""}`}
+                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""} ${priced && !verified ? "is-estimate" : ""} ${cross && (cross.dep === dep || cross.n === n) ? "is-cross" : ""} ${isBest ? "is-best-value" : ""} ${c.currencyMismatch ? "is-mismatch" : ""} ${state === "uncomputed" ? "is-uncomputed" : ""}`}
                       onPointerEnter={() => setCross({ dep, n })}
                       onPointerLeave={() => setCross(null)}
                       disabled={disabled}
                       onClick={() => onPick(dep, c.returnDate)}
-                      style={{
-                        ...(isBest ? { outline: "2px solid var(--accent, #4b9fff)", outlineOffset: -2 } : {}),
-                        ...(c.currencyMismatch ? { opacity: 0.5 } : {}),
-                        ...(state === "uncomputed" ? { opacity: 0.35 } : {}),
-                      }}
                       title={title}
                     >
                       {priced ? (
                         <>
-                          <span style={{ display: "inline-flex", gap: 2, alignItems: "center", justifyContent: "center" }}>
+                          <span className="mx-price">
                             {!verified && <span className="mx-est" title="Precio de referencia estimado: se confirma al elegir">~</span>}
                             {c.opportunity && (
-                              <span title="Oportunidad: precio anormalmente bajo vs. esta ventana" style={{ fontSize: 10, color: "var(--accent)" }}>★</span>
+                              <span className="mx-opp" title="Oportunidad: precio anormalmente bajo vs. esta ventana">★</span>
                             )}
                             {money(shownPrice as number, c.currency as string)}
                           </span>
                           {q && (
-                            <span
-                              style={{
-                                display: "flex",
-                                gap: 3,
-                                justifyContent: "center",
-                                alignItems: "center",
-                                fontSize: 9,
-                                opacity: 0.8,
-                                marginTop: 2,
-                                lineHeight: 1,
-                              }}
-                            >
+                            <span className="mx-quality">
                               <span>{(c.stops ?? 0) === 0 ? "directo" : `${c.stops}e`}</span>
                               {c.overnight && <span title="Vuelo nocturno">🌙</span>}
                               {c.selfTransfer && <span title="Autoconexión">⚠</span>}
@@ -303,9 +287,9 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                           )}
                         </>
                       ) : state === "empty" ? (
-                        <span style={{ opacity: 0.55 }}>—</span>
+                        <span className="mx-empty">—</span>
                       ) : (
-                        <span style={{ opacity: 0.5 }}>·</span>
+                        <span className="mx-empty is-faint">·</span>
                       )}
                     </button>
                   );
@@ -333,7 +317,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
       )}
 
       {hasPrices && trimmedRows > 0 && (
-        <p className="muted" style={{ marginTop: 12, fontSize: 12 }}>
+        <p className="muted mx-foot">
           Grilla acotada por costo: mostramos las <strong>{shownDepartures.length}</strong> salidas
           más cercanas a tu fecha (de {departureDates.length}). Para el mes entero (ampliar fechas
           y aeropuertos), pedile a la <strong>IA</strong> que explore y ella despliega el bot.
@@ -341,7 +325,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
       )}
 
       {hasPrices && (
-      <p className="muted" style={{ marginTop: 14 }}>
+      <p className="u-mt14 muted">
         Cada celda es el ida×vuelta más barato para esa salida y esa cantidad de noches
         {isReal ? " (reservable real, con margen)" : " (referencia)"}
         . Hacé click para cotizar esa combinación con los proveedores reales.

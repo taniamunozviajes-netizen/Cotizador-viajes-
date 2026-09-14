@@ -40,129 +40,77 @@ function bestOf(step: ResearchStep): number | null {
 
 export default function ResearchRunner({ steps, streaming, stoppedBy, plan, metric }: Props) {
   if (!streaming && steps.length === 0 && !plan) return null;
+  const found = steps.reduce((acc, s) => acc + (s.status === "ran" ? s.found : 0), 0);
+  const calls = steps.reduce((acc, s) => acc + (s.budget.callsByProvider.ignav ?? 0), 0);
 
   return (
-    <div className="card flush" style={{ marginBottom: 16 }}>
-      <div className="card-head">
-        <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-          <h2>Bot de research</h2>
-          <span className="count">{steps.length}</span>
-        </div>
-        <span className="card-head-hint hint">
-          {streaming ? "probando estrategias en vivo…" : stoppedBy ? `terminado — ${stoppedByLabel(stoppedBy)}` : "terminado"}
+    <details className="rr" open={streaming || undefined}>
+      <summary className="rr-summary">
+        <span className="rr-dot" data-live={streaming || undefined} aria-hidden="true" />
+        <span className="rr-title">{streaming ? "Investigando" : "Investigación"}</span>
+        <span className="rr-meta">
+          {steps.length} {steps.length === 1 ? "movida" : "movidas"} · {found} tarifas · {calls} llamadas
+          {!streaming && stoppedBy ? ` · ${stoppedByLabel(stoppedBy)}` : ""}
         </span>
-      </div>
+        <span className="rr-toggle" aria-hidden="true">Detalle</span>
+      </summary>
 
-      {/* Fase 3: plan del cerebro híbrido (la IA reordenó/podó las estrategias). */}
       {plan && (
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            alignItems: "flex-start",
-            border: "1px solid var(--accent-border)",
-            borderRadius: 12,
-            padding: "8px 12px",
-            background: "var(--surface-2)",
-            margin: "0 2px 8px",
-          }}
-        >
-          <span className="badge" title={plan.source === "ai" ? "La IA reordenó/podó las estrategias" : "Orden determinista (la IA no dirigió)"}>
+        <p className="rr-plan">
+          <span className="rr-badge" title={plan.source === "ai" ? "La IA reordenó las estrategias" : "Orden determinista"}>
             {plan.source === "ai" ? "IA dirige" : "determinista"}
           </span>
-          <p style={{ margin: 0, fontSize: 13, color: "var(--text)", lineHeight: 1.5 }}>
-            {plan.rationale} <span className="hint" style={{ color: "var(--text-3)" }}>({plan.count} movidas)</span>
-          </p>
-        </div>
+          {plan.rationale} <span className="rr-muted">({plan.count} movidas)</span>
+        </p>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "2px 2px 4px" }}>
+      <ol className="rr-steps">
         {steps.map((s) => {
           const best = bestOf(s);
           const ran = s.status === "ran";
           return (
-            <div
-              key={s.index}
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 10,
-                border: "1px solid var(--border)",
-                borderRadius: 12,
-                padding: "8px 12px",
-                background: ran ? "var(--surface)" : "var(--surface-2)",
-                opacity: ran ? 1 : 0.7,
-              }}
-            >
-              <span
-                aria-hidden
-                style={{
-                  marginTop: 3,
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  flexShrink: 0,
-                  background: ran ? "var(--success)" : "var(--warn)",
-                }}
-              />
-              <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span className="badge">{LEVER_LABEL[s.lever]}</span>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{s.destination}</span>
+            <li key={s.index} className="rr-step" data-ran={ran || undefined}>
+              <span className="rr-step-dot" aria-hidden="true" />
+              <div className="rr-step-body">
+                <div className="rr-step-line">
+                  <span className="rr-badge">{LEVER_LABEL[s.lever]}</span>
+                  <span className="rr-dest">{s.destination}</span>
                   {ran ? (
-                    <span style={{ fontSize: 12, color: "var(--text-2)" }}>
-                      {s.found} confirmada(s){best != null ? ` · mejor ${usd(best)}` : ""}
+                    <span className="rr-muted">
+                      {s.found} {s.found === 1 ? "confirmada" : "confirmadas"}
+                      {best != null ? ` · mejor ${usd(best)}` : ""}
                     </span>
                   ) : (
-                    <span style={{ fontSize: 12, color: "var(--warn)" }}>saltado — {s.reason}</span>
+                    <span className="rr-skip">saltada: {s.reason}</span>
                   )}
                 </div>
-                <div className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>{s.note}</div>
-                {s.rationale && (
-                  <div style={{ fontSize: 11.5, color: "var(--accent)", fontStyle: "italic" }}>
-                    💡 {s.rationale}
-                  </div>
-                )}
+                <div className="rr-note">{s.note}</div>
+                {s.rationale && <div className="rr-rationale">{s.rationale}</div>}
               </div>
-              <span className="hint" style={{ fontSize: 11, color: "var(--text-3)", whiteSpace: "nowrap", fontFeatureSettings: '"tnum"' }}>
-                {(s.budget.callsByProvider.ignav ?? 0)} llam · {(s.budget.elapsedMs / 1000).toFixed(1)}s
+              <span className="rr-cost">
+                {s.budget.callsByProvider.ignav ?? 0} llam · {(s.budget.elapsedMs / 1000).toFixed(1)} s
               </span>
-            </div>
+            </li>
           );
         })}
-        {streaming && (
-          <div className="hint" style={{ fontSize: 12, color: "var(--text-3)", padding: "2px 4px" }}>
-            Investigando…
-          </div>
-        )}
-      </div>
+        {streaming && <li className="rr-live">Investigando…</li>}
+      </ol>
 
-      {/* Fase 3: micro-resumen de valor (¿la IA fue más eficiente que el orden fijo?). */}
+      {/* Micro-resumen de valor: ¿la IA fue más eficiente que el orden fijo? */}
       {!streaming && metric && metric.movesRun > 0 && (
-        <div
-          style={{
-            borderTop: "1px solid var(--border)",
-            padding: "10px 12px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 2,
-          }}
-        >
-          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-            Valor de la exploración
+        <div className="rr-metric">
+          <span className="rr-metric-title">Valor de la exploración</span>
+          <span className="rr-muted">
+            {metric.directed ? "IA dirigió" : "orden determinista"} · {metric.movesRun} movidas · {metric.callsSpent} llamadas ·{" "}
+            {(metric.elapsedMs / 1000).toFixed(1)} s
           </span>
-          <span style={{ fontSize: 12.5, color: "var(--text-2)" }}>
-            {metric.directed ? "IA dirigió" : "orden determinista"} · {metric.movesRun} movidas · {metric.callsSpent} llamadas · {(metric.elapsedMs / 1000).toFixed(1)}s
-          </span>
-          <span style={{ fontSize: 12, color: metricVerdictColor(metric) }}>
-            Llegó a la mejor tarifa en <strong>{metric.directedMovesToBest}</strong> movida(s);
-            el orden determinista habría necesitado <strong>{metric.deterministicMovesToBest}</strong>.
-            {" "}{metricVerdict(metric)}
+          <span className={`rr-verdict ${metricVerdictClass(metric)}`}>
+            Llegó a la mejor tarifa en <strong>{metric.directedMovesToBest}</strong> movida(s); el orden determinista habría
+            necesitado <strong>{metric.deterministicMovesToBest}</strong>. {metricVerdict(metric)}
           </span>
         </div>
       )}
-    </div>
+    </details>
   );
 }
 
@@ -173,16 +121,16 @@ function metricVerdict(m: DirectorMetric): string {
   return "Igual eficiencia que el orden determinista.";
 }
 
-function metricVerdictColor(m: DirectorMetric): string {
-  if (m.directedMovesToBest < m.deterministicMovesToBest) return "var(--success)";
-  if (m.directedMovesToBest > m.deterministicMovesToBest) return "var(--warn)";
-  return "var(--text-3)";
+function metricVerdictClass(m: DirectorMetric): string {
+  if (m.directedMovesToBest < m.deterministicMovesToBest) return "is-good";
+  if (m.directedMovesToBest > m.deterministicMovesToBest) return "is-warn";
+  return "";
 }
 
 function stoppedByLabel(s: "ladder-exhausted" | "plateau" | "budget"): string {
   return s === "plateau"
     ? "meseta (no mejoraba)"
     : s === "budget"
-      ? "tope de presupuesto/tiempo"
+      ? "tope de presupuesto o tiempo"
       : "probó todas las estrategias";
 }

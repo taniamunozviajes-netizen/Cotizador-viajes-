@@ -157,7 +157,7 @@ export default function DateField({
         aria-labelledby={labelId}
         aria-label={labelId ? undefined : label}
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3" /></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3" /></svg>
         <span className="dp-value">{value ? formatLabel(value) : placeholder}</span>
       </button>
 
@@ -165,11 +165,11 @@ export default function DateField({
         <div className="dp-pop" role="dialog" aria-modal="true" aria-label={label || "Calendario"}>
           <div className="dp-pop-head">
             <button type="button" className="dp-nav" onClick={() => shiftMonth(-1)} aria-label="Mes anterior">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
             </button>
             <span className="dp-title">{MONTHS[view.m - 1]} {view.y}</span>
             <button type="button" className="dp-nav" onClick={() => shiftMonth(1)} aria-label="Mes siguiente">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
             </button>
           </div>
           <div className="dp-dow">

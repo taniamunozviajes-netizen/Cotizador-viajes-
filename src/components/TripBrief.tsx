@@ -35,14 +35,14 @@ interface Props {
   defaultMarket?: string;
 }
 
-/** Chip editable con etiqueta. Marca en rojo lo que la IA no pudo resolver. */
+/** Campo editable de "Qué entendí". Marca lo que la IA no pudo resolver. */
 function ChipInput({
   label,
   value,
   onChange,
   placeholder,
   missing,
-  width = 90,
+  wide = false,
   type = "text",
 }: {
   label: string;
@@ -50,27 +50,20 @@ function ChipInput({
   onChange: (v: string) => void;
   placeholder?: string;
   missing?: boolean;
-  width?: number;
+  /** Ocupa las dos columnas de la grilla. */
+  wide?: boolean;
   type?: string;
 }) {
   return (
-    <label
-      className="checkbox-row"
-      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-    >
-      <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-        {label}
-      </span>
+    <label className="tb-field" data-wide={wide || undefined} data-missing={missing || undefined}>
+      <span className="tb-field-label">{label}</span>
       <input
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        style={{
-          width,
-          borderColor: missing ? "var(--danger, #d33)" : undefined,
-        }}
         aria-label={label}
+        aria-invalid={missing || undefined}
       />
     </label>
   );
@@ -304,116 +297,83 @@ export default function TripBrief({
   const budget = intent.preferences?.constraints?.budgetUsdMax ?? null;
 
   return (
-    <div className="card pad" style={{ marginBottom: 16 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 10 }}>
-        <h2 style={{ margin: 0, fontSize: 18 }}>Contame el viaje</h2>
-        <p className="muted" style={{ margin: 0 }}>
-          Escribí el pedido del cliente en tus palabras. La IA lo interpreta y vos
-          confirmás antes de buscar las mejores combinaciones.
+    <div className="tb">
+      <div className="tb-head">
+        <h2 className="tb-title">Contame el viaje</h2>
+        <p className="tb-lead">
+          Escribí el pedido del cliente en tus palabras. La IA lo interpreta y vos confirmás antes de buscar.
         </p>
       </div>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <input
-          type="text"
+      <div className="tb-input-row">
+        <textarea
           value={brief}
+          rows={3}
           onChange={(e) => setBrief(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && interpret()}
-          placeholder="Ej.: Córdoba a Madrid, 2 adultos, entre el 10 y 15 de octubre, 7 a 10 noches, barato sin escalas largas, ~USD 5000"
-          style={{ flex: 1, minWidth: 260 }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              interpret();
+            }
+          }}
+          placeholder="Ej.: Córdoba a Madrid, 2 adultos, entre el 10 y 15 de octubre, 7 a 10 noches, sin escalas largas, ~USD 5000"
           aria-label="Pedido del cliente"
         />
         <button
           type="button"
+          className="ws-btn"
           onClick={interpret}
           disabled={interpreting || !brief.trim()}
-          title="Interpreta el pedido. Si es abierto (ej. 'Europa, playa'), la IA también propone destinos candidatos que vos confirmás."
+          title="Interpreta el pedido. Si es abierto (ej. 'Europa, playa'), la IA también propone destinos que vos confirmás."
         >
           {interpreting ? (suggesting ? "Interpretando y sugiriendo…" : "Interpretando…") : "Interpretar"}
         </button>
       </div>
 
-      {suggestNote && (
-        <p className="muted" style={{ marginTop: 8, fontSize: 12 }}>
-          {suggestNote}
-        </p>
-      )}
+      {suggestNote && <p className="tb-note">{suggestNote}</p>}
+      {msg && <p className="tb-note is-warn">{msg}</p>}
 
-      {msg && (
-        <p className="muted" style={{ marginTop: 8, color: "var(--warn)" }}>
-          {msg}
-        </p>
-      )}
-
-      {/* "Qué entendí": chips editables */}
+      {/* "Qué entendí": campos editables */}
       {hasIntent && (
-        <div
-          style={{
-            marginTop: 14,
-            paddingTop: 12,
-            borderTop: "1px solid var(--border)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-2)" }}>
-              Qué entendí
-            </span>
+        <div className="tb-understood">
+          <div className="tb-understood-head">
+            <span className="tb-understood-title">Qué entendí</span>
             {source && (
-              <span className="badge" title="De dónde salió la interpretación">
-                {source === "ai" ? "IA" : "heurística"}
+              <span className="tb-source" title="De dónde salió la interpretación">
+                {source === "ai" ? "IA" : "básica"}
               </span>
             )}
-            <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-              revisá y corregí los IATA propuestos antes de buscar
-            </span>
           </div>
+          <p className="tb-hint">Revisá los códigos de aeropuerto antes de buscar.</p>
 
           {/* No degradar en silencio: si cayó a heurística, decí por qué. */}
           {source === "heuristic" && (
-            <div
-              style={{
-                border: "1px solid var(--warn-soft, var(--border))",
-                borderRadius: 10,
-                padding: "8px 10px",
-                background: "var(--warn-soft, var(--surface-2))",
-                fontSize: 12,
-                color: "var(--warn, var(--text-2))",
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
+            <div className="tb-callout is-warn">
               <span>
                 {aiConfigured
-                  ? "⚠ La IA no respondió esta vez — interpretación básica (no mapea nombres de ciudad a IATA). Completá los chips en rojo o reintentá."
-                  : "⚠ Falta configurar la IA (OPENROUTER_API_KEY en .env.local y reiniciar el server). Mientras tanto, interpretación básica."}
+                  ? "La IA no respondió esta vez: interpretación básica (no pasa nombres de ciudad a código). Completá los campos marcados o reintentá."
+                  : "Falta configurar la IA (OPENROUTER_API_KEY en .env.local y reiniciar). Mientras tanto, interpretación básica."}
               </span>
-              <button type="button" className="link" onClick={interpret} disabled={interpreting}>
+              <button type="button" className="ws-link-btn" onClick={interpret} disabled={interpreting}>
                 Reintentar
               </button>
             </div>
           )}
 
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+          <div className="tb-fields">
             <ChipInput
-              label="Origen (IATA)"
+              label="Origen"
               value={origins.join(", ")}
               onChange={(v) => setRoute("origins", v)}
               placeholder="COR"
               missing={origins.length === 0}
-              width={100}
             />
             <ChipInput
-              label="Destino (IATA)"
+              label="Destino"
               value={destinations.join(", ")}
               onChange={(v) => setRoute("destinations", v)}
               placeholder="MAD"
               missing={destinations.length === 0}
-              width={100}
             />
             <ChipInput
               label="Desde"
@@ -425,7 +385,6 @@ export default function TripBrief({
                 })
               }
               missing={!intent.dateWindow?.start || startPast}
-              width={140}
             />
             <ChipInput
               label="Ventana (días)"
@@ -439,7 +398,6 @@ export default function TripBrief({
                   },
                 })
               }
-              width={70}
             />
             <ChipInput
               label="Noches mín"
@@ -453,7 +411,6 @@ export default function TripBrief({
                   },
                 })
               }
-              width={64}
             />
             <ChipInput
               label="máx"
@@ -467,7 +424,6 @@ export default function TripBrief({
                   },
                 })
               }
-              width={64}
             />
             <ChipInput
               label="Adultos"
@@ -483,7 +439,6 @@ export default function TripBrief({
                   },
                 })
               }
-              width={56}
             />
             <ChipInput
               label="Niños"
@@ -499,57 +454,52 @@ export default function TripBrief({
                   },
                 })
               }
-              width={56}
             />
             <ChipInput
-              label="Presupuesto USD"
+              wide
+              label="Presupuesto (US$)"
               type="number"
               value={budget != null ? String(budget) : ""}
               onChange={setBudget}
               placeholder="—"
-              width={90}
             />
           </div>
 
           {startPast && (
-            <p className="muted" style={{ margin: 0, color: "var(--warn)", fontSize: 12 }}>
-              ⚠ La fecha de salida (&quot;Desde&quot;) ya pasó (hoy es {prettyToday}). Corregí el chip en rojo:
-              una salida en el pasado devuelve una grilla vacía.
+            <p className="tb-note is-warn">
+              La fecha de salida ya pasó (hoy es {prettyToday}). Una salida en el pasado devuelve una grilla vacía.
             </p>
           )}
 
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={runPrimary} disabled={loading || researchLoading || startPast}>
-              {loading ? "Buscando…" : researchLoading ? "Comparando destinos…" : "Buscar las mejores combinaciones"}
+          <div className="tb-actions">
+            <button
+              type="button"
+              className="ws-btn-primary tb-primary"
+              onClick={runPrimary}
+              disabled={loading || researchLoading || startPast}
+            >
+              {loading ? "Buscando…" : researchLoading ? "Comparando destinos…" : willResearch ? "Comparar destinos" : "Buscar precios"}
             </button>
-            <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
+            <span className="tb-hint">
               {willResearch
-                ? "modo: comparar destinos (bot + IA) — explora fechas y aeropuertos"
-                : `modo: ${planSearch(intent, { market: defaultMarket }).shape === "month" ? "mes × noches (un destino)" : "búsqueda puntual"}`}
+                ? "Compara destinos: explora fechas y aeropuertos"
+                : planSearch(intent, { market: defaultMarket }).shape === "month"
+                  ? "Grilla de salida × noches"
+                  : "Búsqueda puntual"}
             </span>
           </div>
 
-          {/* Repregunta de clarificación (una) antes de gastar. Editá los chips para
+          {/* Repregunta de clarificación (una) antes de gastar. Editá los campos para
               responderla, o "Buscar igual" para ignorarla y disparar. */}
           {clarify && (
-            <div
-              style={{
-                border: "1px solid var(--accent-border)",
-                borderRadius: 12,
-                padding: "10px 12px",
-                background: "var(--surface-2)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-              }}
-            >
-              <p style={{ margin: 0, fontSize: 13, color: "var(--text)" }}>
+            <div className="tb-callout">
+              <p>
                 <strong>Antes de buscar:</strong> {clarify.question}
               </p>
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <div className="tb-callout-actions">
                 <button
                   type="button"
-                  className="secondary"
+                  className="ws-btn"
                   onClick={() => {
                     setClarifyDismissed(true);
                     proceed();
@@ -558,34 +508,20 @@ export default function TripBrief({
                 >
                   Buscar igual
                 </button>
-                <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
-                  o corregí los chips de arriba para responder
-                </span>
+                <span className="tb-hint">o corregí los campos para responder</span>
               </div>
             </div>
           )}
 
           {/* Confirm de costo antes de gastar en Ignav */}
           {pendingPlan && (
-            <div
-              style={{
-                border: "1px solid var(--accent-border)",
-                borderRadius: 12,
-                padding: "10px 12px",
-                background: "var(--surface-2)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-              }}
-            >
-              <p style={{ margin: 0, fontSize: 13, color: "var(--text)" }}>
-                {pendingPlan.estimatedCost.note}
-              </p>
-              <div style={{ display: "flex", gap: 10 }}>
-                <button type="button" onClick={confirmSearch} disabled={loading}>
+            <div className="tb-callout">
+              <p>{pendingPlan.estimatedCost.note}</p>
+              <div className="tb-callout-actions">
+                <button type="button" className="ws-btn-primary" onClick={confirmSearch} disabled={loading}>
                   Confirmar y buscar
                 </button>
-                <button type="button" className="secondary" onClick={() => setPendingPlan(null)}>
+                <button type="button" className="ws-btn quiet" onClick={() => setPendingPlan(null)}>
                   Cancelar
                 </button>
               </div>

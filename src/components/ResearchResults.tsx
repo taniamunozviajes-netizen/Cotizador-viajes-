@@ -237,8 +237,8 @@ function ComparisonTable({ data, onPick }: { data: ResearchResponse; onPick?: (d
 export default function ResearchResults({ data, loading, onPick }: Props) {
   if (loading) {
     return (
-      <div className="card pad" style={{ marginBottom: 16 }}>
-        <p className="muted" style={{ margin: 0 }}>
+      <div className="u-mb16 card pad">
+        <p className="u-m0 muted">
           Buscando las mejores combinaciones por destino… (barrido de referencia + verificación vendible)
         </p>
       </div>
@@ -250,10 +250,10 @@ export default function ResearchResults({ data, loading, onPick }: Props) {
   const nothing = champions.length === 0;
 
   return (
-    <div className="card flush" style={{ marginBottom: 16 }}>
+    <div className="u-mb16 card flush">
       <div className="card-head">
         <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4" /></svg>
           <h2>Mejores combinaciones</h2>
           <span className="count">{destinationsConsidered}</span>
         </div>
@@ -261,7 +261,7 @@ export default function ResearchResults({ data, loading, onPick }: Props) {
       </div>
 
       {nothing ? (
-        <p className="muted" style={{ padding: "0 2px 8px" }}>
+        <p className="muted rs-empty">
           No se confirmaron combinaciones vendibles en este research. Probá ampliar la ventana o
           el rango de noches, o revisá los destinos.
         </p>
@@ -273,23 +273,23 @@ export default function ResearchResults({ data, loading, onPick }: Props) {
 
       {/* Traza + presupuesto: transparencia de qué hizo el research (solo Fase 1 flat). */}
       {trace && budgetSpent && plan && (
-      <div style={{ borderTop: "1px solid var(--border)", padding: "10px 2px 2px", display: "flex", flexDirection: "column", gap: 6 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+      <div className="rs-trace">
+        <span className="rs-trace-title">
           Qué hizo el research
         </span>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div className="rs-trace-chips">
           {trace.map((t, i) => (
             <span
               key={`${t.destination}-${i}`}
-              className="chip"
-              style={{ pointerEvents: "none", fontSize: 11, opacity: t.status === "ran" ? 1 : 0.6 }}
+              className="rs-trace-chip"
+              data-skipped={t.status !== "ran" || undefined}
               title={t.reason ?? t.source}
             >
               {t.destination}: {t.status === "ran" ? `${t.confirmedFound ?? 0} confirmadas (${t.source})` : `saltado — ${t.reason}`}
             </span>
           ))}
         </div>
-        <span className="hint" style={{ fontSize: 11, color: "var(--text-3)" }}>
+        <span className="rs-trace-meta">
           Ignav: {budgetSpent.callsByProvider.ignav ?? 0} llamadas · {(budgetSpent.elapsedMs / 1000).toFixed(1)}s
           {budgetSpent.expired ? " · tope de tiempo alcanzado" : ""}
           {plan.cappedDestinations ? ` · destinos recortados a los primeros ${destinationsConsidered} de ${plan.destinationsRequested}` : ""}

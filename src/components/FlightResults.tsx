@@ -76,7 +76,7 @@ function LegDetail({ leg, title }: { leg: FlightLeg; title: string }) {
             <div className="seg">
               <div className="times">
                 <div>{timeHM(s.departsAt)}</div>
-                <div style={{ marginTop: 22, color: "var(--text-3)" }}>
+                <div className="seg-arrive">
                   {timeHM(s.arrivesAt)}
                   {arrPlus > 0 ? <sup> +{arrPlus}</sup> : null}
                 </div>
@@ -98,14 +98,14 @@ function LegDetail({ leg, title }: { leg: FlightLeg; title: string }) {
                     ? ` · op. ${s.operatingCarrier}`
                     : ""}
                 </div>
-                <div className="p" style={{ marginTop: 5 }}>
+                <div className="u-mt5 p">
                   {s.to}
                 </div>
               </div>
             </div>
             {lay != null && (
               <div className="layover">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8" /><path d="M12 8v4.5l3 1.8" /></svg>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8" /><path d="M12 8v4.5l3 1.8" /></svg>
                 <span>Escala en {s.to} · {formatDuration(lay)}</span>
               </div>
             )}
@@ -212,7 +212,7 @@ export default function FlightResults({
     <div className="card flush">
       <div className="card-head">
         <div className="title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15.5 20 9l-1.2 3.6-4.3 1.6-2.2 4.9-1.4-3.9" /><path d="M4 19.5h16" /></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15.5 20 9l-1.2 3.6-4.3 1.6-2.2 4.9-1.4-3.9" /><path d="M4 19.5h16" /></svg>
           <h2>Vuelos</h2>
           <span className="count">{shown.length}</span>
         </div>
@@ -296,7 +296,7 @@ export default function FlightResults({
           <div className="filters-actions">
             <button
               type="button"
-              className="sm secondary"
+              className="ws-btn"
               onClick={() => setShowMore((s) => !s)}
             >
               {showMore ? "Menos filtros" : "Más filtros"}
@@ -349,7 +349,7 @@ export default function FlightResults({
             </div>
 
             {airlines.length > 1 && (
-              <div className="fgroup" style={{ gridColumn: "1 / -1" }}>
+              <div className="fgroup is-full">
                 <span className="flabel">Aerolíneas</span>
                 <div className="chips">
                   {airlines.map((a) => (
@@ -366,7 +366,7 @@ export default function FlightResults({
               </div>
             )}
 
-            <div className="fgroup" style={{ gridColumn: "1 / -1" }}>
+            <div className="fgroup is-full">
               <span className="flabel">Opciones</span>
               <div className="filter-toggles">
                 {caps.hasSelfTransfer && (
@@ -442,7 +442,7 @@ export default function FlightResults({
             <div key={f.id} className={`row ${isSel ? "selected" : ""}`} style={{ animationDelay: `${idx * 45}ms` }}>
               <div className="row-main flight-main" onClick={() => expand(f)}>
                 <div className="avatar">{carrierCode(out.carrier)}</div>
-                <div style={{ minWidth: 0 }}>
+                <div className="u-minw0">
                   <div className="row-title">
                     <span className="tnum">
                       {timeHM(dep)} → {timeHM(arr)}
@@ -456,9 +456,8 @@ export default function FlightResults({
                     {f.id === cheapestId && <span className="badge cheapest">más barato</span>}
                     {f.confidence === "estimated" && (
                       <span
-                        className="badge"
+                        className="badge is-warn"
                         title="Precio estimado (referencia). El precio real se confirma al cotizar."
-                        style={{ background: "var(--warn-soft)", color: "var(--warn)" }}
                       >
                         estimado
                       </span>
@@ -485,7 +484,7 @@ export default function FlightResults({
                   </div>
                 </div>
                 <div className={`chevron ${isOpen ? "open" : ""}`}>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9.5l6 6 6-6" /></svg>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9.5l6 6 6-6" /></svg>
                 </div>
               </div>
 
@@ -503,7 +502,7 @@ export default function FlightResults({
                   )}
 
                   {f.bookable ? (
-                    <div style={{ marginTop: 6 }}>
+                    <div className="u-mt6">
                       <div className="leg-title">Opciones de reserva</div>
                       {!booking || booking.state === "loading" ? (
                         <p className="muted">Buscando opciones…</p>
@@ -529,7 +528,7 @@ export default function FlightResults({
                       )}
                     </div>
                   ) : (
-                    <div style={{ marginTop: 6 }}>
+                    <div className="u-mt6">
                       <div className="leg-title">Precio de referencia</div>
                       <p className="muted">
                         Precio de mercado obtenido de {providerLabel(f.provider)}.
@@ -537,7 +536,7 @@ export default function FlightResults({
                       </p>
 
                       {f.provider === "gflights" ? (
-                        <div style={{ marginTop: 6 }}>
+                        <div className="u-mt6">
                           <div className="leg-title">Opciones de reserva</div>
                           {!booking || booking.state === "loading" ? (
                             <p className="muted">Buscando opciones de reserva…</p>
@@ -587,17 +586,17 @@ export default function FlightResults({
                         ? "Precio final al cliente · impuestos incluidos"
                         : "Precio de mercado · referencia"}
                     </div>
-                    <div className="spacer" style={{ flex: 1 }} />
+                    <div className="u-grow spacer" />
                     {f.bookable ? (
                       <button
                         type="button"
-                        className={`sm ${isSel ? "secondary" : ""}`}
+                        className={isSel ? "ws-btn quiet" : "ws-btn"}
                         onClick={() => onSelect(f)}
                       >
                         {isSel ? "✓ En la cotización" : "Agregar a la cotización"}
                       </button>
                     ) : (
-                      <button type="button" className="sm secondary" disabled title="No reservable">
+                      <button type="button" className="ws-btn quiet" disabled title="No reservable">
                         Solo referencia
                       </button>
                     )}
@@ -609,7 +608,7 @@ export default function FlightResults({
         })}
 
         {shown.length === 0 && (
-          <p className="muted" style={{ padding: "8px 4px" }}>
+          <p className="muted fr-empty">
             Ningún vuelo cumple los filtros. Ajustá los filtros.
           </p>
         )}
