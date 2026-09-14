@@ -18,6 +18,7 @@ import type { WorkspaceMode } from "@/lib/ui/layout";
 import { shortDay } from "@/lib/quote/v2/items";
 import { flightDates } from "@/lib/quote/package";
 import { flightExclusion } from "@/lib/quote/constraints";
+import { pendingProposals, type WorkspaceTarget } from "@/lib/copilot/thread";
 
 export type WorkspaceTab = "search" | "destinations" | "dates" | "flights" | "hotels";
 
@@ -111,6 +112,28 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
 
   const selectedPair = flight?.inbound && fd ? { start: fd.start, end: fd.end } : null;
 
+  // Propuestas del copiloto anotadas en la pestaña a la que apuntan.
+  const proposals = pendingProposals(c.session.thread);
+  const proposalFor = (target: WorkspaceTarget) => {
+    const p = proposals.find((x) => x.target === target);
+    if (!p) return null;
+    return (
+      <div className="ws-proposal" role="note">
+        <span aria-hidden="true">✦</span>
+        <span className="ws-proposal-body">
+          <span className="ws-proposal-title">El copiloto propone: {p.title}</span>
+          {p.detail && <span className="ws-proposal-detail">{p.detail}</span>}
+        </span>
+        <button type="button" className="ws-btn-primary" onClick={() => c.applyProposal(p.id)} disabled={c.busy}>
+          Aplicar
+        </button>
+        <button type="button" className="ws-btn quiet" onClick={() => c.dismissProposal(p.id)}>
+          Descartar
+        </button>
+      </div>
+    );
+  };
+
   // Restricciones de días del cliente: la grilla raya, la lista oculta con aviso.
   const k = c.session.intent.preferences?.constraints;
   const [showExcluded, setShowExcluded] = useState(false);
@@ -169,6 +192,7 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
         </section>
 
         <section role="tabpanel" hidden={activeTab !== "destinations"}>
+            {proposalFor("destinations")}
             <ResearchRunner
               steps={c.researchSteps}
               streaming={c.researchStreaming}
@@ -184,6 +208,7 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
         </section>
 
         <section role="tabpanel" hidden={activeTab !== "dates"}>
+            {proposalFor("dates")}
             {c.calendar && (
               <FlightCalendar
                 calendar={c.calendar}
@@ -221,6 +246,7 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
         </section>
 
         <section role="tabpanel" hidden={activeTab !== "flights"}>
+            {proposalFor("flights")}
             {c.refLoading && <p className="ws-info">Sumando precios de referencia (Google Flights)… los reservables ya están abajo.</p>}
             {c.flightLoading && c.flights.length === 0 && <p className="ws-info">Buscando vuelos…</p>}
             {!c.flightLoading && c.flightSearched && c.flights.length === 0 && (

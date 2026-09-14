@@ -5,6 +5,18 @@ import { migrateSession } from "./migrate";
 import { initialQuoteSessionV2, quoteReducerV2 } from "./reducer";
 import { activeOption, optionTotals } from "./selectors";
 
+describe("hilo del copiloto", () => {
+  it("se conserva saneado y una sesión sin hilo sigue siendo válida", () => {
+    const base = initialQuoteSessionV2();
+    const withThread = {
+      ...base,
+      thread: { entries: [{ id: "m1", at: "2026-09-14T10:00:00.000Z", type: "message", role: "user", text: "Río en octubre" }, { bad: true }] },
+    };
+    expect(migrateSession(withThread).thread?.entries).toHaveLength(1);
+    expect(migrateSession(base).thread).toBeUndefined();
+  });
+});
+
 describe("migrateSession", () => {
   it("v1 con vuelo + hotel → opción A con dos ítems y el mismo total", () => {
     let v1 = initialQuoteSession(25);

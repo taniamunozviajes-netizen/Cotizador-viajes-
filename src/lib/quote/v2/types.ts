@@ -20,6 +20,7 @@
 import type { FlightResult } from "@/lib/flights/types";
 import type { HotelRate } from "@/lib/hotels/types";
 import type { HotelSearchState, QuoteIntent } from "../session";
+import type { CopilotThread, ThreadAction } from "@/lib/copilot/thread";
 
 export type { HotelSearchState, QuoteIntent };
 
@@ -108,6 +109,11 @@ export interface QuoteSessionV2 {
   validUntil?: string;
   /** Oculta neto, margen y fuentes (el vendedor comparte pantalla con el cliente). */
   clientMode: boolean;
+  /**
+   * Hilo del copiloto de ESTA cotización (F10). Campo opcional y aditivo: las
+   * sesiones v2 anteriores simplemente no lo tienen (no hizo falta subir la versión).
+   */
+  thread?: CopilotThread;
 }
 
 /** Cómo trata ADD_ITEM a los ítems existentes del mismo tipo. */
@@ -146,5 +152,6 @@ export type QuoteActionV2 =
   | { type: "SET_HOTEL_SEARCH"; search: HotelSearchState | null }
   | { type: "SET_CLIENT_MODE"; on: boolean }
   | { type: "SET_CLIENT_NAME"; name: string }
+  | { type: "THREAD"; action: ThreadAction }
   | { type: "HYDRATE"; session: QuoteSessionV2 }
   | { type: "RESET" };

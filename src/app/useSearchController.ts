@@ -15,7 +15,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FlightFormValues } from "@/components/SearchForm";
-import type { ResearchResponse, RefineTurn } from "@/components/ResearchResults";
+import type { ResearchResponse } from "@/components/ResearchResults";
+import {
+  EMPTY_THREAD,
+  entryId,
+  pendingProposals,
+  routeInput,
+  type ProposalEntry,
+  type ThreadAction,
+} from "@/lib/copilot/thread";
+import { topGridOptions } from "@/lib/ai/gridOptions";
+import { nextClarification } from "@/lib/ai/clarify";
+import { intentTokens } from "@/components/shell/TopBar";
 import type { HotelFormValues } from "@/components/HotelResults";
 import type { ResearchStep, DirectorPlan } from "@/lib/quote/researchDirector";
 import { refineIntent } from "@/lib/quote/refineIntent";
@@ -336,13 +347,37 @@ export function useSearchController() {
   const [researchStreaming, setResearchStreaming] = useState(false);
   const [researchStoppedBy, setResearchStoppedBy] = useState<ResearchResponse["stoppedBy"] | null>(null);
   // Hilo de refinamiento conversacional (chat) sobre el research.
-  const [refineThread, setRefineThread] = useState<RefineTurn[]>([]);
+  // --- hilo del copiloto (F10): una conversación por cotización -----------------
+  const thread = session.thread ?? EMPTY_THREAD;
+  const threadDo = useCallback((action: ThreadAction) => dispatch({ type: "THREAD", action }), [dispatch]);
+  const say = useCallback(
+    (role: "user" | "assistant", text: string, source?: "ai" | "rules") => {
+      const at = new Date().toISOString();
+      threadDo({ type: "ADD", entry: { id: entryId("m", at), at, type: "message", role, text, source } });
+    },
+    [threadDo],
+  );
+  const note = useCallback(
+    (text: string) => {
+      const at = new Date().toISOString();
+      threadDo({ type: "ADD", entry: { id: entryId("s", at), at, type: "system", text } });
+    },
+    [threadDo],
+  );
+  const propose = useCallback(
+    (p: Omit<ProposalEntry, "id" | "at" | "type" | "status">) => {
+      const at = new Date().toISOString();
+      threadDo({ type: "ADD", entry: { ...p, id: entryId("p", at), at, type: "proposal", status: "pending" } });
+    },
+    [threadDo],
+  );
   // Fase 3: orquestación ADAPTATIVA (la IA elige la próxima palanca). Opt-in, se
   // recuerda para los refinamientos. No es default (se mide antes de promover).
   const [researchDirected, setResearchDirected] = useState(false);
   const [researchPlan, setResearchPlan] = useState<DirectorPlan | null>(null);
   // Chat del research pensando una respuesta de análisis (no re-corre el bot).
   const [researchChatBusy, setResearchChatBusy] = useState(false);
+  const researchRunId = useRef<string>("");
 
   const [flights, setFlights] = useState<FlightResult[]>([]);
   // true una vez que corrió al menos una búsqueda de vuelos (para distinguir
@@ -643,7 +678,6 @@ export function useSearchController() {
   // No toca el flujo de búsqueda simple; sus resultados viven en su propio panel.
   // Disparo FRESCO desde el front-door (resetea el hilo de refinamiento).
   function runResearch(intent: QuoteIntent, _hybrid: boolean) {
-    setRefineThread([]);
     // El disparo desde el front-door usa el modo actual (default: determinista).
     void runResearchStream(intent, researchDirected);
   }
@@ -669,7 +703,6 @@ export function useSearchController() {
       preferences: session.intent.preferences,
     };
     setDiscovery(null); // el foco pasa al bot (research runner + resultados)
-    setRefineThread([]);
     void runResearchStream(intent, researchDirected);
   }
 
@@ -680,7 +713,6 @@ export function useSearchController() {
   //     IA ANALIZA los resultados actuales y responde en el hilo (no re-corre).
   function handleRefine(phrase: string) {
     const current = session.intent;
-    setRefineThread((prev) => [...prev, { role: "user", text: phrase }]);
     const { intent, changes, understood } = refineIntent(current, phrase);
     if (understood) {
       dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
@@ -688,22 +720,17 @@ export function useSearchController() {
       // falta re-correr el bot (pago) por eso. Tampoco si todavía no hay research.
       const onlyDays = changes.every((c) => /^(no sale|no vuelve|puede salir|puede volver)/.test(c));
       const rerun = Boolean(research) && !onlyDays;
-      setRefineThread((prev) => [
-        ...prev,
-        { role: "bot", text: `Apliqué: ${changes.join(" · ")}.${rerun ? " Re-buscando…" : ""}` },
-      ]);
+      say("assistant", `Apliqué: ${changes.join(" · ")}.${rerun ? " Re-buscando…" : ""}`, "rules");
       if (rerun) void runResearchStream(intent, researchDirected); // conserva el modo
       return;
     }
     // No es un ajuste → es una pregunta → la IA explica sobre los campeones actuales.
     if (!research || research.champions.length === 0) {
-      setRefineThread((prev) => [
-        ...prev,
-        {
-          role: "bot",
-          text: "No lo reconocí como un ajuste. Probá con: “no puede salir un domingo”, “sin escalas”, “hasta USD 4000” o “7 a 10 noches”.",
-        },
-      ]);
+      say(
+        "assistant",
+        "No lo reconocí como un ajuste. Probá con: “no puede salir un domingo”, “sin escalas”, “hasta USD 4000” o “7 a 10 noches”.",
+        "rules",
+      );
       return;
     }
     void explainResearchChat(phrase, research);
@@ -725,9 +752,9 @@ export function useSearchController() {
           opportunity: c.opportunity ?? false,
         })),
       });
-      setRefineThread((prev) => [...prev, { role: "bot", text }]);
+      say("assistant", text, "ai");
     } catch {
-      setRefineThread((prev) => [...prev, { role: "bot", text: "No pude analizarlo ahora. Probá de nuevo." }]);
+      say("assistant", "No pude analizarlo ahora. Probá de nuevo.");
     } finally {
       setResearchChatBusy(false);
     }
@@ -735,6 +762,7 @@ export function useSearchController() {
 
   async function runResearchStream(intent: QuoteIntent, directed: boolean) {
     const signal = begin("research");
+    researchRunId.current = entryId("run", new Date().toISOString());
     setSearchEpoch((n) => n + 1);
     setError(null);
     setResearch(null);
@@ -857,7 +885,6 @@ export function useSearchController() {
   function searchIntent(intent: QuoteIntent): string[] {
     const destinations = intent.route?.destinations?.length ?? 0;
     if (destinations >= 2) {
-      setRefineThread([]);
       void runResearchStream(intent, researchDirected);
       return [];
     }
@@ -872,10 +899,216 @@ export function useSearchController() {
   function setDirected(next: boolean) {
     setResearchDirected(next);
     if (research && (session.intent.route?.destinations?.length ?? 0) >= 1) {
-      setRefineThread([]);
       void runResearchStream(session.intent, next);
     }
   }
+
+  // --- copiloto: interpretar, analizar la grilla, rutear, aplicar propuestas -----
+  const [copilotBusy, setCopilotBusy] = useState(false);
+
+  /** Resumen legible del pedido (los mismos tokens de la barra superior). */
+  function intentSummary(intent: QuoteIntent): string {
+    return intentTokens({ ...session, intent }).map((t) => t.label).join(" · ");
+  }
+
+  /** Propuesta de búsqueda para el pedido actual, con su costo antes de gastar. */
+  function proposeSearch(intent: QuoteIntent) {
+    const dests = intent.route?.destinations?.length ?? 0;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (intent.dateWindow?.start && intent.dateWindow.start < todayIso) {
+      say("assistant", "La fecha de salida ya pasó: corregila en el pedido antes de buscar.", "rules");
+      return;
+    }
+    if (dests >= 2) {
+      if (!intent.dateWindow?.start) {
+        say("assistant", "Para comparar destinos me falta la fecha de salida.", "rules");
+        return;
+      }
+      propose({
+        title: `Comparar ${dests} destinos`,
+        detail: "El bot explora fechas y aeropuertos de cada destino y trae los mejores confirmados.",
+        action: { kind: "search_intent" },
+        target: "destinations",
+      });
+      return;
+    }
+    const plan = planSearch(intent, { market: lastSearchRef.current?.market ?? "US" });
+    if (!plan.executable) {
+      say("assistant", `Para buscar me falta: ${plan.missing.join(" y ")}.`, "rules");
+      return;
+    }
+    propose({
+      title: plan.shape === "month" ? "Buscar la grilla de fechas" : "Buscar vuelos",
+      detail: plan.estimatedCost.note,
+      action: { kind: "search_intent" },
+      target: plan.shape === "month" ? "dates" : "flights",
+    });
+  }
+
+  /** Lo escrito es un pedido: la IA lo interpreta (y propone destinos si es abierto). */
+  async function interpretBrief(brief: string) {
+    setCopilotBusy(true);
+    try {
+      const data = await postJson<{ intent?: QuoteIntent; source?: string; aiConfigured?: boolean }>("/api/ai/parse-intent", { brief });
+      if (!data.intent) throw new Error("sin intent");
+      const i = data.intent;
+      let route = i.route;
+      let suggested = false;
+      if (!route?.destinations?.length) {
+        const sug = await postJson<{ iatas?: string[] }>("/api/ai/suggest-destinations", { brief }).catch(() => null);
+        if (sug?.iatas?.length) {
+          route = { origins: i.route?.origins ?? [], destinations: sug.iatas };
+          suggested = true;
+        }
+      }
+      // Reemplazo explícito de todas las claves: SET_INTENT mergea superficial.
+      const next: QuoteIntent = {
+        route,
+        dateWindow: i.dateWindow,
+        nightsRange: i.nightsRange,
+        passengers: i.passengers,
+        preferences: i.preferences,
+      };
+      dispatch({ type: "SET_INTENT", intent: next });
+      if (next.passengers) dispatch({ type: "SET_PAX", pax: next.passengers });
+      const basic = data.source !== "ai";
+      say(
+        "assistant",
+        `${suggested ? "Te propongo estos destinos: " : "Entendí: "}${intentSummary({ ...session.intent, ...next })}.` +
+          (basic
+            ? data.aiConfigured === false
+              ? " (Interpretación básica: falta configurar la IA.)"
+              : " (La IA no respondió: interpretación básica, revisá los códigos.)"
+            : " Revisá los códigos de aeropuerto."),
+        basic ? "rules" : "ai",
+      );
+      const clar = nextClarification(next);
+      if (clar) say("assistant", `Antes de buscar: ${clar.question}`, "rules");
+      proposeSearch({ ...session.intent, ...next });
+    } catch {
+      say("assistant", "No pude interpretar el pedido. Probá de nuevo o completalo a mano en “Pedido del cliente”.");
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
+  /** Pregunta sobre la grilla: la IA responde con sus datos y, si conviene, propone el bot. */
+  async function askGrid(question: string) {
+    if (!discovery) return;
+    setCopilotBusy(true);
+    try {
+      const destination = firstCode(calendarFormRef.current?.destination ?? session.intent.route?.destinations?.[0] ?? "");
+      const d = await postJson<{ text: string; action?: string }>("/api/ai/grid-chat", {
+        destination,
+        options: topGridOptions(discovery),
+        message: question,
+      });
+      say("assistant", d.text, "ai");
+      if (d.action === "deploy_bot") {
+        propose({
+          title: `Explorar ${destination} con el bot`,
+          detail: "Amplía fechas y aeropuertos alternativos sobre esta grilla (usa búsquedas pagas).",
+          action: { kind: "deploy_bot" },
+          target: "dates",
+        });
+      }
+    } catch {
+      say("assistant", "No pude analizarlo ahora. Probá de nuevo.");
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
+  /** La única entrada del copiloto. */
+  function askCopilot(raw: string) {
+    const text = raw.trim();
+    if (!text || copilotBusy) return;
+    say("user", text);
+    const route = routeInput(text, { intent: session.intent, hasResearch: Boolean(research?.champions.length), hasGrid: Boolean(discovery) });
+    switch (route) {
+      case "interpret":
+        void interpretBrief(text);
+        return;
+      case "refine":
+        handleRefine(text);
+        return;
+      case "explain-research":
+        if (research) void explainResearchChat(text, research);
+        return;
+      case "grid-chat":
+        void askGrid(text);
+        return;
+      case "hint":
+        say(
+          "assistant",
+          "Puedo ajustar el pedido (“sin escalas”, “no sale domingo”, “hasta USD 4000”) o analizar resultados cuando haya una grilla o una comparación.",
+          "rules",
+        );
+    }
+  }
+
+  function applyProposal(id: string) {
+    const p = pendingProposals(session.thread).find((e) => e.id === id);
+    if (!p) return;
+    threadDo({ type: "RESOLVE_PROPOSAL", id, status: "applied" });
+    if (p.action.kind === "search_intent") {
+      const missing = searchIntent(session.intent);
+      if (missing.length) say("assistant", `No puedo buscar todavía: falta ${missing.join(" y ")}.`, "rules");
+    } else if (p.action.kind === "deploy_bot") {
+      deepenFromGrid();
+    }
+  }
+  function dismissProposal(id: string) {
+    threadDo({ type: "RESOLVE_PROPOSAL", id, status: "dismissed" });
+  }
+
+  // Actividad del agente en el hilo: una línea por corrida del research que se
+  // actualiza en el lugar (el detalle sigue en el workspace).
+  useEffect(() => {
+    const runId = researchRunId.current;
+    if (!runId || (!researchStreaming && !research && researchSteps.length === 0)) return;
+    const at = new Date().toISOString();
+    if (researchStreaming) {
+      threadDo({
+        type: "UPSERT_ACTIVITY",
+        runId,
+        at,
+        done: false,
+        summary: `Comparando destinos · ${researchSteps.length} ${researchSteps.length === 1 ? "paso" : "pasos"}`,
+      });
+    } else {
+      const best = research?.champions
+        .slice()
+        .sort((a, b) => a.scored.candidate.priceUsd - b.scored.candidate.priceUsd)[0];
+      threadDo({
+        type: "UPSERT_ACTIVITY",
+        runId,
+        at,
+        done: true,
+        summary: best
+          ? `Comparé ${research?.champions.length} destinos · mejor ${best.destination} US$ ${Math.round(best.scored.candidate.priceUsd).toLocaleString("es-AR")}`
+          : `Comparación terminada · ${researchSteps.length} pasos, sin confirmados`,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [researchStreaming, researchSteps.length, research]);
+
+  // Hitos de búsqueda como eventos del hilo (una línea, sin interrumpir).
+  const lastFlightsNote = useRef(0);
+  useEffect(() => {
+    if (flightLoading || !flightSearched || searchEpoch === lastFlightsNote.current) return;
+    lastFlightsNote.current = searchEpoch;
+    note(flights.length ? `${flights.length} ${flights.length === 1 ? "vuelo encontrado" : "vuelos encontrados"}` : "Sin vuelos para esa búsqueda");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flightLoading, flightSearched]);
+  const lastGridNote = useRef<unknown>(null);
+  useEffect(() => {
+    if (!discovery || discovery === lastGridNote.current) return;
+    lastGridNote.current = discovery;
+    const best = topGridOptions(discovery, 1)[0];
+    note(best ? `Grilla lista · desde US$ ${Math.round(best.priceUsd).toLocaleString("es-AR")}` : "Grilla lista, sin precios en esa ventana");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discovery]);
 
   const busy = flightLoading || researchLoading || researchStreaming || hotelLoading || refLoading;
   const activity = researchStreaming
@@ -911,7 +1144,11 @@ export function useSearchController() {
     researchSteps,
     researchStreaming,
     researchStoppedBy,
-    refineThread,
+    thread,
+    askCopilot,
+    applyProposal,
+    dismissProposal,
+    copilotBusy,
     researchDirected,
     researchPlan,
     researchChatBusy,

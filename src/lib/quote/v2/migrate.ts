@@ -5,6 +5,7 @@
  * (`selection` + `commercial`). Nunca tira: ante basura devuelve una sesión vacía.
  */
 
+import { sanitizeThread } from "@/lib/copilot/thread";
 import type { FlightResult } from "@/lib/flights/types";
 import type { HotelRate } from "@/lib/hotels/types";
 import type { HotelSearchState, QuoteIntent } from "../session";
@@ -28,7 +29,13 @@ function paxFrom(v: unknown): Pax {
 
 function hotelSearchFrom(v: unknown): HotelSearchState | null {
   if (!isObj(v) || typeof v.checkIn !== "string" || typeof v.checkOut !== "string") return null;
-  return { checkIn: v.checkIn, checkOut: v.checkOut, guests: Math.max(1, num(v.guests, 1)) };
+  return {
+    checkIn: v.checkIn,
+    checkOut: v.checkOut,
+    guests: Math.max(1, num(v.guests, 1)),
+    destination: typeof v.destination === "string" ? v.destination : undefined,
+    countryCode: typeof v.countryCode === "string" ? v.countryCode : undefined,
+  };
 }
 
 const ROUNDINGS: Rounding[] = [0, 1, 5, 10];
@@ -72,6 +79,7 @@ function fromV2(raw: Obj, defaultMarkup: number): QuoteSessionV2 {
     hotelSearch: hotelSearchFrom(raw.hotelSearch),
     validUntil: typeof raw.validUntil === "string" ? raw.validUntil : undefined,
     clientMode: raw.clientMode === true,
+    thread: sanitizeThread(raw.thread),
   };
 }
 

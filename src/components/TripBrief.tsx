@@ -1,7 +1,11 @@
 "use client";
 
 /**
- * "Contame el viaje" (F3 ampliado, Etapa C) — el FRONT DOOR de la cotización.
+ * Pedido del cliente: los campos editables de lo que entendió el copiloto, con la
+ * acción de buscar (y su confirmación de costo). Desde F10 la conversación vive en el
+ * hilo del copiloto; esto es la ficha que se corrige a mano.
+ *
+ * Historia: "Contame el viaje" (F3 ampliado, Etapa C) — el FRONT DOOR de la cotización.
  *
  * El vendedor escribe el pedido en lenguaje natural; la IA lo INTERPRETA
  * (`/api/ai/parse-intent`) y el sistema muestra "Qué entendí" en chips EDITABLES.
@@ -80,19 +84,12 @@ export default function TripBrief({
   const { session, dispatch } = useQuote();
   const intent = session.intent;
 
-  const [brief, setBrief] = useState("");
-  const [interpreting, setInterpreting] = useState(false);
-  const [source, setSource] = useState<"ai" | "heuristic" | null>(null);
-  const [aiConfigured, setAiConfigured] = useState(true);
   const [pendingPlan, setPendingPlan] = useState<SearchPlan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   // Fase 2: se retiró del hot path el "cerebro híbrido" (rankLadder). El research
   // corre siempre la escalera determinista; se reintroducirá una orquestación IA
   // MEDIDA en Fase 3. El código de rankLadder queda parkeado (no borrado).
   const hybrid = false;
-  // Fase 2: sugerencia de destinos (IA) para pedidos abiertos.
-  const [suggesting, setSuggesting] = useState(false);
-  const [suggestNote, setSuggestNote] = useState<string | null>(null);
   // Fase 2: repregunta de clarificación (una) antes de gastar en la búsqueda.
   const [clarify, setClarify] = useState<Clarification | null>(null);
   const [clarifyDismissed, setClarifyDismissed] = useState(false);
@@ -119,89 +116,6 @@ export default function TripBrief({
     dispatch({ type: "SET_INTENT", intent: patch });
     setPendingPlan(null); // cualquier edición invalida el confirm de costo
     setClarify(null); // editar los chips "responde" la repregunta; se recalcula al buscar
-  }
-
-  /**
-   * Pide a la IA destinos candidatos para un pedido abierto. Devuelve los IATAs (o
-   * null si falló) y deja una nota honesta de la fuente. No muta el intent (lo hace
-   * el llamador), para poder combinarlo con la interpretación en una sola pasada.
-   */
-  async function fetchSuggestions(): Promise<string[] | null> {
-    try {
-      const res = await fetch("/api/ai/suggest-destinations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief }),
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.iatas) && data.iatas.length) {
-        setSuggestNote(
-          data.source === "ai"
-            ? "Destinos propuestos por la IA — revisá y ajustá antes de comparar."
-            : (data.note ?? "Sugerencia básica — revisá los destinos."),
-        );
-        return data.iatas as string[];
-      }
-    } catch {
-      /* best-effort: si falla, seguimos con lo interpretado */
-    }
-    return null;
-  }
-
-  /**
-   * Interpreta el brief → intención + pesos/restricciones. Botón ÚNICO (Fase 3): si
-   * el pedido es ABIERTO (no resolvió destinos), en la misma pasada le pide a la IA
-   * que PROPONGA destinos candidatos y los rellena. Un solo click cubre el pedido
-   * concreto ("Córdoba a Madrid") y el abierto ("Europa, playa").
-   */
-  async function interpret() {
-    if (!brief.trim()) return;
-    setInterpreting(true);
-    setSuggesting(true);
-    setMsg(null);
-    setSuggestNote(null);
-    setPendingPlan(null);
-    try {
-      const res = await fetch("/api/ai/parse-intent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief }),
-      });
-      const data = await res.json();
-      if (res.ok && data.intent) {
-        // El intent ya trae `preferences` (pesos + restricciones) desde el backend.
-        // REEMPLAZO explícito de todas las claves (incluí las ausentes como
-        // undefined): SET_INTENT mergea superficial, así que sin esto una
-        // reinterpretación dejaría pegado el `route`/fecha de la anterior.
-        const i = data.intent as QuoteIntent;
-        // Pedido ABIERTO: no se resolvió ningún destino → pedí sugerencias a la IA
-        // y rellenalas (conservando el origen que sí se haya interpretado).
-        let route = i.route;
-        if (!route?.destinations?.length) {
-          const iatas = await fetchSuggestions();
-          if (iatas) route = { origins: i.route?.origins ?? [], destinations: iatas };
-        }
-        dispatch({
-          type: "SET_INTENT",
-          intent: {
-            route,
-            dateWindow: i.dateWindow,
-            nightsRange: i.nightsRange,
-            passengers: i.passengers,
-            preferences: i.preferences,
-          },
-        });
-        setSource(data.source ?? "heuristic");
-        setAiConfigured(data.aiConfigured !== false);
-      } else {
-        setMsg(data?.error?.message ?? "No pude interpretar el pedido.");
-      }
-    } catch {
-      setMsg("No pude interpretar el pedido. Probá de nuevo.");
-    } finally {
-      setInterpreting(false);
-      setSuggesting(false);
-    }
   }
 
   // --- Editores de los chips "Qué entendí" (fuente: session.intent) ---
@@ -298,68 +212,11 @@ export default function TripBrief({
 
   return (
     <div className="tb">
-      <div className="tb-head">
-        <h2 className="tb-title">Contame el viaje</h2>
-        <p className="tb-lead">
-          Escribí el pedido del cliente en tus palabras. La IA lo interpreta y vos confirmás antes de buscar.
-        </p>
-      </div>
-
-      <div className="tb-input-row">
-        <textarea
-          value={brief}
-          rows={3}
-          onChange={(e) => setBrief(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              interpret();
-            }
-          }}
-          placeholder="Ej.: Córdoba a Madrid, 2 adultos, entre el 10 y 15 de octubre, 7 a 10 noches, sin escalas largas, ~USD 5000"
-          aria-label="Pedido del cliente"
-        />
-        <button
-          type="button"
-          className="ws-btn"
-          onClick={interpret}
-          disabled={interpreting || !brief.trim()}
-          title="Interpreta el pedido. Si es abierto (ej. 'Europa, playa'), la IA también propone destinos que vos confirmás."
-        >
-          {interpreting ? (suggesting ? "Interpretando y sugiriendo…" : "Interpretando…") : "Interpretar"}
-        </button>
-      </div>
-
-      {suggestNote && <p className="tb-note">{suggestNote}</p>}
       {msg && <p className="tb-note is-warn">{msg}</p>}
 
       {/* "Qué entendí": campos editables */}
       {hasIntent && (
-        <div className="tb-understood">
-          <div className="tb-understood-head">
-            <span className="tb-understood-title">Qué entendí</span>
-            {source && (
-              <span className="tb-source" title="De dónde salió la interpretación">
-                {source === "ai" ? "IA" : "básica"}
-              </span>
-            )}
-          </div>
-          <p className="tb-hint">Revisá los códigos de aeropuerto antes de buscar.</p>
-
-          {/* No degradar en silencio: si cayó a heurística, decí por qué. */}
-          {source === "heuristic" && (
-            <div className="tb-callout is-warn">
-              <span>
-                {aiConfigured
-                  ? "La IA no respondió esta vez: interpretación básica (no pasa nombres de ciudad a código). Completá los campos marcados o reintentá."
-                  : "Falta configurar la IA (OPENROUTER_API_KEY en .env.local y reiniciar). Mientras tanto, interpretación básica."}
-              </span>
-              <button type="button" className="ws-link-btn" onClick={interpret} disabled={interpreting}>
-                Reintentar
-              </button>
-            </div>
-          )}
-
+        <div className="tb-form">
           <div className="tb-fields">
             <ChipInput
               label="Origen"

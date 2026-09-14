@@ -1,11 +1,15 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import GridInsight from "@/components/GridInsight";
 import TripBrief from "@/components/TripBrief";
-import { useState } from "react";
-import { IconChevronLeft, IconChevronRight, IconSpark } from "@/components/icons";
+import { IconChevronLeft, IconChevronRight, IconSpark, IconStop } from "@/components/icons";
 import type { SearchController } from "@/app/useSearchController";
 import type { PaneLayout } from "@/lib/ui/layout";
+import type { ThreadEntry } from "@/lib/copilot/thread";
+import { spring } from "@/lib/ui/motion";
+import { intentTokens } from "./TopBar";
 
 interface Props {
   c: SearchController;
@@ -20,26 +24,97 @@ function firstCode(s: string): string {
   return (s.split(",")[0] ?? "").trim().toUpperCase();
 }
 
+const EXAMPLES = [
+  "Río o Salvador, 2 adultos, desde el 20 de octubre, 7 a 10 noches",
+  "Madrid desde Córdoba en noviembre, 1 semana, sin escalas largas",
+  "Caribe para una familia de 4, fines de enero, hasta USD 6000",
+];
+
+function time(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
+  switch (e.type) {
+    case "message":
+      return (
+        <div className="cp-msg" data-role={e.role}>
+          <p>{e.text}</p>
+          {e.role === "assistant" && e.source === "rules" && <span className="cp-msg-src">sin IA</span>}
+        </div>
+      );
+    case "activity":
+      return (
+        <div className="cp-activity" data-done={e.done || undefined}>
+          <span className="cp-activity-dot" aria-hidden="true" />
+          {e.summary}
+        </div>
+      );
+    case "system":
+      return <div className="cp-system">{e.text}</div>;
+    case "proposal":
+      return (
+        <div className="cp-proposal" data-status={e.status}>
+          <div className="cp-proposal-head">
+            <span className="cp-proposal-glyph" aria-hidden="true">
+              ✦
+            </span>
+            <span className="cp-proposal-title">{e.title}</span>
+            {e.status !== "pending" && <span className="cp-proposal-state">{e.status === "applied" ? "aplicada" : "descartada"}</span>}
+          </div>
+          {e.detail && <p className="cp-proposal-detail">{e.detail}</p>}
+          {e.status === "pending" && (
+            <div className="cp-proposal-actions">
+              <button type="button" className="ws-btn-primary" onClick={() => c.applyProposal(e.id)} disabled={c.busy}>
+                Aplicar
+              </button>
+              <button type="button" className="ws-btn quiet" onClick={() => c.dismissProposal(e.id)}>
+                Descartar
+              </button>
+            </div>
+          )}
+        </div>
+      );
+  }
+}
+
 /**
- * Columna del copiloto. En F2 aloja las superficies de IA que ya existían (el brief
- * y el chat de la grilla) sin rediseñarlas; la unificación en un solo hilo es F10.
+ * Copiloto (F10): UN hilo por cotización. Arriba, el pedido del cliente como ficha
+ * plegable; en el medio, la conversación con lo que el agente hace y propone; abajo,
+ * una sola caja que entiende el pedido, los ajustes y las preguntas.
  *
  * Estados: `rail` (56px: ícono + estado del agente), abierto (`normal`/`wide`) y
  * `overlay` (pantallas < 1280: flota sobre el workspace en vez de empujarlo).
  */
 export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
   const open = pane.state !== "rail";
-  const [phrase, setPhrase] = useState("");
-  const recent = c.refineThread.slice(-4);
-
-  function sendRefine() {
-    const text = phrase.trim();
-    if (!text) return;
-    c.handleRefine(text);
-    setPhrase("");
-  }
+  const [text, setText] = useState("");
+  const entries = c.thread.entries;
+  const hasIntent = Boolean(c.session.intent.route?.destinations?.length || c.session.intent.dateWindow?.start);
+  const [briefOpen, setBriefOpen] = useState(false);
   const researchMode =
     c.research || c.researchStreaming || (c.session.intent.route?.destinations?.length ?? 0) >= 2;
+  const pending = entries.filter((e) => e.type === "proposal" && e.status === "pending").length;
+
+  // El hilo se mantiene abajo del todo cuando llega algo nuevo.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [entries.length, c.copilotBusy]);
+
+  function send(value = text) {
+    if (!value.trim()) return;
+    c.askCopilot(value);
+    setText("");
+  }
+
+  const placeholder = !hasIntent
+    ? "Pegá o escribí el pedido del cliente…"
+    : c.discovery || c.research
+      ? "Ajustá o preguntá: “sin escalas”, “¿qué me conviene?”…"
+      : "Ajustá el pedido: “no puede salir un domingo”…";
 
   return (
     <aside
@@ -53,12 +128,13 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
           type="button"
           className="ws-rail-btn"
           onClick={onToggle}
-          aria-label={`Abrir copiloto (${toggleKeys})`}
+          aria-label={`Abrir copiloto (${toggleKeys})${pending ? ` · ${pending} propuestas` : ""}`}
           title={`Abrir copiloto (${toggleKeys})`}
         >
-          <span className="ws-rail-icon" data-busy={c.busy || undefined}>
+          <span className="ws-rail-icon" data-busy={c.busy || c.copilotBusy || undefined}>
             <IconSpark size={18} />
           </span>
+          {pending > 0 && <span className="ws-rail-count">{pending}</span>}
           <span className="ws-rail-label">Copiloto</span>
         </button>
       )}
@@ -71,6 +147,12 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
               Copiloto
             </span>
             <span className="ws-grow" />
+            {c.busy && (
+              <button type="button" className="ws-stop cp-stop" onClick={() => c.cancel()}>
+                <IconStop size={13} />
+                Detener
+              </button>
+            )}
             <button
               type="button"
               className="ws-icon-btn sm"
@@ -82,15 +164,44 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
             </button>
           </div>
 
-          <div className="ws-pane-body">
-            <TripBrief
-              loading={c.flightLoading}
-              onSearch={c.searchFlights}
-              onPrefill={c.setPrefill}
-              onResearch={c.runResearch}
-              researchLoading={c.researchLoading}
-              defaultMarket="US"
-            />
+          <div className="ws-pane-body cp-body" ref={bodyRef}>
+            {hasIntent ? (
+              <details className="cp-brief" open={briefOpen} onToggle={(e) => setBriefOpen(e.currentTarget.open)}>
+                <summary>
+                  <span className="cp-brief-title">Pedido del cliente</span>
+                  <span className="cp-brief-tokens">
+                    {intentTokens(c.session)
+                      .map((t) => t.label)
+                      .join(" · ")}
+                  </span>
+                </summary>
+                <TripBrief
+                  loading={c.flightLoading}
+                  onSearch={c.searchFlights}
+                  onPrefill={c.setPrefill}
+                  onResearch={c.runResearch}
+                  researchLoading={c.researchLoading}
+                  defaultMarket="US"
+                />
+              </details>
+            ) : (
+              entries.length === 0 && (
+                <div className="cp-intro">
+                  <h2 className="tb-title">Contame el viaje</h2>
+                  <p className="tb-lead">
+                    Escribí el pedido como te lo dijo el cliente. Lo interpreto, te muestro qué entendí y te propongo la
+                    búsqueda; nada se gasta sin que lo apliques.
+                  </p>
+                  <div className="cp-examples">
+                    {EXAMPLES.map((ex) => (
+                      <button key={ex} type="button" className="gi-chip" onClick={() => setText(ex)}>
+                        {ex}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            )}
 
             {researchMode && (
               <label
@@ -111,43 +222,60 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
               <GridInsight
                 grid={c.discovery}
                 destination={firstCode(c.calendarForm.destination)}
-                onDeploy={c.deepenFromGrid}
-                deployLoading={c.researchLoading}
+                onAsk={(q) => c.askCopilot(q)}
+                busy={c.copilotBusy || c.researchLoading}
               />
             )}
+
+            <ol className="cp-thread" aria-live="polite">
+              <AnimatePresence initial={false}>
+                {entries.map((e) => (
+                  <motion.li
+                    key={e.id}
+                    layout="position"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={spring.default}
+                    title={time(e.at)}
+                  >
+                    <Entry e={e} c={c} />
+                  </motion.li>
+                ))}
+              </AnimatePresence>
+              {c.copilotBusy && (
+                <li className="cp-typing" aria-label="El copiloto está pensando">
+                  <span />
+                  <span />
+                  <span />
+                </li>
+              )}
+            </ol>
           </div>
 
-          {/* Ajuste del pedido en lenguaje natural: las restricciones que se dicen acá
-              ("no puede salir un domingo") se vuelven chips en la barra y estado. */}
-          <div className="ws-refine">
-            {recent.length > 0 && (
-              <div className="ws-refine-log" aria-live="polite">
-                {recent.map((m, i) => (
-                  <p key={i} className={`ws-refine-msg ${m.role === "user" ? "is-user" : ""}`}>
-                    {m.text}
-                  </p>
-                ))}
-              </div>
-            )}
-            <form
-              className="ws-refine-field"
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendRefine();
+          <form
+            className="cp-composer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+          >
+            <textarea
+              value={text}
+              rows={1}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
               }}
-            >
-              <input
-                type="text"
-                value={phrase}
-                onChange={(e) => setPhrase(e.target.value)}
-                placeholder="Ajustá el pedido: “no puede salir un domingo”…"
-                aria-label="Ajustar el pedido"
-              />
-              <button type="submit" className="ws-send" aria-label="Aplicar ajuste" disabled={!phrase.trim() || c.researchChatBusy}>
-                <IconChevronRight size={16} />
-              </button>
-            </form>
-          </div>
+              placeholder={placeholder}
+              aria-label="Escribile al copiloto"
+            />
+            <button type="submit" className="ws-send" aria-label="Enviar" disabled={!text.trim() || c.copilotBusy}>
+              <IconChevronRight size={16} />
+            </button>
+          </form>
         </div>
       )}
     </aside>
