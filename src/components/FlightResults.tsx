@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { EMPTY_ORDER, isStale, stableOrder, type StableOrderState } from "@/lib/ui/stableOrder";
+import { useEffect, useMemo, useState } from "react";
 import type { BookingOption, FlightLeg, FlightResult } from "@/lib/flights/types";
 import {
   activeFilterCount,
@@ -140,7 +141,26 @@ export default function FlightResults({
   >({});
 
   const airlines = useMemo(() => availableAirlines(results), [results]);
-  const shown = useMemo(() => filterAndSortFlights(results, filters), [results, filters]);
+  const sorted = useMemo(() => filterAndSortFlights(results, filters), [results, filters]);
+
+  // Orden estable: con el puntero o el foco dentro de la lista nada cambia de lugar
+  // (los precios de referencia llegan después y reordenarían bajo el cursor). Lo nuevo
+  // queda al final con "N nuevos · Reordenar".
+  const [frozen, setFrozen] = useState(false);
+  const [ordered, setOrdered] = useState<StableOrderState>(EMPTY_ORDER);
+  const sortedKey = sorted.map((f) => f.id).join("|");
+  useEffect(() => {
+    setOrdered((prev) => stableOrder(prev, sorted.map((f) => f.id), frozen));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sortedKey, frozen]);
+  const shown = useMemo(() => {
+    if (!frozen) return sorted;
+    const byId = new Map(sorted.map((f) => [f.id, f]));
+    const list = ordered.order.map((id) => byId.get(id)).filter((f): f is FlightResult => Boolean(f));
+    return list.length === sorted.length ? list : sorted;
+  }, [frozen, sorted, ordered]);
+  const pendingNew = frozen ? ordered.pending.length : 0;
+  const outOfOrder = frozen && isStale(ordered, sorted.map((f) => f.id));
   const cheapestId = useMemo(() => {
     let best: FlightResult | null = null;
     for (const f of shown) if (!best || f.price < best.price) best = f;
@@ -420,7 +440,23 @@ export default function FlightResults({
       </div>
 
       {/* Lista de resultados */}
-      <div className="rows">
+      {outOfOrder && (
+        <div className="fr-reorder" role="status">
+          <span>{pendingNew > 0 ? `${pendingNew} ${pendingNew === 1 ? "resultado nuevo" : "resultados nuevos"}` : "Cambió el orden"}</span>
+          <button type="button" className="ws-link-btn" onClick={() => setOrdered({ order: sorted.map((f) => f.id), pending: [] })}>
+            Reordenar
+          </button>
+        </div>
+      )}
+      <div
+        className="rows"
+        onPointerEnter={() => setFrozen(true)}
+        onPointerLeave={() => setFrozen(false)}
+        onFocus={() => setFrozen(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFrozen(false);
+        }}
+      >
         {shown.map((f, idx) => {
           const isSel = f.id === selectedId;
           const isOpen = expandedId === f.id;
@@ -591,6 +627,7 @@ export default function FlightResults({
                       <button
                         type="button"
                         className={isSel ? "ws-btn quiet" : "ws-btn"}
+                        data-fly={money(f.price, f.currency)}
                         onClick={() => onSelect(f)}
                       >
                         {isSel ? "✓ En la cotización" : "Agregar a la cotización"}

@@ -12,6 +12,8 @@ import { ageLabel, oldestPricedAt, suggestedSlots } from "@/lib/quote/v2/builder
 import { canReprice } from "@/lib/quote/v2/reprice";
 import { activeOption, dateIssues, optionTotals, staleItems } from "@/lib/quote/v2/selectors";
 import { amount } from "@/lib/ui/money";
+import { flyToQuote } from "@/lib/ui/fly";
+import PriceDigits from "@/components/motion/PriceDigits";
 
 interface Props {
   c: SearchController;
@@ -49,6 +51,13 @@ export default function QuotePane({ c, pane, onToggle, onSetState, onPreview, pr
   const [draft, setDraft] = useState<ManualDraft | null>(null);
   const clearDraft = useCallback(() => setDraft(null), []);
 
+  // "Agregar" en el workspace → el precio viaja hasta el total de la cotización.
+  const change = c.lastChange;
+  useEffect(() => {
+    if (change?.kind === "add") flyToQuote();
+  }, [change?.id, change?.kind]);
+  const highlightId = change?.kind === "add" ? change.itemId : undefined;
+
   const issues = dateIssues(option);
   const stale = now ? staleItems(option, new Date(now).toISOString()) : [];
   const repriceable = stale.filter(canReprice);
@@ -68,7 +77,7 @@ export default function QuotePane({ c, pane, onToggle, onSetState, onPreview, pr
           <span className="ws-rail-count" data-alert={alert || undefined}>
             {option.items.length}
           </span>
-          <span className="ws-rail-total">{empty ? "—" : amount(totals.totalUsd)}</span>
+          <span className="ws-rail-total">{empty ? "—" : <PriceDigits value={totals.totalUsd} format={amount} />}</span>
           <span className="ws-rail-label">
             Cotización{session.options.length > 1 ? ` · ${option.label}` : ""}
           </span>
@@ -162,7 +171,7 @@ export default function QuotePane({ c, pane, onToggle, onSetState, onPreview, pr
             </div>
           ) : (
             <>
-              <QuoteItems option={option} onRemove={c.removeItem} flagged={new Set(issues.map((i) => i.itemId))} repricing={c.repricing} />
+              <QuoteItems option={option} onRemove={c.removeItem} flagged={new Set(issues.map((i) => i.itemId))} repricing={c.repricing} highlightId={highlightId} />
               {!compact && slots.length > 0 && (
                 <div className="qb-slots" data-seller>
                   {slots.map((s) => (

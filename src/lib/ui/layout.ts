@@ -173,6 +173,26 @@ export function snapPane(pane: Pane, width: number, velocity: number, tight = fa
   return best;
 }
 
+/** Límites del arrastre de un lateral (px): del riel al estado más ancho. */
+export function dragBounds(pane: Pane, tight = false): { min: number; max: number } {
+  const states = SNAP[pane];
+  return {
+    min: widthFor(pane, states[0], tight),
+    max: Math.min(pane === "copilot" ? MAX_COPILOT : Infinity, widthFor(pane, states[states.length - 1], tight)),
+  };
+}
+
+/**
+ * Resistencia elástica fuera de los límites (como un scroll al pasarse): el panel
+ * sigue al dedo, pero cada vez menos. Dentro de los límites devuelve el valor tal cual.
+ */
+export function rubberband(value: number, min: number, max: number, k = 0.55): number {
+  const over = (d: number) => (1 - 1 / ((d * k) / 120 + 1)) * 120;
+  if (value < min) return min - over(min - value);
+  if (value > max) return max + over(value - max);
+  return value;
+}
+
 /** Estado "abierto" por defecto de un lateral según el preset. */
 function openStateFor(pane: Pane, preset: Preset): PaneState {
   const st = PRESET_STATES[preset][pane];

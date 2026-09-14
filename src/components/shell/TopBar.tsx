@@ -127,6 +127,22 @@ export default function TopBar(props: Props) {
     };
   }, [menu]);
 
+  // Al terminar una operación del agente queda un "Listo" breve (el estado no desaparece de golpe).
+  const [doneText, setDoneText] = useState<string | null>(null);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (busy) {
+      wasBusy.current = true;
+      setDoneText(null);
+      return;
+    }
+    if (!wasBusy.current) return;
+    wasBusy.current = false;
+    setDoneText("Listo");
+    const t = window.setTimeout(() => setDoneText(null), 1600);
+    return () => window.clearTimeout(t);
+  }, [busy]);
+
   const tokens = intentTokens(session);
   const hasIntent = Boolean(session.intent.route?.destinations?.length || session.intent.dateWindow?.start);
   const chips = constraintChips(session.intent);
@@ -238,6 +254,12 @@ export default function TopBar(props: Props) {
           <button type="button" className="ws-client-pill" onClick={props.onToggleClientMode} title="Salir del modo cliente">
             Modo cliente
           </button>
+        )}
+        {!busy && doneText && (
+          <span className="ws-activity" data-done role="status">
+            <span className="ws-activity-dot" aria-hidden="true" />
+            <span className="ws-activity-text">{doneText}</span>
+          </span>
         )}
         {busy && activity && (
           <span className="ws-activity" role="status">

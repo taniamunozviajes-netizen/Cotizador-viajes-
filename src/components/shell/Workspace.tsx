@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
+import { spring } from "@/lib/ui/motion";
 import DiscoveryGrid from "@/components/DiscoveryGrid";
 import FlightCalendar from "@/components/FlightCalendar";
 import FlightMatrix from "@/components/FlightMatrix";
@@ -66,6 +68,17 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
     setTab(t);
   }
 
+  // Dirección del cambio de pestaña (el contenido entra desde ese lado).
+  const ORDER: WorkspaceTab[] = ["search", "destinations", "dates", "flights", "hotels"];
+  const prevTab = useRef<WorkspaceTab>(tab);
+  const [dir, setDir] = useState<"left" | "right">("right");
+  useEffect(() => {
+    if (prevTab.current === tab) return;
+    setDir(ORDER.indexOf(tab) >= ORDER.indexOf(prevTab.current) ? "right" : "left");
+    prevTab.current = tab;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
   const destCount = c.session.intent.route?.destinations?.length ?? 0;
   const showDestinations = destCount >= 2 || Boolean(c.research) || c.researchStreaming;
   const flight = c.selectedFlight;
@@ -112,6 +125,7 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
             className="ws-tab ws-tab-search"
             onClick={() => pick("search")}
           >
+            {activeTab === "search" && <motion.span layoutId="ws-tab-ind" className="ws-tab-ind" transition={spring.snappy} />}
             <IconSearch size={15} />
             <span className="ws-tab-label">Búsqueda</span>
           </button>
@@ -124,6 +138,7 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
               className="ws-tab"
               onClick={() => pick(t.id)}
             >
+              {activeTab === t.id && <motion.span layoutId="ws-tab-ind" className="ws-tab-ind" transition={spring.snappy} />}
               <span className="ws-tab-label">{t.label}</span>
               <span className="ws-tab-sub">{t.sub}</span>
             </button>
@@ -131,7 +146,7 @@ export default function Workspace({ c, mode, searchRequest, preview }: Props) {
         </div>
       </div>
 
-      <div className="ws-workspace-body" hidden={Boolean(preview)}>
+      <div className="ws-workspace-body" data-dir={dir} hidden={Boolean(preview)}>
         {c.error && <div className="error">{c.error}</div>}
         {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
 

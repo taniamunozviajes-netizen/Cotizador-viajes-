@@ -202,6 +202,7 @@ export default function HotelResults({
                   <button
                     type="button"
                     className={isSel ? "ws-btn quiet" : "ws-btn"}
+                    data-fly={money(r.price.gross, r.price.currency)}
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelect(r);

@@ -87,6 +87,7 @@ function RankRow({
         <button
           type="button"
           className={selected ? "ws-btn" : "ws-btn-primary"}
+          data-fly={usd(sc.candidate.priceUsd)}
           onClick={() => onSelect(f)}
           disabled={selected}
         >

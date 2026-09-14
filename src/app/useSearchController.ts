@@ -127,7 +127,14 @@ export function useSearchController() {
 
   // Deshacer: el último cambio de la cotización (agregar, reemplazar o quitar) se puede
   // revertir durante unos segundos. Sin confirmaciones modales.
-  const [lastChange, setLastChange] = useState<{ id: number; text: string; undo: () => void } | null>(null);
+  const [lastChange, setLastChange] = useState<{
+    id: number;
+    text: string;
+    undo: () => void;
+    /** "add" dispara el fantasma hacia la cotización y resalta el ítem. */
+    kind?: "add" | "remove";
+    itemId?: string;
+  } | null>(null);
   useEffect(() => {
     if (!lastChange) return;
     const t = window.setTimeout(() => setLastChange(null), 6000);
@@ -151,6 +158,8 @@ export function useSearchController() {
       setLastChange({
         id: Date.now(),
         text: previous ? `${noun} reemplazado en la opción ${option.label}` : `${noun} agregado a la opción ${option.label}`,
+        kind: "add",
+        itemId: item.id,
         undo: () => {
           dispatch({ type: "REMOVE_ITEM", itemId: item.id, optionId });
           if (previous) dispatch({ type: "RESTORE_ITEM", item: previous, optionId, index });
@@ -171,6 +180,7 @@ export function useSearchController() {
       setLastChange({
         id: Date.now(),
         text: `Quitaste ${item.title}`,
+        kind: "remove",
         undo: () => dispatch({ type: "RESTORE_ITEM", item, optionId, index }),
       });
     },
@@ -234,6 +244,8 @@ export function useSearchController() {
       setLastChange({
         id: Date.now(),
         text: `${item.title} agregado a la opción ${option.label}`,
+        kind: "add",
+        itemId: item.id,
         undo: () => dispatch({ type: "REMOVE_ITEM", itemId: item.id, optionId }),
       });
     },

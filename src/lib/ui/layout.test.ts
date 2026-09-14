@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  dragBounds,
+  rubberband,
   initialLayout,
   layoutFor,
   layoutReducer,
@@ -109,5 +111,23 @@ describe("parseLayout", () => {
       copilot: undefined,
       quote: "editor",
     });
+  });
+});
+
+describe("arrastre", () => {
+  it("límites: del riel al estado más ancho, copiloto con tope", () => {
+    expect(dragBounds("quote")).toEqual({ min: 64, max: 560 });
+    expect(dragBounds("copilot").max).toBeLessThanOrEqual(MAX_COPILOT);
+  });
+
+  it("rubberband: igual adentro, resiste afuera y nunca pasa de 120px extra", () => {
+    expect(rubberband(300, 64, 560)).toBe(300);
+    const a = rubberband(600, 64, 560);
+    const b = rubberband(900, 64, 560);
+    expect(a).toBeGreaterThan(560);
+    expect(a - 560).toBeLessThan(40);
+    expect(b).toBeGreaterThan(a);
+    expect(b).toBeLessThan(680);
+    expect(rubberband(0, 64, 560)).toBeLessThan(64);
   });
 });

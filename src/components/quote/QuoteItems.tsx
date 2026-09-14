@@ -1,6 +1,8 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import { perPaxUsd, sellUsd } from "@/lib/quote/v2/selectors";
+import { spring } from "@/lib/ui/motion";
 import type { ItemKind, QuoteItem, QuoteOption } from "@/lib/quote/v2/types";
 import { usd } from "@/lib/ui/money";
 
@@ -24,21 +26,30 @@ interface Props {
   /** Ítems con un aviso de fechas (se marcan). */
   flagged?: Set<string>;
   repricing?: string[];
+  /** Ítem recién agregado (se resalta un instante). */
+  highlightId?: string;
 }
 
 /**
  * Ítems de la opción en el orden del viaje (vuelo, hoteles por fecha, traslados…).
  * Venta a la derecha; el por persona solo si el precio cubre a más de uno.
  */
-export default function QuoteItems({ option, onRemove, flagged, repricing = [] }: Props) {
+export default function QuoteItems({ option, onRemove, flagged, repricing = [], highlightId }: Props) {
   return (
     <ul className="qb-items">
+      <AnimatePresence initial={false}>
       {option.items.map((item) => {
         const status = STATUS_LABEL[item.status];
         return (
-          <li
+          <motion.li
             key={item.id}
+            layout="position"
+            initial={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0 }}
+            animate={{ opacity: 1, height: "auto", paddingTop: 10, paddingBottom: 10 }}
+            exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, transition: { duration: 0.16 } }}
+            transition={spring.default}
             className="qb-item"
+            data-new={item.id === highlightId || undefined}
             data-flagged={flagged?.has(item.id) || undefined}
             data-busy={repricing.includes(item.id) || undefined}
           >
@@ -65,9 +76,10 @@ export default function QuoteItems({ option, onRemove, flagged, repricing = [] }
             >
               ×
             </button>
-          </li>
+          </motion.li>
         );
       })}
+      </AnimatePresence>
     </ul>
   );
 }

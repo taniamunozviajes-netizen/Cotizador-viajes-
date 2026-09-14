@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { motion, MotionConfig, useMotionTemplate, useReducedMotion, useSpring, useTransform } from "motion/react";
+import { spring } from "@/lib/ui/motion";
+import PaneResizer from "./PaneResizer";
+import { installFlyOrigin } from "@/lib/ui/fly";
 import { useSearchController } from "@/app/useSearchController";
 import CopilotPane from "./CopilotPane";
 import QuotePane from "./QuotePane";
@@ -85,6 +89,10 @@ export default function Cotizador({ quoteId }: Props) {
   }, [layoutState]);
 
   const layout = layoutFor(layoutState, vw);
+  const tight = vw < 1440;
+  // Arrastre en vivo de un separador: el ancho sigue al puntero hasta soltar.
+  const [drag, setDrag] = useState<{ pane: "copilot" | "quote"; width: number } | null>(null);
+  useEffect(() => installFlyOrigin(), []);
   const save = useAutosave(c.session, c.hydrated);
   const previewing = layout.workspaceMode === "preview";
   // Preset desde el que se abrió la vista previa (para volver ahí al cerrarla).
@@ -171,9 +179,40 @@ export default function Cotizador({ quoteId }: Props) {
   // la ruta ya está en los tokens del pedido.
   const quoteLabel = c.session.clientName?.trim() || save.label || "Nueva cotización";
 
-  const columns = `${layout.copilot.width}px minmax(0, 1fr) ${layout.quote.width}px`;
+  const copilotW = drag?.pane === "copilot" ? drag.width : layout.copilot.width;
+  const quoteW = drag?.pane === "quote" ? drag.width : layout.quote.width;
+  // Columnas con resortes (interrumpibles: un cambio a mitad retoma desde el ancho
+  // actual). Chrome no interpola grid-template-columns con 1fr, por eso no es CSS.
+  const reduceMotion = useReducedMotion();
+  const springOpts = { bounce: spring.panel.bounce, visualDuration: spring.panel.visualDuration };
+  const copilotSpring = useSpring(copilotW, springOpts);
+  const quoteSpring = useSpring(quoteW, springOpts);
+  useEffect(() => {
+    if (drag?.pane === "copilot" || reduceMotion) copilotSpring.jump(copilotW);
+    else copilotSpring.set(copilotW);
+  }, [copilotW, drag?.pane, reduceMotion, copilotSpring]);
+  useEffect(() => {
+    if (drag?.pane === "quote" || reduceMotion) quoteSpring.jump(quoteW);
+    else quoteSpring.set(quoteW);
+  }, [quoteW, drag?.pane, reduceMotion, quoteSpring]);
+  const columns = useMotionTemplate`${copilotSpring}px minmax(0, 1fr) ${quoteSpring}px`;
+  const PAD = 8;
+  const copilotHandle = useTransform(copilotSpring, (w) => PAD + w);
+  const quoteHandle = useTransform(quoteSpring, (w) => vw - PAD - w - PAD);
+  const resizer = (pane: "copilot" | "quote") => (
+    <PaneResizer
+      pane={pane}
+      tight={tight}
+      width={pane === "copilot" ? copilotW : quoteW}
+      left={pane === "copilot" ? copilotHandle : quoteHandle}
+      onDrag={(w) => setDrag(w === null ? null : { pane, width: w })}
+      onRelease={(width, velocity) => dispatchLayout({ type: "DRAG_END", pane, width, velocity })}
+      onReset={() => dispatchLayout({ type: "SET_PRESET", preset: layoutState.preset })}
+    />
+  );
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="ws-root" data-client-mode={c.session.clientMode || undefined}>
       <TopBar
         session={c.session}
@@ -209,7 +248,9 @@ export default function Cotizador({ quoteId }: Props) {
 
       {loadError && <div className="error ws-load-error">{loadError}</div>}
 
-      <div className="ws-body" style={{ gridTemplateColumns: columns }}>
+      <motion.div className="ws-body" data-dragging={drag ? drag.pane : undefined} style={{ gridTemplateColumns: columns }}>
+        {layout.copilot.state !== "overlay" && resizer("copilot")}
+        {resizer("quote")}
         <CopilotPane
           c={c}
           pane={layout.copilot}
@@ -230,7 +271,8 @@ export default function Cotizador({ quoteId }: Props) {
           onPreview={togglePreview}
           previewing={previewing}
         />
-      </div>
+      </motion.div>
     </div>
+    </MotionConfig>
   );
 }

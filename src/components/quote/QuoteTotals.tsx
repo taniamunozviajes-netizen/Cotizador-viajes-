@@ -5,6 +5,7 @@ import { paxLabel } from "@/lib/quote/v2/builder";
 import { optionTotals } from "@/lib/quote/v2/selectors";
 import type { Pax, QuoteActionV2, QuoteOption, Rounding } from "@/lib/quote/v2/types";
 import { usd } from "@/lib/ui/money";
+import PriceDigits from "@/components/motion/PriceDigits";
 
 const ROUNDINGS: Rounding[] = [0, 1, 5, 10];
 
@@ -94,7 +95,7 @@ export default function QuoteTotals({ option, pax, dispatch, compact = false }: 
 
       <div className="qb-total">
         <span className="qb-total-label">Total</span>
-        <span className="qb-total-amount">{usd(t.totalUsd)}</span>
+        <PriceDigits className="qb-total-amount" value={t.totalUsd} format={usd} />
         <span className="qb-total-sub">
           {usd(t.perPaxUsd)} por persona · {paxLabel(pax) || "1 pasajero"}
         </span>
