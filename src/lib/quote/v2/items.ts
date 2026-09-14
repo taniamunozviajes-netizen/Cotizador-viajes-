@@ -143,7 +143,13 @@ export function itemFromHotel(r: HotelRate, opts: HotelItemOptions): QuoteItem {
     startDate: s?.checkIn,
     endDate: s?.checkOut,
     currencyNote: rate === null ? `Precio en ${r.price.currency} sin tasa a USD.` : undefined,
-    ref: { hotel: r },
+    ref: {
+      hotel: r,
+      hotelQuery:
+        s?.destination && s.countryCode
+          ? { destination: s.destination, countryCode: s.countryCode, checkIn: s.checkIn, checkOut: s.checkOut, guests: s.guests }
+          : undefined,
+    },
   };
 }
 

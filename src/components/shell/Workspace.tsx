@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import DiscoveryGrid from "@/components/DiscoveryGrid";
 import FlightCalendar from "@/components/FlightCalendar";
 import FlightMatrix from "@/components/FlightMatrix";
@@ -24,6 +24,8 @@ interface Props {
   mode: WorkspaceMode;
   /** Pedido externo de mostrar el formulario (clic en los tokens de la barra). */
   searchRequest: number;
+  /** Documento para el cliente: en modo `preview` reemplaza a las pestañas. */
+  preview?: ReactNode;
 }
 
 /** Pestaña que corresponde a los datos que acaban de llegar (la más "adelante" del embudo). */
@@ -43,7 +45,7 @@ function tabForData(c: SearchController): WorkspaceTab | null {
  * Cambio de pestaña automático: cuando llegan resultados se muestra su pestaña, SALVO
  * que el vendedor haya cambiado de pestaña a mano desde que lanzó esa búsqueda.
  */
-export default function Workspace({ c, mode, searchRequest }: Props) {
+export default function Workspace({ c, mode, searchRequest, preview }: Props) {
   const [tab, setTab] = useState<WorkspaceTab>(() => tabForData(c) ?? "search");
   // Época de búsqueda en la que el vendedor eligió pestaña a mano.
   const touchedEpoch = useRef<number>(-1);
@@ -100,7 +102,8 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
 
   return (
     <main className="ws-pane ws-workspace" data-mode={mode} aria-label="Workspace">
-      <div className="ws-tabs-bar">
+      {preview}
+      <div className="ws-tabs-bar" hidden={Boolean(preview)}>
         <div className="ws-tabs" role="tablist" aria-label="Modo del workspace">
           <button
             type="button"
@@ -128,7 +131,7 @@ export default function Workspace({ c, mode, searchRequest }: Props) {
         </div>
       </div>
 
-      <div className="ws-workspace-body">
+      <div className="ws-workspace-body" hidden={Boolean(preview)}>
         {c.error && <div className="error">{c.error}</div>}
         {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
 

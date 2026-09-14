@@ -24,8 +24,16 @@ import { planSearch } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { ResearchDisplay } from "@/lib/quote/researchPool";
-import { itemFromFlight, itemFromHotel } from "@/lib/quote/v2/items";
-import type { QuoteItem } from "@/lib/quote/v2/types";
+import { itemFromFlight, itemFromHotel, itemManual } from "@/lib/quote/v2/items";
+import type { ItemKind, QuoteItem } from "@/lib/quote/v2/types";
+import {
+  canReprice,
+  flightRepriceBody,
+  hotelRepriceBody,
+  matchFlight,
+  matchHotel,
+  repriceOutcome,
+} from "@/lib/quote/v2/reprice";
 import { migrateSession } from "@/lib/quote/v2/migrate";
 import {
   activeOption,
@@ -96,7 +104,7 @@ function isAbort(e: unknown): boolean {
 }
 
 export function useSearchController() {
-  const { session, dispatch } = useQuote();
+  const { session, dispatch, ready: hydrated } = useQuote();
   const option = activeOption(session);
   const selectedFlight = selectedFlightOf(session);
   const selectedHotel = selectedHotelOf(session);
@@ -198,6 +206,98 @@ export function useSearchController() {
   const setGlobalMarkup = useCallback(
     (n: number) => dispatch({ type: "SET_OPTION_MARKUP", percent: n }),
     [dispatch],
+  );
+
+  // --- quote builder (F5) -----------------------------------------------------
+  /** Elimina una opción; deshacer restaura la sesión anterior entera. */
+  const removeOption = useCallback(
+    (optionId: string) => {
+      const target = session.options.find((o) => o.id === optionId);
+      if (!target || session.options.length <= 1) return;
+      const before = session;
+      dispatch({ type: "REMOVE_OPTION", optionId });
+      setLastChange({
+        id: Date.now(),
+        text: `Eliminaste la opción ${target.label}`,
+        undo: () => dispatch({ type: "HYDRATE", session: before }),
+      });
+    },
+    [dispatch, session],
+  );
+
+  /** Ítem cargado a mano (traslado, seguro, extra) en la opción activa, con deshacer. */
+  const addManual = useCallback(
+    (kind: ItemKind, title: string, netUsd: number, meta = "") => {
+      const item = itemManual(kind, title.trim() || "Sin nombre", netUsd, { pax: session.pax, meta });
+      const optionId = option.id;
+      dispatch({ type: "ADD_ITEM", item, mode: "append", optionId });
+      setLastChange({
+        id: Date.now(),
+        text: `${item.title} agregado a la opción ${option.label}`,
+        undo: () => dispatch({ type: "REMOVE_ITEM", itemId: item.id, optionId }),
+      });
+    },
+    [dispatch, option.id, option.label, session.pax],
+  );
+
+  // Re-cotizar: vuelve a buscar el mismo itinerario / tarifa y actualiza el neto.
+  const [repricing, setRepricing] = useState<string[]>([]);
+  const [repriceNote, setRepriceNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!repriceNote) return;
+    const t = window.setTimeout(() => setRepriceNote(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [repriceNote]);
+  const repriceItems = useCallback(
+    async (items: QuoteItem[]) => {
+      const targets = items.filter(canReprice);
+      if (!targets.length) return;
+      const optionId = option.id;
+      const now = new Date().toISOString();
+      setRepricing((r) => [...r, ...targets.map((t) => t.id)]);
+      setRepriceNote(null);
+      let changed = 0;
+      let gone = 0;
+      await Promise.all(
+        targets.map(async (item) => {
+          try {
+            let match = null;
+            if (item.kind === "flight") {
+              const body = flightRepriceBody(item, session.pax);
+              if (!body) return;
+              const r = await postJson<MultiSearchResult>("/api/flights", body);
+              match = matchFlight(item.ref!.flight!, r.results);
+            } else {
+              const body = hotelRepriceBody(item);
+              if (!body) return;
+              const r = await postJson<{ rates: HotelRate[] }>("/api/hotels", body);
+              match = matchHotel(item.ref!.hotel!, r.rates);
+            }
+            const out = repriceOutcome(item, match, {
+              pax: session.pax,
+              optionId,
+              optionMarkup: option.markupPercent,
+              now,
+            });
+            dispatch(out.action);
+            if (!out.found) gone++;
+            else if (Math.abs(out.deltaUsd) >= 1) changed++;
+          } catch {
+            /* error de red: el ítem queda como estaba */
+          } finally {
+            setRepricing((r) => r.filter((id) => id !== item.id));
+          }
+        }),
+      );
+      setRepriceNote(
+        gone
+          ? `${gone} ${gone === 1 ? "ítem ya no está disponible" : "ítems ya no están disponibles"}`
+          : changed
+            ? `Precios actualizados · ${changed} ${changed === 1 ? "cambió" : "cambiaron"}`
+            : "Precios verificados · sin cambios",
+      );
+    },
+    [dispatch, option.id, option.markupPercent, session.pax],
   );
 
   const [flightLoading, setFlightLoading] = useState(false);
@@ -721,7 +821,13 @@ export function useSearchController() {
       // paquete las necesita para reconciliar vuelo↔hotel (aviso de dateMismatch).
       dispatch({
         type: "SET_HOTEL_SEARCH",
-        search: { checkIn: v.checkIn, checkOut: v.checkOut, guests: v.guests },
+        search: {
+          checkIn: v.checkIn,
+          checkOut: v.checkOut,
+          guests: v.guests,
+          destination: v.destination,
+          countryCode: v.countryCode,
+        },
       });
     } catch (e) {
       if (!isAbort(e)) setError(e instanceof Error ? e.message : "Error al buscar hoteles.");
@@ -821,9 +927,15 @@ export function useSearchController() {
     searchHotels,
     setDirected,
     searchIntent,
+    hydrated,
     lastChange,
     undoLast,
     removeItem,
+    addManual,
+    removeOption,
+    repriceItems,
+    repricing,
+    repriceNote,
     toggleClientMode: () => dispatch({ type: "SET_CLIENT_MODE", on: !session.clientMode }),
   };
 }

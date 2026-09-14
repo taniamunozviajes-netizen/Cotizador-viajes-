@@ -59,6 +59,16 @@ describe("layoutFor", () => {
     expect(l.workspaceWidth).toBeGreaterThanOrEqual(MIN_WORKSPACE);
     expect(l.quote.state).toBe("normal");
   });
+
+  it("editor abierto a mano en Equilibrado: el copiloto cede a riel y el editor entra", () => {
+    const l = layoutFor({ preset: "balanced", full: false, quote: "editor" }, 1440);
+    expect(l.quote.state).toBe("editor");
+    expect(l.copilot.state).toBe("rail");
+    expect(l.workspaceWidth).toBeGreaterThanOrEqual(MIN_WORKSPACE);
+    // Si no entra ni así, el editor también degrada.
+    const small = layoutFor({ preset: "balanced", full: false, quote: "editor" }, 1100);
+    expect(small.workspaceWidth).toBeGreaterThanOrEqual(MIN_WORKSPACE - 1);
+  });
 });
 
 describe("layoutReducer", () => {

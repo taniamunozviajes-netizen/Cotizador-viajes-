@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { SaveStatus } from "@/lib/quote/useAutosave";
 import SavedQuotes from "@/components/SavedQuotes";
 import {
   IconLayoutBalanced,
@@ -59,6 +60,24 @@ export function intentTokens(session: QuoteSessionV2): IntentToken[] {
   return out;
 }
 
+const SAVE_TEXT: Record<SaveStatus, string> = {
+  idle: "",
+  pending: "Sin guardar",
+  saving: "Guardando…",
+  saved: "Guardado",
+  error: "No se pudo guardar",
+};
+
+/** Estado del autoguardado, discreto: solo texto (sin color salvo el error). */
+function SaveIndicator({ status }: { status: SaveStatus }) {
+  if (status === "idle") return null;
+  return (
+    <span className="ws-save" data-status={status} role="status">
+      {SAVE_TEXT[status]}
+    </span>
+  );
+}
+
 interface Props {
   session: QuoteSessionV2;
   quoteLabel: string;
@@ -71,7 +90,10 @@ interface Props {
   /** Aplica un cambio del pedido; con `search` además busca. Devuelve lo que falta. */
   onIntentApply: (patch: Partial<QuoteIntent>, search: boolean) => string[];
   onIntentChange: (patch: Partial<QuoteIntent>) => void;
-  onRecover: (session: unknown) => void;
+  onRecover: (session: unknown, meta: { id: string; label: string }) => void;
+  onNewQuote: () => void;
+  saveStatus: SaveStatus;
+  currentQuoteId: string | null;
   theme: Theme;
   onToggleTheme: () => void;
   clientMode: boolean;
@@ -128,15 +150,26 @@ export default function TopBar(props: Props) {
             ▾
           </span>
         </button>
+        <SaveIndicator status={props.saveStatus} />
         {menu === "quotes" && (
           <div className="ws-popover ws-popover-quotes" role="dialog" aria-label="Cotizaciones">
-            <SavedQuotes
-              variant="panel"
-              session={session}
-              onRecover={(s) => {
-                props.onRecover(s);
+            <button
+              type="button"
+              className="ws-btn ws-new-quote"
+              onClick={() => {
+                props.onNewQuote();
                 setMenu("none");
               }}
+            >
+              Nueva cotización
+            </button>
+            <SavedQuotes
+              currentId={props.currentQuoteId}
+              onRecover={(s, meta) => {
+                props.onRecover(s, meta);
+                setMenu("none");
+              }}
+              onDeleted={(id) => id === props.currentQuoteId && props.onNewQuote()}
             />
             <Link href="/cotizaciones" className="ws-popover-link">
               Ver todas las cotizaciones

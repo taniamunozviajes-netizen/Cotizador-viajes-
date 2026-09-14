@@ -18,6 +18,8 @@ import { matchShortcut, shortcutKeys } from "@/lib/ui/shortcuts";
 import { isMac } from "@/lib/ui/platform";
 import { useTheme } from "@/lib/ui/useTheme";
 import { activeOption } from "@/lib/quote/v2/selectors";
+import { useAutosave } from "@/lib/quote/useAutosave";
+import ClientDocument from "@/components/quote/ClientDocument";
 
 const LAYOUT_KEY = "to-layout";
 
@@ -83,11 +85,23 @@ export default function Cotizador({ quoteId }: Props) {
   }, [layoutState]);
 
   const layout = layoutFor(layoutState, vw);
+  const save = useAutosave(c.session, c.hydrated);
+  const previewing = layout.workspaceMode === "preview";
+  // Preset desde el que se abrió la vista previa (para volver ahí al cerrarla).
+  const presetBeforePreview = useRef<Preset>("balanced");
+  const togglePreview = useCallback(() => {
+    if (previewing) {
+      dispatchLayout({ type: "SET_PRESET", preset: presetBeforePreview.current === "build" ? "balanced" : presetBeforePreview.current });
+    } else {
+      presetBeforePreview.current = layoutState.preset;
+      dispatchLayout({ type: "SET_PRESET", preset: "build" });
+    }
+  }, [previewing, layoutState.preset]);
 
   // --- cotización guardada por ruta -------------------------------------------
-  const [loadedLabel, setLoadedLabel] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { recoverSession } = c;
+  const { adopt } = save;
   useEffect(() => {
     if (!quoteId) return;
     let alive = true;
@@ -97,13 +111,13 @@ export default function Cotizador({ quoteId }: Props) {
         if (!r.ok || !data.quote) throw new Error(data?.error?.message ?? "No se encontró la cotización.");
         if (!alive) return;
         recoverSession(data.quote.session);
-        setLoadedLabel(data.quote.label);
+        adopt(data.quote.id, data.quote.label);
       })
       .catch((e) => alive && setLoadError(e instanceof Error ? e.message : "No se pudo abrir la cotización."));
     return () => {
       alive = false;
     };
-  }, [quoteId, recoverSession]);
+  }, [quoteId, recoverSession, adopt]);
 
   // --- pedidos entre zonas ------------------------------------------------------
   const [searchRequest, setSearchRequest] = useState(0);
@@ -155,7 +169,7 @@ export default function Cotizador({ quoteId }: Props) {
   const option = activeOption(c.session);
   // El nombre es la identidad del trabajo (cliente o nombre guardado), no la ruta:
   // la ruta ya está en los tokens del pedido.
-  const quoteLabel = loadedLabel ?? c.session.clientName ?? "Nueva cotización";
+  const quoteLabel = c.session.clientName?.trim() || save.label || "Nueva cotización";
 
   const columns = `${layout.copilot.width}px minmax(0, 1fr) ${layout.quote.width}px`;
 
@@ -176,7 +190,16 @@ export default function Cotizador({ quoteId }: Props) {
           if (patch.passengers) c.dispatch({ type: "SET_PAX", pax: patch.passengers });
           return search ? c.searchIntent({ ...c.session.intent, ...patch }) : [];
         }}
-        onRecover={c.recoverSession}
+        onRecover={(s, meta) => {
+          c.recoverSession(s);
+          adopt(meta.id, meta.label);
+        }}
+        onNewQuote={() => {
+          c.dispatch({ type: "RESET" });
+          adopt(null);
+        }}
+        saveStatus={save.status}
+        currentQuoteId={save.id}
         theme={theme}
         onToggleTheme={toggleTheme}
         clientMode={c.session.clientMode}
@@ -193,8 +216,20 @@ export default function Cotizador({ quoteId }: Props) {
           onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state })}
           toggleKeys={shortcutKeys("copilot.toggle", mac)}
         />
-        <Workspace c={c} mode={layout.workspaceMode} searchRequest={searchRequest} />
-        <QuotePane c={c} pane={layout.quote} onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "quote", current: layout.quote.state })} />
+        <Workspace
+          c={c}
+          mode={layout.workspaceMode}
+          searchRequest={searchRequest}
+          preview={previewing ? <ClientDocument session={c.session} onExit={togglePreview} /> : null}
+        />
+        <QuotePane
+          c={c}
+          pane={layout.quote}
+          onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "quote", current: layout.quote.state })}
+          onSetState={(state) => dispatchLayout({ type: "SET_PANE", pane: "quote", state })}
+          onPreview={togglePreview}
+          previewing={previewing}
+        />
       </div>
     </div>
   );

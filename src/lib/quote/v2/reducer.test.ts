@@ -119,3 +119,24 @@ describe("quoteReducerV2", () => {
     expect(activeOption(s).items[0]).toMatchObject({ netUsd: 1000, status: "stale" });
   });
 });
+
+describe("quoteReducerV2 · F5", () => {
+  it("UPDATE_ITEM edita título y neto (sin negativos ni título vacío)", () => {
+    const t = itemManual("transfer", "Traslado", 60, { pax: PAX2, id: "t1" });
+    let s = quoteReducerV2(initialQuoteSessionV2(), { type: "ADD_ITEM", item: t });
+    s = quoteReducerV2(s, { type: "UPDATE_ITEM", itemId: "t1", patch: { netUsd: 80.456, title: "  " } });
+    expect(activeOption(s).items[0]).toMatchObject({ title: "Traslado", netUsd: 80.46 });
+    s = quoteReducerV2(s, { type: "UPDATE_ITEM", itemId: "t1", patch: { netUsd: -5, title: "Privado" } });
+    expect(activeOption(s).items[0]).toMatchObject({ title: "Privado", netUsd: 0 });
+  });
+
+  it("SET_OPTION_TEXT y SET_VALID_UNTIL", () => {
+    let s = quoteReducerV2(initialQuoteSessionV2(), { type: "SET_OPTION_TEXT", includes: "Vuelos" });
+    expect(activeOption(s)).toMatchObject({ includes: "Vuelos" });
+    expect(activeOption(s).excludes).toBeUndefined();
+    s = quoteReducerV2(s, { type: "SET_VALID_UNTIL", date: "2026-09-20" });
+    expect(s.validUntil).toBe("2026-09-20");
+    s = quoteReducerV2(s, { type: "SET_VALID_UNTIL", date: "" });
+    expect(s.validUntil).toBeUndefined();
+  });
+});

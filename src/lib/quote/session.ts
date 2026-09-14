@@ -44,6 +44,9 @@ export interface HotelSearchState {
   checkIn: string;
   checkOut: string;
   guests: number;
+  /** Destino y país de la búsqueda (para re-cotizar la tarifa). Opcionales: v1 no los tenía. */
+  destination?: string;
+  countryCode?: string;
 }
 
 /** El estado de cotización central. */

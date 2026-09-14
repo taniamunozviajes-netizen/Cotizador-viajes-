@@ -26,6 +26,8 @@ import type { QuoteActionV2, QuoteSessionV2 } from "./v2/types";
 interface QuoteContextValue {
   session: QuoteSessionV2;
   dispatch: Dispatch<QuoteActionV2>;
+  /** true desde el render posterior a la hidratación (el autoguardado espera esto). */
+  ready: boolean;
 }
 
 const QuoteContext = createContext<QuoteContextValue | null>(null);
@@ -80,7 +82,7 @@ export function QuoteProvider({
     }
   }, [session, ready]);
 
-  return <QuoteContext.Provider value={{ session, dispatch }}>{children}</QuoteContext.Provider>;
+  return <QuoteContext.Provider value={{ session, dispatch, ready }}>{children}</QuoteContext.Provider>;
 }
 
 /** Lee el estado de cotización. Debe usarse dentro de un `<QuoteProvider>`. */

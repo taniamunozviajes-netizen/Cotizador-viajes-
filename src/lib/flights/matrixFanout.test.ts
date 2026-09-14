@@ -4,24 +4,24 @@ import type { FlightSearcher } from "./cheapest";
 import type { FlightResult, FlightSearchParams } from "./types";
 
 describe("centeredPairs", () => {
-  const out = ["2026-09-09", "2026-09-10", "2026-09-11"];
-  const ret = ["2026-09-15", "2026-09-16", "2026-09-17"];
+  const out = ["2099-09-09", "2099-09-10", "2099-09-11"];
+  const ret = ["2099-09-15", "2099-09-16", "2099-09-17"];
 
   it("omite pares inválidos (vuelta ≤ ida)", () => {
-    const pairs = centeredPairs(["2026-09-10"], ["2026-09-10", "2026-09-11"], "2026-09-10", "2026-09-11", 99);
-    expect(pairs).toEqual([{ outboundDate: "2026-09-10", returnDate: "2026-09-11" }]);
+    const pairs = centeredPairs(["2099-09-10"], ["2099-09-10", "2099-09-11"], "2099-09-10", "2099-09-11", 99);
+    expect(pairs).toEqual([{ outboundDate: "2099-09-10", returnDate: "2099-09-11" }]);
   });
 
   it("ordena por cercanía a las fechas base (el par base primero)", () => {
-    const pairs = centeredPairs(out, ret, "2026-09-10", "2026-09-16", 99);
-    expect(pairs[0]).toEqual({ outboundDate: "2026-09-10", returnDate: "2026-09-16" });
+    const pairs = centeredPairs(out, ret, "2099-09-10", "2099-09-16", 99);
+    expect(pairs[0]).toEqual({ outboundDate: "2099-09-10", returnDate: "2099-09-16" });
   });
 
   it("capea a `cap` conservando los más cercanos", () => {
-    const pairs = centeredPairs(out, ret, "2026-09-10", "2026-09-16", 3);
+    const pairs = centeredPairs(out, ret, "2099-09-10", "2099-09-16", 3);
     expect(pairs).toHaveLength(3);
     // el par base siempre entra
-    expect(pairs).toContainEqual({ outboundDate: "2026-09-10", returnDate: "2026-09-16" });
+    expect(pairs).toContainEqual({ outboundDate: "2099-09-10", returnDate: "2099-09-16" });
   });
 });
 
@@ -43,8 +43,8 @@ function fakeResult(price: number): FlightResult {
 const baseParams: FlightSearchParams = {
   origin: "EZE",
   destination: "MIA",
-  departureDate: "2026-09-10",
-  returnDate: "2026-09-16",
+  departureDate: "2099-09-10",
+  returnDate: "2099-09-16",
   adults: 1,
   children: 0,
   infantsInSeat: 0,
@@ -84,7 +84,7 @@ describe("fanoutMatrix", () => {
 
   it("tolera pares que fallan (no rompe la grilla)", async () => {
     const search = vi.fn(async (p: FlightSearchParams) => {
-      if (p.departureDate === "2026-09-10") throw new Error("boom");
+      if (p.departureDate === "2099-09-10") throw new Error("boom");
       return [fakeResult(400)];
     });
     const searcher: FlightSearcher = { search };

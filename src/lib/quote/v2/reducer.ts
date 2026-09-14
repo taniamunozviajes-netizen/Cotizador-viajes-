@@ -98,6 +98,15 @@ export function quoteReducerV2(s: QuoteSessionV2, a: QuoteActionV2): QuoteSessio
         ...o,
         items: o.items.map((i) => (i.id === a.itemId ? { ...i, markupPercent: a.percent } : i)),
       }));
+    case "UPDATE_ITEM": {
+      const patch = { ...a.patch };
+      if (typeof patch.netUsd === "number") patch.netUsd = Math.max(0, Math.round(patch.netUsd * 100) / 100);
+      if (typeof patch.title === "string" && !patch.title.trim()) delete patch.title;
+      return updateOption(s, a.optionId, (o) => ({
+        ...o,
+        items: o.items.map((i) => (i.id === a.itemId ? { ...i, ...patch } : i)),
+      }));
+    }
     case "REPRICE_ITEM":
       return updateOption(s, a.optionId, (o) => ({
         ...o,
@@ -133,6 +142,14 @@ export function quoteReducerV2(s: QuoteSessionV2, a: QuoteActionV2): QuoteSessio
       return updateOption(s, a.optionId, (o) => ({ ...o, markupPercent: a.percent }));
     case "SET_ROUNDING":
       return updateOption(s, a.optionId, (o) => ({ ...o, rounding: a.rounding }));
+    case "SET_OPTION_TEXT":
+      return updateOption(s, a.optionId, (o) => ({
+        ...o,
+        ...(a.includes !== undefined ? { includes: a.includes } : {}),
+        ...(a.excludes !== undefined ? { excludes: a.excludes } : {}),
+      }));
+    case "SET_VALID_UNTIL":
+      return { ...s, validUntil: a.date || undefined };
     case "SET_PAX":
       return { ...s, pax: a.pax };
     case "SET_INTENT":

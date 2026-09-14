@@ -66,7 +66,16 @@ export interface QuoteItem {
   /** Aviso si el precio no se pudo pasar a USD (el neto quedó en la moneda original). */
   currencyNote?: string;
   /** Snapshot del resultado original (para re-cotizar y para mostrar detalle). */
-  ref?: { flight?: FlightResult; hotel?: HotelRate };
+  ref?: { flight?: FlightResult; hotel?: HotelRate; hotelQuery?: HotelQuery };
+}
+
+/** Búsqueda de hotel completa (lo que hace falta para volver a cotizar la tarifa). */
+export interface HotelQuery {
+  destination: string;
+  countryCode: string;
+  checkIn: string;
+  checkOut: string;
+  guests: number;
 }
 
 /** Pasos de redondeo del total de una opción (0 = sin redondeo). */
@@ -111,6 +120,12 @@ export type QuoteActionV2 =
   | { type: "RESTORE_ITEM"; item: QuoteItem; optionId: string; index: number }
   | { type: "SET_ITEM_MARKUP"; itemId: string; percent: number | undefined; optionId?: string }
   | {
+      type: "UPDATE_ITEM";
+      itemId: string;
+      patch: Partial<Pick<QuoteItem, "title" | "meta" | "netUsd">>;
+      optionId?: string;
+    }
+  | {
       type: "REPRICE_ITEM";
       itemId: string;
       netUsd: number;
@@ -124,6 +139,8 @@ export type QuoteActionV2 =
   | { type: "SET_ACTIVE_OPTION"; optionId: string }
   | { type: "SET_OPTION_MARKUP"; percent: number; optionId?: string }
   | { type: "SET_ROUNDING"; rounding: Rounding; optionId?: string }
+  | { type: "SET_OPTION_TEXT"; includes?: string; excludes?: string; optionId?: string }
+  | { type: "SET_VALID_UNTIL"; date: string | undefined }
   | { type: "SET_PAX"; pax: Pax }
   | { type: "SET_INTENT"; intent: Partial<QuoteIntent> }
   | { type: "SET_HOTEL_SEARCH"; search: HotelSearchState | null }

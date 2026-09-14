@@ -116,8 +116,12 @@ export function layoutFor(s: LayoutState, viewportWidth: number): Layout {
 
   // Degradar hasta que el workspace entre (primero la cotización grande, después el
   // copiloto, y la cotización como último recurso a riel). Nunca se oculta nada.
+  // Excepción: si el vendedor abrió el editor a mano (y no tocó el copiloto), lo que
+  // pidió es la cotización grande: cede el copiloto (a riel) antes que el editor.
+  const editorAsked = !s.full && (s.quote === "editor" || s.quote === "wide") && !s.copilot;
   for (let guard = 0; guard < 8 && available(copilot, quote) < MIN_WORKSPACE; guard++) {
-    if (quote === "editor" || quote === "wide") quote = QUOTE_DEGRADE[quote]!;
+    if (editorAsked && copilot !== "rail" && copilot !== "overlay") copilot = "rail";
+    else if (quote === "editor" || quote === "wide") quote = QUOTE_DEGRADE[quote]!;
     else if (COPILOT_DEGRADE[copilot]) copilot = COPILOT_DEGRADE[copilot]!;
     else if (QUOTE_DEGRADE[quote]) quote = QUOTE_DEGRADE[quote]!;
     else break;
