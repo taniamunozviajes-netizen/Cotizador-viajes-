@@ -11,6 +11,7 @@
 import type { FlightResult } from "@/lib/flights/types";
 import type { HotelRate } from "@/lib/hotels/types";
 import { legEndpoints, stopsLabel } from "@/lib/flights/format";
+import type { TripStructure } from "@/lib/flights/tripStructure";
 import { daysBetween, flightDates } from "../package";
 import type { HotelSearchState } from "../session";
 import type { ItemKind, Pax, PriceStatus, QuoteItem } from "./types";
@@ -67,6 +68,11 @@ export interface FlightItemOptions {
   /** Markup de la opción destino (para decidir si hace falta override). */
   optionMarkup: number;
   now?: string;
+  /**
+   * F6/F7-UI: la FORMA en que se armó el viaje. Si viene y es riesgosa, el
+   * reducer va a exigir `ackRisks` en el ADD_ITEM — sin eso el ítem se descarta.
+   */
+  tripStructure?: TripStructure;
 }
 
 /** Ítem de vuelo a partir de un resultado de búsqueda. */
@@ -106,7 +112,7 @@ export function itemFromFlight(f: FlightResult, opts: FlightItemOptions): QuoteI
     startDate: start || undefined,
     endDate: end || undefined,
     currencyNote: rate === null ? `Precio en ${f.currency} sin tasa a USD.` : undefined,
-    ref: { flight: f },
+    ref: opts.tripStructure ? { flight: f, tripStructure: opts.tripStructure } : { flight: f },
   };
 }
 

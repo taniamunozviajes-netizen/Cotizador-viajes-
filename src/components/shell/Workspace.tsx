@@ -7,6 +7,8 @@ import DiscoveryGrid from "@/components/DiscoveryGrid";
 import FlightCalendar from "@/components/FlightCalendar";
 import FlightMatrix from "@/components/FlightMatrix";
 import FlightResults from "@/components/FlightResults";
+import RisksDialog from "./RisksDialog";
+import type { TripStructure } from "@/lib/flights/tripStructure";
 import HotelResults from "@/components/HotelResults";
 import ResearchResults from "@/components/ResearchResults";
 import ResearchRunner from "@/components/ResearchRunner";
@@ -53,6 +55,8 @@ function tabForData(c: SearchController): WorkspaceTab | null {
  */
 export default function Workspace({ c, mode, searchRequest, preview, onFocusCopilot }: Props) {
   const [tab, setTab] = useState<WorkspaceTab>(() => tabForData(c) ?? "search");
+  // F7-UI: estructura esperando el acuse de riesgos (null = diálogo cerrado).
+  const [pendingStructure, setPendingStructure] = useState<TripStructure | null>(null);
   // Época de búsqueda en la que el vendedor eligió pestaña a mano.
   const touchedEpoch = useRef<number>(-1);
 
@@ -311,6 +315,20 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
               selectedId={c.selectedFlight?.id}
               onSelect={c.selectFlight}
               onLoadBookingOptions={c.loadBookingOptions}
+              insights={{
+                verifyByOffer: c.verifyByOffer,
+                marketsByOffer: c.marketsByOffer,
+                structuresByOffer: c.structuresByOffer,
+                onVerify: c.verifyOffer,
+                onCompareMarkets: c.compareOfferMarkets,
+                onCompareStructures: c.compareOfferStructures,
+                // Con riesgos altos o tramo sin verificar, primero el acuse: el
+                // reducer rechaza el ítem sin `ackRisks` y lo haría en silencio.
+                onPickStructure: (s: TripStructure, needsAck: boolean) => {
+                  if (needsAck) setPendingStructure(s);
+                  else c.addStructure(s, true);
+                },
+              }}
             />
         </section>
 
@@ -330,6 +348,16 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
           />
         </section>
       </div>
+
+      {/* El acuse de riesgos: sin esto, el reducer descartaría el ítem callado. */}
+      <RisksDialog
+        structure={pendingStructure}
+        onCancel={() => setPendingStructure(null)}
+        onConfirm={() => {
+          if (pendingStructure) c.addStructure(pendingStructure, true);
+          setPendingStructure(null);
+        }}
+      />
     </main>
   );
 }

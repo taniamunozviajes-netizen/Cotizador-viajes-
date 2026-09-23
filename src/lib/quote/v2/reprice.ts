@@ -48,7 +48,7 @@ export function matchHotel(original: HotelRate, candidates: HotelRate[]): HotelR
   );
 }
 
-import { buildVerifySearchParams } from "@/lib/flights/verify";
+import { buildVerifySearchParams } from "@/lib/flights/verifyParams";
 
 /** ¿Se puede re-cotizar? Vuelos reservables con snapshot; hoteles con su búsqueda. */
 export function canReprice(item: QuoteItem): boolean {

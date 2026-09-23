@@ -52,7 +52,7 @@ import {
   selectedHotel as selectedHotelOf,
 } from "@/lib/quote/v2/selectors";
 import type { BookingOption, FlightResult } from "@/lib/flights/types";
-import type { VerifyOutcome } from "@/lib/flights/verify";
+import type { VerifyOutcome } from "@/lib/flights/verifyParams";
 import type { MultiSearchResult } from "@/lib/flights/multiSearch";
 import type { FlightCalendarResult } from "@/lib/flights/calendar";
 import {
@@ -61,12 +61,17 @@ import {
   type VerifiedCell,
 } from "@/lib/flights/discovery";
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
+import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
+import type { TripStructure } from "@/lib/flights/tripStructure";
+import { legEndpoints } from "@/lib/flights/format";
+import { flightDates } from "@/lib/quote/package";
+import type { AsyncState } from "@/lib/ui/offerInsights";
 import type { HotelRate } from "@/lib/hotels/types";
 
 /** Default de margen de agencia (base del QuoteSession y del panel de hoteles). */
 export const DEFAULT_MARKUP = 25;
 
-type OpKind = "flights" | "research" | "hotels";
+type OpKind = "flights" | "research" | "hotels" | "insights";
 
 /** Toma el primer código IATA de un campo separado por comas. */
 function firstCode(s: string): string {
@@ -131,7 +136,7 @@ export function useSearchController() {
     return c.signal;
   }, []);
   const cancel = useCallback((kind?: OpKind) => {
-    const kinds: OpKind[] = kind ? [kind] : ["flights", "research", "hotels"];
+    const kinds: OpKind[] = kind ? [kind] : ["flights", "research", "hotels", "insights"];
     for (const k of kinds) aborters.current[k]?.abort();
   }, []);
   useEffect(() => () => cancel(), [cancel]);
@@ -213,6 +218,43 @@ export function useSearchController() {
     },
     [dispatch, addReplacing, option.markupPercent, session.pax],
   );
+  /**
+   * Agrega a la cotización un vuelo con la FORMA con que se armó (F7-UI).
+   *
+   * `ack` viaja como `ackRisks` al reducer, que RECHAZA en silencio un ítem con
+   * estructura riesgosa sin acuse. Quien llama tiene que haber mostrado los
+   * riesgos primero — de eso se encarga RisksDialog.
+   */
+  const addStructure = useCallback(
+    (structure: TripStructure, ack: boolean) => {
+      const base = structure.legs[0]?.offer;
+      if (!base) return;
+      const item = itemFromFlight(base, {
+        pax: session.pax,
+        optionMarkup: option.markupPercent,
+        tripStructure: structure,
+      });
+      const optionId = option.id;
+      const previous = option.items.find((i) => i.kind === "flight");
+      const index = previous ? option.items.indexOf(previous) : -1;
+      dispatch({ type: "ADD_ITEM", item, mode: "replace-kind", optionId, ackRisks: ack });
+      setLastChange({
+        id: Date.now(),
+        text:
+          structure.kind === "one-way-combo"
+            ? `Vuelo por separado agregado a la opción ${option.label}`
+            : `Vuelo agregado a la opción ${option.label}`,
+        kind: "add",
+        itemId: item.id,
+        undo: () => {
+          dispatch({ type: "REMOVE_ITEM", itemId: item.id, optionId });
+          if (previous) dispatch({ type: "RESTORE_ITEM", item: previous, optionId, index });
+        },
+      });
+    },
+    [dispatch, option.id, option.items, option.label, option.markupPercent, session.pax],
+  );
+
   const selectHotel = useCallback(
     (h: HotelRate | null) => {
       if (!h) return dispatch({ type: "REMOVE_KIND", kind: "hotel" });
@@ -323,6 +365,126 @@ export function useSearchController() {
       );
     },
     [dispatch, option.id, option.markupPercent, session.pax],
+  );
+
+  // ── F7-UI: las tres consultas sobre UNA oferta ────────────────────────────
+  // Son CONSULTAS, no mutaciones: ninguna toca la cotización ni cambia el precio
+  // que el vendedor está viendo. El resultado se guarda por id de oferta y se
+  // muestra al lado; qué hacer con él lo decide la persona.
+  const [verifyByOffer, setVerifyByOffer] = useState<Record<string, AsyncState<VerifyOutcome>>>({});
+  const [marketsByOffer, setMarketsByOffer] = useState<Record<string, AsyncState<CompareMarketsResult>>>({});
+  const [structuresByOffer, setStructuresByOffer] = useState<Record<string, AsyncState<TripStructure[]>>>({});
+
+  /** ¿Sigue vendible esta tarifa? No modifica nada: informa. */
+  const verifyOffer = useCallback(
+    async (f: FlightResult) => {
+      setVerifyByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
+      try {
+        const r = await postJson<{ outcome: VerifyOutcome }>("/api/flights/verify", {
+          offer: f,
+          pax: session.pax,
+        });
+        setVerifyByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.outcome } }));
+      } catch (e) {
+        if (isAbort(e)) return;
+        setVerifyByOffer((m) => ({
+          ...m,
+          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo verificar." },
+        }));
+      }
+    },
+    [session.pax],
+  );
+
+  /** ¿El mismo vuelo sale menos desde otro punto de venta? */
+  const compareOfferMarkets = useCallback(
+    async (f: FlightResult) => {
+      setMarketsByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
+      try {
+        const r = await postJson<{ result: CompareMarketsResult }>("/api/flights/compare-markets", {
+          offer: f,
+          pax: session.pax,
+        });
+        setMarketsByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.result } }));
+      } catch (e) {
+        if (isAbort(e)) return;
+        setMarketsByOffer((m) => ({
+          ...m,
+          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo comparar." },
+        }));
+      }
+    },
+    [session.pax],
+  );
+
+  /**
+   * ¿Conviene comprar los tramos por separado? Cuesta DOS búsquedas extra (una
+   * por tramo), por eso corre a pedido y nunca sola al abrir una fila.
+   */
+  const compareOfferStructures = useCallback(
+    async (f: FlightResult) => {
+      if (!f.inbound) {
+        setStructuresByOffer((m) => ({
+          ...m,
+          [f.id]: { state: "error", error: "Solo aplica a un ida y vuelta." },
+        }));
+        return;
+      }
+      setStructuresByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
+      const signal = begin("insights");
+      try {
+        const out = legEndpoints(f.outbound);
+        const back = legEndpoints(f.inbound);
+        const { start, end } = flightDates(f);
+        const v = lastSearchRef.current;
+        const common = {
+          adults: session.pax.adults,
+          children: session.pax.children,
+          infantsInSeat: session.pax.infantsInSeat,
+          infantsOnLap: session.pax.infantsOnLap,
+          cabinClass: f.cabinClass ?? v?.cabinClass ?? "economy",
+          market: v?.market,
+          providers: bookableProvidersRef.current,
+        };
+        // Los dos tramos sueltos, en paralelo.
+        const [outRes, inRes] = await Promise.all([
+          postJson<MultiSearchResult>("/api/flights", {
+            ...common,
+            origins: out.from,
+            destinations: out.to,
+            departureDate: start,
+          }, signal),
+          postJson<MultiSearchResult>("/api/flights", {
+            ...common,
+            origins: back.from,
+            destinations: back.to,
+            departureDate: end ?? start,
+          }, signal),
+        ]);
+        // Solo lo verificable entra como vendible: lo reservable de esta búsqueda.
+        const verifiedIds = [f, ...outRes.results, ...inRes.results]
+          .filter((x) => x.bookable)
+          .map((x) => x.id);
+        const r = await postJson<{ structures: TripStructure[] }>(
+          "/api/flights/compare-structures",
+          {
+            roundTrip: f,
+            outbounds: outRes.results.slice(0, 20),
+            inbounds: inRes.results.slice(0, 20),
+            verifiedIds,
+          },
+          signal,
+        );
+        setStructuresByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.structures } }));
+      } catch (e) {
+        if (isAbort(e)) return;
+        setStructuresByOffer((m) => ({
+          ...m,
+          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo comparar." },
+        }));
+      }
+    },
+    [begin, session.pax],
   );
 
   const [flightLoading, setFlightLoading] = useState(false);
@@ -1055,11 +1217,15 @@ export function useSearchController() {
     const p = pendingProposals(session.thread).find((e) => e.id === id);
     if (!p) return;
     threadDo({ type: "RESOLVE_PROPOSAL", id, status: "applied" });
-    if (p.action.kind === "search_intent") {
+    const { action } = p;
+    if (action.kind === "search_intent") {
       const missing = searchIntent(session.intent);
       if (missing.length) say("assistant", `No puedo buscar todavía: falta ${missing.join(" y ")}.`, "rules");
-    } else if (p.action.kind === "deploy_bot") {
+    } else if (action.kind === "deploy_bot") {
       deepenFromGrid();
+    } else if (action.kind === "compare_structures") {
+      const f = flights.find((x) => x.id === action.offerId);
+      if (f) void compareOfferStructures(f);
     }
   }
   function dismissProposal(id: string) {
@@ -1164,6 +1330,14 @@ export function useSearchController() {
     matrix,
     hotels,
     calendarForm: calendarFormRef.current,
+    // F7-UI: consultas sobre una oferta (no mutan nada).
+    verifyByOffer,
+    marketsByOffer,
+    structuresByOffer,
+    verifyOffer,
+    compareOfferMarkets,
+    compareOfferStructures,
+    addStructure,
     searchEpoch,
     busy,
     activity,

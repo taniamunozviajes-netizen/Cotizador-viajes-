@@ -23,6 +23,11 @@ import {
   stopsLabel,
   timeHM,
 } from "@/lib/flights/format";
+import OfferInsights, { type OfferInsightsProps } from "./OfferInsights";
+import type { AsyncState } from "@/lib/ui/offerInsights";
+import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
+import type { TripStructure } from "@/lib/flights/tripStructure";
+import type { VerifyOutcome } from "@/lib/flights/verifyParams";
 
 function money(n: number, currency: string) {
   return new Intl.NumberFormat("es-AR", {
@@ -124,6 +129,12 @@ interface Props {
   onLoadBookingOptions: (flight: FlightResult) => Promise<BookingOption[]>;
   /** Pasajeros que pagan tarifa: el precio del proveedor es el total para todos. */
   pax?: number;
+  /** F7-UI: las tres consultas sobre una oferta. Sin esto, la fila no las ofrece. */
+  insights?: Omit<OfferInsightsProps, "flight" | "verify" | "markets" | "structures"> & {
+    verifyByOffer: Record<string, AsyncState<VerifyOutcome>>;
+    marketsByOffer: Record<string, AsyncState<CompareMarketsResult>>;
+    structuresByOffer: Record<string, AsyncState<TripStructure[]>>;
+  };
 }
 
 export default function FlightResults({
@@ -132,6 +143,7 @@ export default function FlightResults({
   onSelect,
   onLoadBookingOptions,
   pax = 1,
+  insights,
 }: Props) {
   const [filters, setFilters] = useState<FlightFilterState>(defaultFilterState);
   const [showMore, setShowMore] = useState(false);
@@ -614,6 +626,19 @@ export default function FlightResults({
                         )
                       )}
                     </div>
+                  )}
+
+                  {insights && (
+                    <OfferInsights
+                      flight={f}
+                      verify={insights.verifyByOffer[f.id]}
+                      markets={insights.marketsByOffer[f.id]}
+                      structures={insights.structuresByOffer[f.id]}
+                      onVerify={insights.onVerify}
+                      onCompareMarkets={insights.onCompareMarkets}
+                      onCompareStructures={insights.onCompareStructures}
+                      onPickStructure={insights.onPickStructure}
+                    />
                   )}
 
                   <div className="row-foot">

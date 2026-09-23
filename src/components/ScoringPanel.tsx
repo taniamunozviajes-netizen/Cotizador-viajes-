@@ -9,7 +9,7 @@ import { candidateFromFlight, candidatesFromFlights, type HotelLeg } from "@/lib
 import type { Constraints, PreferenceProfile, ScoredCandidate } from "@/lib/scoring/types";
 import { formatDuration, legEndpoints, stopsLabel, timeHM } from "@/lib/flights/format";
 
-type SliderKey = "price" | "duration" | "stops" | "schedule" | "hotel";
+type SliderKey = "price" | "duration" | "stops" | "schedule" | "hotel" | "risk";
 
 /** Criterios con slider. `hotel` solo aparece cuando hay un hotel elegido (paquete). */
 const BASE_SLIDERS: { key: SliderKey; label: string }[] = [
@@ -17,6 +17,8 @@ const BASE_SLIDERS: { key: SliderKey; label: string }[] = [
   { key: "duration", label: "Duración" },
   { key: "stops", label: "Escalas" },
   { key: "schedule", label: "Horarios" },
+  // F6: solo pesa en candidatos con estructura (dos tickets, tramo sin verificar).
+  { key: "risk", label: "Riesgo" },
 ];
 const HOTEL_SLIDER: { key: SliderKey; label: string } = { key: "hotel", label: "Hotel" };
 

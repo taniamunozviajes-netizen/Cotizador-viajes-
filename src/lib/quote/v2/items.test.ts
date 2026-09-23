@@ -59,6 +59,23 @@ describe("itemFromFlight", () => {
     );
     expect(i.currencyNote).toMatch(/ARS/);
   });
+
+  it("propaga tripStructure en ref cuando se pasa en opciones", () => {
+    const f = flight();
+    const mockStructure = {
+      id: "rt:test",
+      kind: "round-trip" as const,
+      legs: [{ role: "round-trip", offer: f, verified: true, priceUsd: 1240 }],
+      totalUsd: 1240,
+      conditions: { bags: { carryOn: 1, checked: 1 }, selfTransfer: false, tickets: 1, carriers: ["LA"] },
+      risks: [],
+      sellable: true,
+      savingUsd: 0,
+    };
+    const i = itemFromFlight(f, { pax: PAX2, optionMarkup: 25, tripStructure: mockStructure });
+    expect(i.ref?.tripStructure).toBe(mockStructure);
+    expect(i.ref?.flight).toBe(f);
+  });
 });
 
 describe("itemFromHotel", () => {

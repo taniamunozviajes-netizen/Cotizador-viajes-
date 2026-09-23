@@ -76,12 +76,14 @@ describe("sanitizeThread", () => {
         { id: "a1", at: AT, type: "activity", runId: "r", summary: "corriendo", done: false },
         { id: "p1", at: AT, type: "proposal", title: "Explorar", action: { kind: "deploy_bot" }, status: "pending", target: "dates" },
         { id: "p2", at: AT, type: "proposal", title: "Otra", action: { kind: "borrar_todo" }, status: "pending" },
+        { id: "p3", at: AT, type: "proposal", title: "Comparar", action: { kind: "compare_structures", offerId: "off-1" }, status: "pending", target: "flights" },
         null,
       ],
     });
-    expect(t?.entries.map((e) => e.id)).toEqual(["m1", "a1", "p1"]);
+    expect(t?.entries.map((e) => e.id)).toEqual(["m1", "a1", "p1", "p3"]);
     expect(t?.entries[1]).toMatchObject({ done: true });
     expect(t?.entries[2]).toMatchObject({ status: "dismissed", target: "dates" });
+    expect(t?.entries[3]).toMatchObject({ status: "dismissed", target: "flights", action: { kind: "compare_structures", offerId: "off-1" } });
     expect(sanitizeThread("nada")).toBeUndefined();
   });
 });

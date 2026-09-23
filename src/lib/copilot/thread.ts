@@ -18,7 +18,9 @@ export type ProposalAction =
   /** Buscar con el pedido actual (grilla o comparación de destinos). */
   | { kind: "search_intent" }
   /** Desplegar el bot sobre la grilla actual (más fechas y aeropuertos). */
-  | { kind: "deploy_bot" };
+  | { kind: "deploy_bot" }
+  /** Comparar ida y vuelta contra comprar los tramos por separado (F6/F7-UI). */
+  | { kind: "compare_structures"; offerId: string };
 
 interface Base {
   id: string;
@@ -183,8 +185,15 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
       // Una actividad que quedó "en curso" al cerrar la página ya no corre.
       entries.push({ id: x.id, at: x.at, type: "activity", runId: x.runId, summary: x.summary, done: true });
     } else if (x.type === "proposal" && typeof x.title === "string") {
-      const kind = (x.action as { kind?: unknown } | undefined)?.kind;
-      if (kind !== "search_intent" && kind !== "deploy_bot") continue;
+      const act = x.action as { kind?: unknown; offerId?: unknown } | undefined;
+      const kind = act?.kind;
+      let action: ProposalAction | null = null;
+      if (kind === "search_intent" || kind === "deploy_bot") {
+        action = { kind };
+      } else if (kind === "compare_structures" && typeof act?.offerId === "string") {
+        action = { kind: "compare_structures", offerId: act.offerId };
+      }
+      if (!action) continue;
       const status = x.status === "applied" || x.status === "dismissed" ? x.status : "dismissed"; // lo pendiente vence
       entries.push({
         id: x.id,
@@ -192,7 +201,7 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
         type: "proposal",
         title: x.title,
         detail: typeof x.detail === "string" ? x.detail : undefined,
-        action: { kind },
+        action,
         status,
         target: ["destinations", "dates", "flights", "hotels"].includes(x.target as string) ? (x.target as WorkspaceTarget) : undefined,
       });
