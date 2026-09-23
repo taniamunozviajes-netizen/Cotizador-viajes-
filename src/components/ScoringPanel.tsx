@@ -128,6 +128,8 @@ export default function ScoringPanel({ results, hotel, onSelect, profile, select
     stops: profile?.weights.stops ?? DEFAULT_WEIGHTS.stops,
     schedule: profile?.weights.schedule ?? DEFAULT_WEIGHTS.schedule,
     hotel: profile?.weights.hotel ?? DEFAULT_WEIGHTS.hotel,
+    // F6: solo pesa en candidatos que traen estructura (el motor lo ignora en vuelos sueltos).
+    risk: profile?.weights.risk ?? DEFAULT_WEIGHTS.risk,
   });
 
   const [explanation, setExplanation] = useState<{ text: string; source: string } | null>(null);
@@ -144,6 +146,7 @@ export default function ScoringPanel({ results, hotel, onSelect, profile, select
       stops: profile.weights.stops,
       schedule: profile.weights.schedule,
       hotel: profile.weights.hotel,
+      risk: profile.weights.risk,
     });
     setConstraints(profile.constraints ?? {});
   }, [profile]);

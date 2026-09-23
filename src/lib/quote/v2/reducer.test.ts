@@ -140,3 +140,111 @@ describe("quoteReducerV2 · F5", () => {
     expect(s.validUntil).toBeUndefined();
   });
 });
+
+describe("quoteReducerV2 · F6 barandas de seguridad para tripStructure", () => {
+  // ponytail: fixture de estructura mínima para probar la guarda del reducer.
+  type FakeTripStructure = import("@/lib/flights/tripStructure").TripStructure;
+
+  function fakeStructure(overrides: Partial<FakeTripStructure> = {}): FakeTripStructure {
+    return {
+      id: "ts-test",
+      kind: "one-way-combo",
+      legs: [],
+      totalUsd: 800,
+      conditions: {
+        bags: { carryOn: 1, checked: 1 },
+        selfTransfer: false,
+        tickets: 2,
+        carriers: ["AA"],
+      },
+      risks: [],
+      sellable: true,
+      savingUsd: null,
+      ...overrides,
+    };
+  }
+
+  function itemConStructure(structure: FakeTripStructure) {
+    return {
+      ...F1,
+      id: "flight:combo",
+      ref: {
+        ...F1.ref,
+        tripStructure: structure,
+      },
+    };
+  }
+
+  it("rechaza ADD_ITEM si la estructura tiene riesgo high y no viene ackRisks", () => {
+    const s = initialQuoteSessionV2();
+    const item = itemConStructure(
+      fakeStructure({
+        risks: [{ code: "separate-tickets", message: "Dos tickets separados", severity: "high" }],
+        sellable: true,
+      }),
+    );
+
+    const res = quoteReducerV2(s, { type: "ADD_ITEM", item });
+
+    expect(res).toBe(s);
+    expect(activeOption(res).items).toHaveLength(0);
+  });
+
+  it("acepta el mismo ADD_ITEM con riesgo high si viene con ackRisks: true", () => {
+    const s = initialQuoteSessionV2();
+    const item = itemConStructure(
+      fakeStructure({
+        risks: [{ code: "separate-tickets", message: "Dos tickets separados", severity: "high" }],
+        sellable: true,
+      }),
+    );
+
+    const res = quoteReducerV2(s, { type: "ADD_ITEM", item, ackRisks: true });
+
+    expect(activeOption(res).items).toHaveLength(1);
+    expect(activeOption(res).items[0].id).toBe("flight:combo");
+  });
+
+  it("rechaza ADD_ITEM si la estructura no es vendible (sellable: false), aunque no tenga riesgos high", () => {
+    const s = initialQuoteSessionV2();
+    const item = itemConStructure(
+      fakeStructure({
+        risks: [{ code: "baggage-recheck", message: "Re-despacho", severity: "warn" }],
+        sellable: false,
+      }),
+    );
+
+    const res = quoteReducerV2(s, { type: "ADD_ITEM", item });
+
+    expect(res).toBe(s);
+    expect(activeOption(res).items).toHaveLength(0);
+  });
+
+  it("un ADD_ITEM normal sin tripStructure entra siempre sin necesidad de ack", () => {
+    const s = initialQuoteSessionV2();
+
+    const res = quoteReducerV2(s, { type: "ADD_ITEM", item: F1 });
+
+    expect(activeOption(res).items).toHaveLength(1);
+    expect(activeOption(res).items[0].id).toBe(F1.id);
+  });
+
+  it("un ADD_ITEM con tripStructure vendible y solo riesgos warn/info entra sin ack", () => {
+    const s = initialQuoteSessionV2();
+    const item = itemConStructure(
+      fakeStructure({
+        risks: [
+          { code: "baggage-recheck", message: "Re-despacho", severity: "warn" },
+          { code: "alt-market-payment", message: "Moneda de emisión", severity: "info" },
+        ],
+        sellable: true,
+      }),
+    );
+
+    const res = quoteReducerV2(s, { type: "ADD_ITEM", item });
+
+    expect(activeOption(res).items).toHaveLength(1);
+    expect(activeOption(res).items[0].id).toBe("flight:combo");
+  });
+});
+

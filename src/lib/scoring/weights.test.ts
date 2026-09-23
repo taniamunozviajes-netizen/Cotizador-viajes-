@@ -8,7 +8,8 @@ describe("FASTEST_WEIGHTS", () => {
       FASTEST_WEIGHTS.duration +
       FASTEST_WEIGHTS.stops +
       FASTEST_WEIGHTS.schedule +
-      FASTEST_WEIGHTS.hotel;
+      FASTEST_WEIGHTS.hotel +
+      FASTEST_WEIGHTS.risk;
     expect(total).toBe(100);
   });
 

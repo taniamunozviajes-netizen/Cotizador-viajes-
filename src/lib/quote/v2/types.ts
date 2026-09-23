@@ -18,6 +18,7 @@
  */
 
 import type { FlightResult } from "@/lib/flights/types";
+import type { TripStructure } from "@/lib/flights/tripStructure";
 import type { HotelRate } from "@/lib/hotels/types";
 import type { HotelSearchState, QuoteIntent } from "../session";
 import type { CopilotThread, ThreadAction } from "@/lib/copilot/thread";
@@ -67,7 +68,17 @@ export interface QuoteItem {
   /** Aviso si el precio no se pudo pasar a USD (el neto quedó en la moneda original). */
   currencyNote?: string;
   /** Snapshot del resultado original (para re-cotizar y para mostrar detalle). */
-  ref?: { flight?: FlightResult; hotel?: HotelRate; hotelQuery?: HotelQuery };
+  ref?: {
+    flight?: FlightResult;
+    hotel?: HotelRate;
+    hotelQuery?: HotelQuery;
+    /**
+     * F6: la FORMA en que se armó este vuelo (ida y vuelta, dos one-way, otro
+     * mercado). Trae sus riesgos y sus condiciones combinadas. Si está y es
+     * `one-way-combo`, la UI DEBE mostrar los riesgos: son dos tickets separados.
+     */
+    tripStructure?: TripStructure;
+  };
 }
 
 /** Búsqueda de hotel completa (lo que hace falta para volver a cotizar la tarifa). */
@@ -120,7 +131,13 @@ export interface QuoteSessionV2 {
 export type AddMode = "replace-kind" | "append";
 
 export type QuoteActionV2 =
-  | { type: "ADD_ITEM"; item: QuoteItem; optionId?: string; mode?: AddMode }
+  /**
+   * F6: `ackRisks` es el acuse del vendedor de que vio los riesgos de una
+   * estructura combinada. Sin él, un ítem con `tripStructure` riesgosa NO entra
+   * a la opción — para que dos tickets separados nunca lleguen a un cliente por
+   * un clic distraído.
+   */
+  | { type: "ADD_ITEM"; item: QuoteItem; optionId?: string; mode?: AddMode; ackRisks?: boolean }
   | { type: "REMOVE_ITEM"; itemId: string; optionId?: string }
   | { type: "REMOVE_KIND"; kind: ItemKind; optionId?: string }
   | { type: "RESTORE_ITEM"; item: QuoteItem; optionId: string; index: number }

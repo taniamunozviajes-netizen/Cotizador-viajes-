@@ -9,7 +9,7 @@ const MONTH_INTENT: QuoteIntent = {
   dateWindow: { start: "2026-10-10", windowDays: 6 },
   nightsRange: { min: 7, max: 10 },
   passengers: { adults: 2, children: 0, infantsInSeat: 0, infantsOnLap: 0 },
-  preferences: { weights: { price: 60, duration: 15, stops: 15, schedule: 10, hotel: 0 }, constraints: { budgetUsdMax: 5000 } },
+  preferences: { weights: { price: 60, duration: 15, stops: 15, schedule: 10, hotel: 0, risk: 0 }, constraints: { budgetUsdMax: 5000 } },
 };
 
 describe("planSearch", () => {

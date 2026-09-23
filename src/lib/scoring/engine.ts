@@ -117,6 +117,10 @@ function subScoresOf(c: ScoreCandidate, r: Ranges): Partial<Record<Criterion, nu
         : 0.5;
     s.hotel = 0.5 * starsNorm + 0.5 * priceNorm;
   }
+  if (typeof c.riskLevel === "number") {
+    // 0 = sin riesgo → 1 (mejor); 1 = riesgo máximo → 0 (peor). Se invierte.
+    s.risk = clamp01(1 - c.riskLevel);
+  }
   return s;
 }
 

@@ -6,8 +6,8 @@
  * resultado; nunca calcula el score ni inventa precios. Todo se compara en USD.
  */
 
-/** Criterios ponderables. `hotel` solo aplica a candidatos de paquete (vuelo+hotel). */
-export type Criterion = "price" | "duration" | "stops" | "schedule" | "hotel";
+/** Criterios ponderables. `hotel` solo aplica a candidatos de paquete (vuelo+hotel); `risk` solo a estructuras de viaje. */
+export type Criterion = "price" | "duration" | "stops" | "schedule" | "hotel" | "risk";
 
 /** Pesos por criterio, en PORCENTAJE (se normalizan internamente a 1). */
 export type Weights = Record<Criterion, number>;
@@ -68,6 +68,11 @@ export interface ScoreCandidate {
   hotelPriceUsd?: number | null;
   /** Confiabilidad del precio (procedencia): "confirmed" | "estimated". */
   confidence?: "estimated" | "confirmed";
+  /**
+   * Nivel de riesgo 0..1 (0 = sin riesgo), derivado de `riskLevelOf` de una
+   * TripStructure. Opcional / null si el candidato no tiene estructura (vuelos sueltos).
+   */
+  riskLevel?: number | null;
 }
 
 /** Un candidato ya scoreado bajo el perfil ACTIVO. */

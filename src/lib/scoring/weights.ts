@@ -14,38 +14,42 @@ import type { Weights } from "./types";
  * el objetivo del cotizador sigue siendo encontrar oportunidades económicas.
  */
 export const DEFAULT_WEIGHTS: Weights = {
-  price: 50,
-  duration: 15,
-  stops: 15,
-  schedule: 10,
-  hotel: 10,
+  price: 44,
+  duration: 14,
+  stops: 14,
+  schedule: 9,
+  hotel: 9,
+  risk: 10,
 };
 
 /** Perfil "Best Value": precio pesado, pero la calidad desempata más que en el default. */
 export const VALUE_WEIGHTS: Weights = {
-  price: 45,
-  duration: 20,
-  stops: 20,
-  schedule: 15,
+  price: 40,
+  duration: 18,
+  stops: 18,
+  schedule: 14,
   hotel: 0,
+  risk: 10,
 };
 
 /** Perfil "Best Schedule": prioriza duración, escalas y horarios sobre el precio. */
 export const SCHEDULE_WEIGHTS: Weights = {
-  price: 20,
-  duration: 30,
-  stops: 30,
-  schedule: 20,
+  price: 18,
+  duration: 27,
+  stops: 27,
+  schedule: 18,
   hotel: 0,
+  risk: 10,
 };
 
 /** Perfil "Best Duration" (el más rápido): manda el tiempo de vuelo, el precio desempata. */
 export const FASTEST_WEIGHTS: Weights = {
-  price: 10,
-  duration: 45,
-  stops: 30,
-  schedule: 15,
+  price: 9,
+  duration: 43,
+  stops: 29,
+  schedule: 14,
   hotel: 0,
+  risk: 5,
 };
 
 /** Cap de sobreprecio por defecto para marcar "premium" (decisión de la sesión: +25%). */

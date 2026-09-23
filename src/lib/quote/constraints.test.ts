@@ -74,7 +74,7 @@ describe("constraintChips", () => {
   it("chips en orden y remove quita solo la suya", () => {
     const intent: QuoteIntent = {
       preferences: {
-        weights: { price: 50, duration: 15, stops: 15, schedule: 10, hotel: 10 },
+        weights: { price: 50, duration: 15, stops: 15, schedule: 10, hotel: 10, risk: 0 },
         constraints: { excludeDepartureWeekdays: [0, 6], budgetUsdMax: 4000, maxStops: 0, noOvernight: true },
       },
     };

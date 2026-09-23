@@ -6,6 +6,7 @@
  */
 
 import { flightQualityOf } from "@/lib/flights/cellQuality";
+import { riskLevelOf, type TripStructure } from "@/lib/flights/tripStructure";
 import type { FlightResult } from "@/lib/flights/types";
 import type { ScoreCandidate } from "./types";
 
@@ -42,6 +43,34 @@ export function candidateFromFlight(r: FlightResult, hotel?: HotelLeg): ScoreCan
     hotelStars: hotel?.stars ?? undefined,
     hotelPriceUsd: hotelUsd ?? undefined,
     confidence: r.confidence,
+  };
+}
+
+/**
+ * Construye un candidato desde una TripStructure (F6). El precio es el TOTAL de
+ * la estructura y la duración/escalas salen del peor tramo — una combinación no es
+ * "mejor" que su tramo más flojo.
+ *
+ * Trae `riskLevel`, que es lo que permite que una combinación barata pero riesgosa
+ * pierda de forma explicable en vez de ganar solo por precio.
+ */
+export function candidateFromStructure(s: TripStructure): ScoreCandidate | null {
+  if (s.legs.length === 0) return null;
+
+  const qualities = s.legs.map((l) => flightQualityOf(l.offer));
+  const durations = qualities.map((q) => q.durationMinutes).filter((d): d is number => d !== null);
+
+  return {
+    id: s.id,
+    priceUsd: s.totalUsd,
+    // Suma de duraciones: el viaje entero, no un tramo.
+    durationMinutes: durations.length === qualities.length ? durations.reduce((a, b) => a + b, 0) : null,
+    stops: qualities.reduce((acc, q) => acc + q.stops, 0),
+    overnight: qualities.some((q) => q.overnight),
+    selfTransfer: s.conditions.selfTransfer,
+    riskLevel: riskLevelOf(s),
+    // Una estructura con un tramo sin verificar NO es un precio confirmado.
+    confidence: s.sellable ? "confirmed" : "estimated",
   };
 }
 

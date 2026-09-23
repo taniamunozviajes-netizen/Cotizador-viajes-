@@ -37,7 +37,7 @@ describe("score — rankings nombrados", () => {
 
   it("con price=100% Best Overall colapsa a la más barata", () => {
     const r = score([A, B, C], {
-      weights: { price: 100, duration: 0, stops: 0, schedule: 0, hotel: 0 },
+      weights: { price: 100, duration: 0, stops: 0, schedule: 0, hotel: 0, risk: 0 },
     });
     expect(r.bestOverall?.candidate.id).toBe("A");
   });
@@ -125,5 +125,106 @@ describe("weightedOverall — re-normaliza sobre criterios presentes", () => {
     const withHotelWeight = weightedOverall(sub, DEFAULT_WEIGHTS);
     const noHotelWeight = weightedOverall(sub, { ...DEFAULT_WEIGHTS, hotel: 0 });
     expect(withHotelWeight).toBeCloseTo(noHotelWeight, 10);
+  });
+});
+
+describe("score — riesgo de estructura (risk)", () => {
+  it("un candidato sin riskLevel NO tiene risk en sus subScores", () => {
+    const r = score([A, B], def);
+    expect(r.ranked[0].subScores.risk).toBeUndefined();
+    expect(r.ranked[1].subScores.risk).toBeUndefined();
+  });
+
+  it("entre dos candidatos idénticos salvo el riesgo, gana el de menor riesgo", () => {
+    const seguro: ScoreCandidate = {
+      id: "seguro",
+      priceUsd: 600,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      riskLevel: 0.1,
+    };
+    const riesgoso: ScoreCandidate = {
+      id: "riesgoso",
+      priceUsd: 600,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      riskLevel: 0.8,
+    };
+    const r = score([riesgoso, seguro], def);
+    expect(r.bestOverall?.candidate.id).toBe("seguro");
+    expect(r.ranked[0].candidate.id).toBe("seguro");
+    expect(r.ranked[0].subScores.risk ?? 0).toBeGreaterThan(r.ranked[1].subScores.risk ?? 0);
+  });
+
+  it("un candidato barato pero muy riesgoso puede perder contra uno más caro y seguro", () => {
+    // Barato pero riesgo máximo (ej. dos tickets separados sin protección)
+    const baratoRiesgoso: ScoreCandidate = {
+      id: "barato-riesgoso",
+      priceUsd: 500,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      riskLevel: 1,
+    };
+    // Algo más caro (+40 USD) pero 100% seguro (round-trip verificado)
+    const caroSeguro: ScoreCandidate = {
+      id: "caro-seguro",
+      priceUsd: 540,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      riskLevel: 0,
+    };
+    // Tercer candidato de referencia para abrir el rango de precios de la búsqueda
+    const caroReferencia: ScoreCandidate = {
+      id: "caro-ref",
+      priceUsd: 900,
+      durationMinutes: 800,
+      stops: 1,
+      overnight: false,
+      selfTransfer: false,
+      riskLevel: 0,
+    };
+
+    const r = score([baratoRiesgoso, caroSeguro, caroReferencia], def);
+    expect(r.cheapest?.candidate.id).toBe("barato-riesgoso");
+    expect(r.bestOverall?.candidate.id).toBe("caro-seguro");
+
+    // subScores.risk explica por qué: caro-seguro tiene 1 y barato-riesgoso tiene 0
+    const scCaro = r.ranked.find((x) => x.candidate.id === "caro-seguro");
+    const scBarato = r.ranked.find((x) => x.candidate.id === "barato-riesgoso");
+    expect(scCaro?.subScores.risk).toBe(1);
+    expect(scBarato?.subScores.risk).toBe(0);
+  });
+
+  it("riesgo 0 da sub-score 1 y riesgo 1 da sub-score 0", () => {
+    const c0: ScoreCandidate = {
+      id: "c0",
+      priceUsd: 500,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      riskLevel: 0,
+    };
+    const c1: ScoreCandidate = {
+      id: "c1",
+      priceUsd: 500,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      riskLevel: 1,
+    };
+    const r = score([c0, c1], def);
+    const byId = Object.fromEntries(r.ranked.map((x) => [x.candidate.id, x]));
+    expect(byId.c0.subScores.risk).toBe(1);
+    expect(byId.c1.subScores.risk).toBe(0);
   });
 });

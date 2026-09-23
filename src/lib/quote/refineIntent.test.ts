@@ -7,7 +7,7 @@ const base: QuoteIntent = {
   dateWindow: { start: "2026-10-10", windowDays: 30 },
   nightsRange: { min: 7, max: 10 },
   passengers: { adults: 2, children: 0, infantsInSeat: 0, infantsOnLap: 0 },
-  preferences: { weights: { price: 50, duration: 15, stops: 15, schedule: 10, hotel: 10 }, constraints: {} },
+  preferences: { weights: { price: 50, duration: 15, stops: 15, schedule: 10, hotel: 10, risk: 0 }, constraints: {} },
 };
 
 describe("refineIntent — presupuesto", () => {

@@ -67,6 +67,14 @@ function sortItems(items: QuoteOption["items"]): QuoteOption["items"] {
 export function quoteReducerV2(s: QuoteSessionV2, a: QuoteActionV2): QuoteSessionV2 {
   switch (a.type) {
     case "ADD_ITEM": {
+      // F6: una estructura con riesgos ALTOS (dos tickets separados, un tramo sin
+      // verificar) no entra sin que el vendedor los haya visto. No es paternalismo:
+      // es que el costo del error lo paga un pasajero varado en un aeropuerto.
+      const structure = a.item.ref?.tripStructure;
+      const needsAck =
+        structure && (structure.risks.some((r) => r.severity === "high") || !structure.sellable);
+      if (needsAck && !a.ackRisks) return s;
+
       // Un vuelo reemplaza al vuelo de la opción (1 ida y vuelta por opción por ahora).
       const mode = a.mode ?? (a.item.kind === "flight" ? "replace-kind" : "append");
       return updateOption(s, a.optionId, (o) => {

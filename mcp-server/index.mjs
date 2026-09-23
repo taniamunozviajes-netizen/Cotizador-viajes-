@@ -479,6 +479,62 @@ server.registerTool(
   },
 );
 
+// ---- compare_structures ----------------------------------------------------
+server.registerTool(
+  "compare_structures",
+  {
+    title: "Comparar formas de armar el mismo viaje",
+    description:
+      "Compara el ida y vuelta contra la combinación de dos one-way (a veces sale menos). " +
+      "Devuelve, por cada forma: precio total, condiciones COMBINADAS (equipaje = el del tramo más restrictivo, nunca el promedio), " +
+      "riesgos y si es vendible. " +
+      "REGLAS al presentar: la combinación son DOS TICKETS separados — si se demora la ida, la aerolínea de la vuelta no se hace cargo. " +
+      "Mostrala SIEMPRE junto al ida y vuelta, con el ahorro explícito y los riesgos a la vista, nunca sola ni como recomendación automática. " +
+      "Una estructura con sellable:false tiene algún tramo sin verificar: es orientativa, no se cotiza.",
+    inputSchema: {
+      roundTrip: z
+        .object({
+          id: z.string(),
+          provider: z.string(),
+          price: z.number(),
+          currency: z.string(),
+          outbound: z.any(),
+          inbound: z.any().optional().nullable(),
+        })
+        .passthrough()
+        .optional()
+        .describe("El ida y vuelta de referencia (contra el que se mide el ahorro)"),
+      outbounds: z.array(z.any()).max(50).default([]).describe("Candidatos de solo ida"),
+      inbounds: z.array(z.any()).max(50).default([]).describe("Candidatos de solo vuelta"),
+      verifiedIds: z
+        .array(z.string())
+        .max(200)
+        .optional()
+        .describe("Ids de ofertas ya verificadas. Lo que no esté acá NO es vendible."),
+      minSavingUsd: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("Ahorro mínimo en USD para proponer la combinación (default 30)"),
+    },
+  },
+  async (a) => {
+    try {
+      const body = {
+        outbounds: a.outbounds ?? [],
+        inbounds: a.inbounds ?? [],
+      };
+      if (a.roundTrip) body.roundTrip = a.roundTrip;
+      if (a.verifiedIds?.length) body.verifiedIds = a.verifiedIds;
+      if (typeof a.minSavingUsd === "number") body.minSavingUsd = a.minSavingUsd;
+      const data = await post("/api/flights/compare-structures", body);
+      return ok(data);
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
 const transport = new StdioServerTransport();
 await server.connect(transport);
 // Log a stderr (no interfiere con el protocolo por stdout).

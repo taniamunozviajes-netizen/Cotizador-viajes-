@@ -36,7 +36,7 @@ describe("nextClarification", () => {
     const intent: QuoteIntent = {
       route: { origins: ["EZE"], destinations: ["MAD"] },
       dateWindow: { start: "2026-11-01", windowDays: 30 },
-      preferences: { weights: { price: 60, duration: 15, stops: 15, schedule: 10, hotel: 0 }, constraints: { budgetUsdMax: 4000 } },
+      preferences: { weights: { price: 60, duration: 15, stops: 15, schedule: 10, hotel: 0, risk: 0 }, constraints: { budgetUsdMax: 4000 } },
     };
     expect(nextClarification(intent)).toBeNull();
   });
