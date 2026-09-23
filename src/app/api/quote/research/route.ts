@@ -85,6 +85,10 @@ const bodySchema = z.object({
       .optional(),
     preferences: preferencesSchema,
   }),
+  /** F5: punto de venta explícito (ISO-2). Si no viene, el default de la agencia. */
+  market: z.string().length(2).optional(),
+  /** F5: mercados alternativos del ladder. Cada uno cuesta llamadas: se capea a 2. */
+  altMarkets: z.array(z.string().length(2)).max(2).optional(),
 });
 
 /** Proveedor reservable "principal" para presupuestar (hoy Ignav). */
@@ -195,7 +199,10 @@ export async function POST(req: Request) {
   const hybrid = url.searchParams.get("hybrid") === "true"; // parkeado (rankLadder)
   const directed = url.searchParams.get("directed") === "true"; // Fase 3: IA elige la próxima palanca
   if (stream) {
-    return streamResearch(intent, providers, agency, hybrid, directed);
+    return streamResearch(intent, providers, agency, hybrid, directed, {
+      agencyMarket: parsed.data.market?.toUpperCase(),
+      altMarkets: parsed.data.altMarkets?.map((m) => m.toUpperCase()),
+    });
   }
 
   // Presupuesto de Fase 1 (llamadas + tiempo + destinos). Acota amplitud y latencia.
@@ -348,6 +355,8 @@ function streamResearch(
   agency: ReturnType<typeof agencyConfig>,
   hybrid: boolean,
   directed: boolean,
+  /** F5: punto de venta y mercados alternativos pedidos explícitamente. */
+  markets: { agencyMarket?: string; altMarkets?: string[] } = {},
 ): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -360,7 +369,13 @@ function streamResearch(
           intent,
           providers,
           agency,
-          { perMoveMs: PER_MOVE_TIMEOUT_MS, hybrid, directed },
+          {
+            perMoveMs: PER_MOVE_TIMEOUT_MS,
+            hybrid,
+            directed,
+            agencyMarket: markets.agencyMarket,
+            altMarkets: markets.altMarkets,
+          },
           {
             onStep: (step: ResearchStep) => send("step", step),
             onPlan: (plan) => send("plan", plan), // Fase 3: decisión de la IA (adaptativa)

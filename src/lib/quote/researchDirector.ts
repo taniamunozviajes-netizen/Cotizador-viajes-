@@ -93,10 +93,15 @@ export interface DirectorOptions {
   agencyMarket?: string;
   /** Movidas seguidas sin mejorar antes de cortar por meseta (default 2). */
   plateauPatience?: number;
-  /** Habilita la palanca pos-sweep (pendiente de spike de override de market). */
+  /**
+   * F5: el spike de override de market cerró, así que pos-sweep ya no está
+   * gateado por un flag — alcanza con declarar mercados alternativos. Se mantiene
+   * `posSweepEnabled` por compatibilidad: si viene en `false`, apaga la palanca.
+   */
   posSweepEnabled?: boolean;
-  /** Punto de venta alternativo para pos-sweep (ej. "US"). */
+  /** Puntos de venta alternativos (ej. ["US", "ES"]). `posMarket` es el atajo de uno. */
   posMarket?: string;
+  altMarkets?: string[];
   /** Vecinos por aeropuerto de origen (para alt-airports). Default derivado de metros. */
   neighbors?: Record<string, string[]>;
   /**
@@ -209,9 +214,21 @@ export function buildLadder(
 
   // F4: las palancas viven en el registro de estrategias y cada una declara su
   // costo real en llamadas (fix H4: antes todas costaban 8, plano). multi-market
-  // queda fuera del ladder base: es F5, sobre el campeón ya elegido.
+  // queda fuera del ladder: corre sobre el campeón YA elegido (compareMarkets),
+  // no como barrido — meterlo acá multiplicaría las llamadas por destino.
+  //
+  // F5: pos-sweep ya no necesita flag. Basta con declarar mercados alternativos;
+  // `posSweepEnabled: false` sigue apagándola explícitamente.
   const altMarkets =
-    opts.posSweepEnabled && opts.posMarket && opts.posMarket !== agencyMarket ? [opts.posMarket] : [];
+    opts.posSweepEnabled === false
+      ? []
+      : Array.from(
+          new Set(
+            [...(opts.altMarkets ?? []), opts.posMarket]
+              .filter((m): m is string => Boolean(m))
+              .map((m) => m.toUpperCase()),
+          ),
+        ).filter((m) => m !== agencyMarket.toUpperCase());
 
   for (const strategy of STRATEGIES) {
     if (strategy.id === "multi-market") continue;

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { marketCurrency, paramsFromInput, type FlightSearchInput } from "./request";
 
 const mockAgency = {
+  defaultMarkupPercent: 0,
+  defaultFlightMarkupPercent: 0,
   defaultMarket: "AR",
   defaultCurrency: "USD",
   cacheTtlMs: 60_000,

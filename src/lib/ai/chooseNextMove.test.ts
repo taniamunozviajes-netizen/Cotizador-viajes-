@@ -5,7 +5,7 @@ import type { NextMoveContext } from "@/lib/quote/researchDirector";
 const ctx: NextMoveContext = {
   destinations: ["MAD", "BCN"],
   availableLevers: ["widen-dates", "alt-airports", "relax-filters"],
-  history: [{ lever: "baseline", note: "base", foundConfirmed: 4, improved: true }],
+  history: [{ strategy: "baseline", note: "base", foundConfirmed: 4, improved: true, magnitude: "notable" }],
   budget: { callsLeftFrac: 0.6, timeLeftFrac: 0.7 },
 };
 

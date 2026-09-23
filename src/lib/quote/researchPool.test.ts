@@ -26,6 +26,7 @@ function it_(
     destination,
     candidate,
     signature: over.signature ?? `${destination}|${id}`,
+    productKey: over.productKey,
     display: over.display ?? { stops: candidate.stops, durationMinutes: candidate.durationMinutes },
   };
 }
@@ -86,6 +87,28 @@ describe("buildResearchPool — dedupe por firma", () => {
     expect(r.droppedDuplicate).toBe(1);
     expect(r.pool).toHaveLength(1);
     expect(r.pool[0].candidate.id).toBe("x2");
+  });
+
+  // F5: el mismo vuelo cotizado en dos mercados es UNA opción, no dos.
+  it("mismo productKey en mercados distintos colapsa en el más barato", () => {
+    const inputs = [
+      it_("ar", "MAD", 900, {}, { signature: "sig-ar", productKey: "prod-1" }),
+      it_("us", "MAD", 820, {}, { signature: "sig-us", productKey: "prod-1" }),
+    ];
+    const r = buildResearchPool(inputs, profile);
+    expect(r.droppedDuplicate).toBe(1);
+    expect(r.pool).toHaveLength(1);
+    expect(r.pool[0].candidate.id).toBe("us");
+  });
+
+  it("sin productKey sigue deduplicando por firma (productos distintos no se mezclan)", () => {
+    const inputs = [
+      it_("a", "MAD", 900, {}, { signature: "sig-a" }),
+      it_("b", "MAD", 820, {}, { signature: "sig-b" }),
+    ];
+    const r = buildResearchPool(inputs, profile);
+    expect(r.droppedDuplicate).toBe(0);
+    expect(r.pool).toHaveLength(2);
   });
 });
 

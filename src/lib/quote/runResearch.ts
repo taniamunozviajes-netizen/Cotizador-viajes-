@@ -213,6 +213,7 @@ export async function runResearchWithDirector(
       plateauPatience: opts.plateauPatience,
       posSweepEnabled: opts.posSweepEnabled,
       posMarket: opts.posMarket,
+      altMarkets: opts.altMarkets,
       neighbors: opts.neighbors,
       // `directed` (adaptativo) tiene prioridad; si no, el `hybrid` parkeado (rankMoves).
       chooseNext: opts.directed ? makeChooseNextLever(callOpenRouter) : undefined,

@@ -80,11 +80,12 @@ server.registerTool(
       infantsInSeat: z.number().int().min(0).max(9).optional(),
       infantsOnLap: z.number().int().min(0).max(9).optional(),
       cabinClass: z.enum(["economy", "premium_economy", "business", "first"]).optional(),
+      market: z.string().optional().describe("Punto de venta / mercado ISO-2 (ej. 'AR', 'US', 'ES'). Omitir para el default."),
     },
   },
   async (a) => {
     try {
-      const data = await post("/api/flights", {
+      const body = {
         origins: [a.origin],
         destinations: [a.destination],
         departureDate: a.departureDate,
@@ -94,7 +95,9 @@ server.registerTool(
         infantsInSeat: a.infantsInSeat ?? 0,
         infantsOnLap: a.infantsOnLap ?? 0,
         cabinClass: a.cabinClass ?? "economy",
-      });
+      };
+      if (a.market) body.market = a.market;
+      const data = await post("/api/flights", body);
       const flights = (data.results ?? []).map(compactFlight).slice(0, 30);
       return ok({
         baseCurrency: data.envelope?.baseCurrency ?? "USD",
@@ -125,11 +128,12 @@ server.registerTool(
       adults: z.number().int().min(1).max(9).optional(),
       children: z.number().int().min(0).max(9).optional(),
       cabinClass: z.enum(["economy", "premium_economy", "business", "first"]).optional(),
+      market: z.string().optional().describe("Punto de venta / mercado ISO-2 (ej. 'AR', 'US', 'ES'). Omitir para el default."),
     },
   },
   async (a) => {
     try {
-      const data = await post("/api/flights/discovery", {
+      const body = {
         origin: a.origin,
         destination: a.destination,
         departureDate: a.startDate,
@@ -140,7 +144,9 @@ server.registerTool(
         adults: a.adults ?? 1,
         children: a.children ?? 0,
         cabinClass: a.cabinClass ?? "economy",
-      });
+      };
+      if (a.market) body.market = a.market;
+      const data = await post("/api/flights/discovery", body);
       const cellsWithPrice = (data.cells ?? []).filter((c) => c.price !== null).length;
       return ok({
         source: data.source,
@@ -168,17 +174,20 @@ server.registerTool(
       checkIn: z.string().describe("YYYY-MM-DD"),
       checkOut: z.string().describe("YYYY-MM-DD"),
       guests: z.number().int().min(1).max(12).optional(),
+      market: z.string().optional().describe("Punto de venta / mercado ISO-2 (ej. 'AR', 'US', 'ES'). Omitir para el default."),
     },
   },
   async (a) => {
     try {
-      const data = await post("/api/hotels", {
+      const body = {
         destination: a.destination,
         countryCode: a.countryCode,
         checkIn: a.checkIn,
         checkOut: a.checkOut,
         guests: a.guests ?? 2,
-      });
+      };
+      if (a.market) body.market = a.market;
+      const data = await post("/api/hotels", body);
       const rates = (data.rates ?? data ?? []).slice?.(0, 30) ?? [];
       return ok({
         count: Array.isArray(data.rates) ? data.rates.length : rates.length,
@@ -320,6 +329,11 @@ server.registerTool(
       adults: z.number().int().min(1).max(9).optional(),
       children: z.number().int().min(0).max(9).optional(),
       budgetUsdMax: z.number().min(0).optional().describe("Presupuesto máximo por pasajero en USD (filtro duro)"),
+      market: z.string().optional().describe("Punto de venta / mercado ISO-2 (ej. 'AR', 'US', 'ES'). Omitir para el default."),
+      altMarkets: z
+        .array(z.string().length(2))
+        .optional()
+        .describe("Mercados alternativos a probar en el ladder (ISO-2). Cada uno cuesta llamadas: usar 1-2."),
     },
   },
   async (a) => {
@@ -338,7 +352,10 @@ server.registerTool(
           ? { preferences: { weights: undefined, constraints: { budgetUsdMax: a.budgetUsdMax } } }
           : {}),
       };
-      const data = await post("/api/quote/research", { intent });
+      const researchBody = { intent };
+      if (a.market) researchBody.market = a.market;
+      if (a.altMarkets?.length) researchBody.altMarkets = a.altMarkets;
+      const data = await post("/api/quote/research", researchBody);
       // Compacta: campeones + resumen por destino (evita inundar el contexto).
       return ok({
         champions: (data.champions ?? []).map((c) => ({
@@ -404,6 +421,58 @@ server.registerTool(
         market: a.market,
       });
       return ok(data.outcome);
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+// ---- compare_markets -------------------------------------------------------
+server.registerTool(
+  "compare_markets",
+  {
+    title: "Comparar mercados de venta (multi-POS)",
+    description:
+      "Recibe una oferta de vuelo (el campeón) y la re-cotiza en varios mercados o puntos de venta (POS), devolviendo la comparación normalizada a USD y qué precios están verificados (status: confirmed). IMPORTANTE: Un precio de otro mercado que NO esté verificado es solo de REFERENCIA y NO es vendible. La tool devuelve esa distinción (kind: sellable vs reference); nunca hay que presentarlo como precio de venta.",
+    inputSchema: {
+      // ponytail: passthrough en offer como en verify_price; tipar fino si el schema del MCP diverge.
+      offer: z
+        .object({
+          id: z.string(),
+          provider: z.string(),
+          price: z.number(),
+          currency: z.string(),
+          outbound: z.any(),
+          inbound: z.any().optional().nullable(),
+        })
+        .passthrough()
+        .describe("La oferta de vuelo (FlightResult campeón) a re-cotizar"),
+      pax: z
+        .object({
+          adults: z.number().int().min(1).default(1),
+          children: z.number().int().min(0).default(0),
+          infantsInSeat: z.number().int().min(0).default(0),
+          infantsOnLap: z.number().int().min(0).default(0),
+        })
+        .default({ adults: 1, children: 0, infantsInSeat: 0, infantsOnLap: 0 })
+        .describe("Pasajeros para la re-cotización"),
+      markets: z
+        .array(z.string().length(2))
+        .optional()
+        .describe("Array opcional de códigos de país ISO-2 (ej. ['US', 'ES']). Si no viene, el servidor elige los prioritarios."),
+      requestId: z.string().optional().describe("ID de correlación para trazabilidad"),
+    },
+  },
+  async (a) => {
+    try {
+      const body = {
+        offer: a.offer,
+        pax: a.pax,
+      };
+      if (a.markets) body.markets = a.markets;
+      if (a.requestId) body.requestId = a.requestId;
+      const data = await post("/api/flights/compare-markets", body);
+      return ok(data.result ?? data);
     } catch (e) {
       return fail(e);
     }

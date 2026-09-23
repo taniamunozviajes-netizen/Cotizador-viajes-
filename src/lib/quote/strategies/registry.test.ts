@@ -7,7 +7,7 @@ const intent: QuoteIntent = {
   route: { origins: ["EZE"], destinations: ["MAD"] },
   dateWindow: { start: "2026-11-10", windowDays: 30 },
   nightsRange: { min: 7, max: 10 },
-  passengers: { adults: 2, children: 0, infants: 0 },
+  passengers: { adults: 2, children: 0, infantsInSeat: 0, infantsOnLap: 0 },
 };
 
 const ctx = (extra: Partial<StrategyContext> = {}): StrategyContext => ({

@@ -78,6 +78,13 @@ export interface PooledItinerary {
   candidate: ScoreCandidate;
   /** Firma para deduplicar (la calcula quien llena el pool). */
   signature: string;
+  /**
+   * F5: clave de PRODUCTO (mismo itinerario + cabina + condiciones), independiente
+   * del mercado y del proveedor. Cuando está, manda sobre `signature` al deduplicar:
+   * el mismo vuelo cotizado en AR y en US es UNA opción, la más barata de las dos,
+   * no dos. La llena quien tiene el `FlightResult` a mano (ver identity.productKey).
+   */
+  productKey?: string;
   display: ResearchDisplay;
   /** Procedencia opcional rica con verificación (Fase F2). */
   provenance?: PriceProvenance;
@@ -144,23 +151,27 @@ export interface ResearchPoolResult {
 }
 
 /**
- * Deduplica por firma conservando el de MENOR `priceUsd`. Determinista ante empates
- * (desempata por id) para que el resultado sea reproducible.
+ * Deduplica conservando el de MENOR `priceUsd`. Determinista ante empates (desempata
+ * por id) para que el resultado sea reproducible.
+ *
+ * Agrupa por `productKey` si está (F5: el mismo vuelo en dos mercados es UNA opción),
+ * y por `signature` si no.
  */
 function dedupeBySignature(items: PooledItinerary[]): { kept: PooledItinerary[]; dropped: number } {
   const bySig = new Map<string, PooledItinerary>();
   let dropped = 0;
   for (const it of items) {
-    const prev = bySig.get(it.signature);
+    const key = it.productKey || it.signature;
+    const prev = bySig.get(key);
     if (!prev) {
-      bySig.set(it.signature, it);
+      bySig.set(key, it);
       continue;
     }
     dropped++;
     const cheaper =
       it.candidate.priceUsd < prev.candidate.priceUsd ||
       (it.candidate.priceUsd === prev.candidate.priceUsd && it.candidate.id < prev.candidate.id);
-    if (cheaper) bySig.set(it.signature, it);
+    if (cheaper) bySig.set(key, it);
   }
   return { kept: [...bySig.values()], dropped };
 }
