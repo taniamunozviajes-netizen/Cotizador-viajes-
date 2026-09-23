@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import {
+  enabledFlightProviders,
+  flightProviderById,
+  providersWith,
+  withReferenceFallback,
+} from "./registry";
+import type { FlightProvider, FlightResult, FlightSearchParams } from "../types";
+
+const dummyParams: FlightSearchParams = {
+  origin: "EZE",
+  destination: "MAD",
+  departureDate: "2026-11-10",
+  adults: 1,
+  children: 0,
+  infantsInSeat: 0,
+  infantsOnLap: 0,
+  cabinClass: "economy",
+  market: "AR",
+  currency: "USD",
+};
+
+describe("registry", () => {
+  it("flightProviderById devuelve un proveedor decorado con anotaciones", () => {
+    const ignav = flightProviderById("ignav");
+    expect(ignav).toBeDefined();
+    expect(ignav?.id).toBe("ignav");
+    expect(ignav?.bookable).toBe(true);
+    expect(ignav?.capabilities.verifyPrice).toBe(true);
+  });
+
+  it("flightProviderById devuelve undefined para id desconocido", () => {
+    expect(flightProviderById("non-existent")).toBeUndefined();
+  });
+
+  it("enabledFlightProviders incluye al menos ignav", () => {
+    const enabled = enabledFlightProviders();
+    expect(enabled.some((p) => p.id === "ignav")).toBe(true);
+  });
+
+  it("providersWith filtra y ordena por preferenceOrder", () => {
+    const calendarProviders = providersWith("priceCalendar");
+    expect(calendarProviders.length).toBeGreaterThan(0);
+    expect(calendarProviders.every((p) => p.capabilities.priceCalendar)).toBe(true);
+
+    // Verificar orden creciente de preferenceOrder
+    for (let i = 1; i < calendarProviders.length; i++) {
+      const prev = calendarProviders[i - 1].capabilities.preferenceOrder ?? 99;
+      const curr = calendarProviders[i].capabilities.preferenceOrder ?? 99;
+      expect(curr).toBeGreaterThanOrEqual(prev);
+    }
+  });
+
+  it("withReferenceFallback recurre al fallback si el primario falla o viene vacío", async () => {
+    const primaryFail: FlightProvider = {
+      id: "primary-fail",
+      label: "Primary",
+      bookable: false,
+      capabilities: {
+        priceCalendar: false,
+        nativeMatrix: false,
+        reservableSearch: false,
+        bookingLinks: false,
+      },
+      search: async () => {
+        throw new Error("Primary failed");
+      },
+    };
+
+    const fallbackSuccess: FlightProvider = {
+      id: "fallback-ok",
+      label: "Fallback",
+      bookable: false,
+      capabilities: {
+        priceCalendar: false,
+        nativeMatrix: false,
+        reservableSearch: false,
+        bookingLinks: false,
+      },
+      search: async () => [
+        {
+          id: "f-fb",
+          provider: "fallback-ok",
+          price: 900,
+          currency: "USD",
+          outbound: { carrier: "IB", durationMinutes: 700, stops: 0, segments: [] },
+          inbound: null,
+          bookable: false,
+          ignavId: "",
+          bookingUrl: "",
+        },
+      ],
+    };
+
+    const hybrid = withReferenceFallback(primaryFail, fallbackSuccess);
+    const results = await hybrid.search(dummyParams);
+    expect(results).toHaveLength(1);
+    expect(results[0].id).toBe("f-fb");
+  });
+});

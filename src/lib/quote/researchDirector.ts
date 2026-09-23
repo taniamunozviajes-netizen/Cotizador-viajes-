@@ -23,6 +23,8 @@ import { AIRPORT_CITY, buildResearchPool, type PooledItinerary, type ResearchPoo
 import type { QuoteIntent } from "./session";
 import type { PreferenceProfile } from "@/lib/scoring/types";
 import { ResearchBudget, type BudgetSnapshot } from "./researchBudget";
+import { STRATEGIES } from "./strategies/registry";
+import { classifyMagnitude, type StrategyContext, type StrategyOutcome } from "./strategies/types";
 
 export type ResearchLever = "baseline" | "pos-sweep" | "widen-dates" | "alt-airports" | "relax-filters";
 
@@ -60,15 +62,12 @@ export interface ResearchStep {
   rationale?: string;
 }
 
-/** Resumen SIN precios de una palanca ya corrida (para que la IA elija la próxima). */
-export interface LeverOutcome {
-  lever: ResearchLever;
-  note: string;
-  /** Itinerarios confirmados que aportó (conteo, no precios). */
-  foundConfirmed: number;
-  /** ¿Mejoró el objetivo (nuevo destino con campeón o alguno más barato)? */
-  improved: boolean;
-}
+/**
+ * Resumen SIN precios de una palanca ya corrida (para que la IA elija la próxima).
+ * F4: alias de `StrategyOutcome`, que además trae la MAGNITUD relativa de la mejora
+ * ("slight"/"notable"/"large") — categoría, nunca el precio crudo.
+ */
+export type LeverOutcome = StrategyOutcome;
 
 /** Contexto que ve la IA para elegir la próxima palanca (Fase 3). SIN precios. */
 export interface NextMoveContext {
@@ -205,62 +204,30 @@ export function buildLadder(
   const origins = intent.route?.origins ?? [];
   const destinations = (intent.route?.destinations ?? []).slice(0, maxDestinations);
   const neighbors = opts.neighbors ?? defaultNeighbors();
-  const calls = 8; // MONTH_TOP_K por movida (estimación de verificación reservable)
   const moves: DirectorMove[] = [];
   if (origins.length === 0 || destinations.length === 0 || !intent.dateWindow?.start) return moves;
 
-  const base = (lever: ResearchLever, destination: string, ovIntent: QuoteIntent, market: string, note: string): DirectorMove => ({
-    lever, destination, intent: ovIntent, market, estimatedCalls: calls, providerKey: "ignav", note,
-  });
+  // F4: las palancas viven en el registro de estrategias y cada una declara su
+  // costo real en llamadas (fix H4: antes todas costaban 8, plano). multi-market
+  // queda fuera del ladder base: es F5, sobre el campeón ya elegido.
+  const altMarkets =
+    opts.posSweepEnabled && opts.posMarket && opts.posMarket !== agencyMarket ? [opts.posMarket] : [];
 
-  // 1) baseline
-  for (const d of destinations) {
-    moves.push(base("baseline", d, subIntent(intent, origins, d), agencyMarket, `Baseline ${d}: todos los proveedores, ventana×noches`));
-  }
-
-  // 2) pos-sweep (pendiente de spike; off por defecto)
-  if (opts.posSweepEnabled && opts.posMarket && opts.posMarket !== agencyMarket) {
-    for (const d of destinations) {
-      moves.push(base("pos-sweep", d, subIntent(intent, origins, d), opts.posMarket, `POS ${opts.posMarket} ${d}: otro punto de venta`));
-    }
-  }
-
-  // 3) widen-dates
-  const dw = intent.dateWindow;
-  const nr = intent.nightsRange;
-  if (dw && nr) {
-    const widened: Partial<QuoteIntent> = {
-      dateWindow: { start: dw.start, windowDays: Math.min(60, (dw.windowDays ?? 30) + 14) },
-      nightsRange: { min: Math.max(1, nr.min - 1), max: nr.max + 2 },
-    };
-    for (const d of destinations) {
-      moves.push(base("widen-dates", d, subIntent(intent, origins, d, widened), agencyMarket, `Ampliar fechas ${d}: +14 días ventana, noches ${widened.nightsRange!.min}-${widened.nightsRange!.max}`));
-    }
-  }
-
-  // 4) alt-airports (orígenes vecinos)
-  const altOrigins = Array.from(new Set(origins.flatMap((o) => neighbors[o.toUpperCase()] ?? [])));
-  if (altOrigins.length) {
-    const combined = Array.from(new Set([...origins.map((o) => o.toUpperCase()), ...altOrigins]));
-    for (const d of destinations) {
-      moves.push(base("alt-airports", d, subIntent(intent, combined, d), agencyMarket, `Aeropuertos alternativos ${d}: ${altOrigins.join("/")}`));
-    }
-  }
-
-  // 5) relax-filters (aflojar BLANDOS, mantener duros: presupuesto, maxStops)
-  const k = intent.preferences?.constraints;
-  const hasSoft = k && (k.noOvernight || k.noSelfTransfer || typeof k.maxLayoverHours === "number");
-  if (intent.preferences && hasSoft) {
-    const relaxed: PreferenceProfile = {
-      weights: intent.preferences.weights,
-      constraints: {
-        budgetUsdMax: k?.budgetUsdMax ?? null,
-        maxStops: k?.maxStops ?? null,
-        // blandos removidos
-      },
-    };
-    for (const d of destinations) {
-      moves.push(base("relax-filters", d, subIntent(intent, origins, d, { preferences: relaxed }), agencyMarket, `Aflojar filtros blandos ${d} (mantiene presupuesto/escalas)`));
+  for (const strategy of STRATEGIES) {
+    if (strategy.id === "multi-market") continue;
+    for (const destination of destinations) {
+      const ctx: StrategyContext = { intent, origins, destination, agencyMarket, neighbors, altMarkets };
+      if (!strategy.applies(ctx)) continue;
+      const plan = strategy.plan(ctx);
+      moves.push({
+        lever: strategy.id as ResearchLever,
+        destination,
+        intent: plan.intent,
+        market: plan.market,
+        estimatedCalls: strategy.estimateCost(ctx),
+        providerKey: strategy.providerKey,
+        note: plan.note,
+      });
     }
   }
 
@@ -272,6 +239,23 @@ function objectiveOf(pool: ResearchPoolResult): Record<string, number> {
   const out: Record<string, number> = {};
   for (const c of pool.champions) out[c.destination] = c.scored.candidate.priceUsd;
   return out;
+}
+
+/**
+ * Suma del objetivo, solo sobre los destinos que YA estaban (`ref`). Sumar destinos
+ * nuevos inflaría el total y leería como "empeoró"; la magnitud se mide sobre lo
+ * comparable. null si algún destino de referencia todavía no tiene campeón.
+ */
+function totalOf(objective: Record<string, number>, ref = objective): number | null {
+  const keys = Object.keys(ref);
+  if (keys.length === 0) return null;
+  let sum = 0;
+  for (const k of keys) {
+    const v = objective[k];
+    if (v === undefined) return null;
+    sum += v;
+  }
+  return sum;
 }
 
 /** ¿La movida MEJORÓ el objetivo? Nuevo destino con campeón, o un destino más barato. */
@@ -441,25 +425,31 @@ export async function runResearchDirector(
       run.add(lever);
       const before = objectiveOf(pool);
       const foundBefore = pool.pool.length;
+      // Outcome de la palanca: conteo + si mejoró + CUÁNTO (categoría, no precio).
+      const outcome = (note: string): StrategyOutcome => {
+        const after = objectiveOf(pool);
+        return {
+          strategy: lever,
+          note,
+          foundConfirmed: pool.pool.length - foundBefore,
+          improved: improved(before, after),
+          magnitude: classifyMagnitude(totalOf(before), totalOf(after, before)),
+        };
+      };
       for (const move of movesByLever.get(lever) ?? []) {
         const r = await execMove(move, rationale);
         if (r === "stop-budget") {
           stoppedBy = "budget";
-          history.push({ lever, note: move.note, foundConfirmed: pool.pool.length - foundBefore, improved: improved(before, objectiveOf(pool)) });
+          history.push(outcome(move.note));
           return "stop";
         }
         if (r === "stop-plateau") {
           stoppedBy = "plateau";
-          history.push({ lever, note: move.note, foundConfirmed: pool.pool.length - foundBefore, improved: improved(before, objectiveOf(pool)) });
+          history.push(outcome(move.note));
           return "stop";
         }
       }
-      history.push({
-        lever,
-        note: movesByLever.get(lever)?.[0]?.note ?? lever,
-        foundConfirmed: pool.pool.length - foundBefore,
-        improved: improved(before, objectiveOf(pool)),
-      });
+      history.push(outcome(movesByLever.get(lever)?.[0]?.note ?? lever));
       return "ok";
     };
 

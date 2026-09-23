@@ -216,6 +216,10 @@ export const apifyGoogleFlightsProvider: FlightProvider = {
     nativeMatrix: false,
     reservableSearch: false,
     bookingLinks: false,
+    posGranularity: "country",
+    separatesCurrencyFromMarket: true,
+    preferenceOrder: 7,
+    costPerCallUsd: 0.001,
   },
 
   async search(params: FlightSearchParams): Promise<FlightResult[]> {

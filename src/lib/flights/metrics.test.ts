@@ -69,4 +69,15 @@ describe("metrics — circuit breaker", () => {
     expect(isCircuitOpen("gflights", t + 4)).toBe(false);
     expect(providerMetric("gflights", t + 4).health).toBe("yellow");
   });
+
+  it("empty persistente (EMPTY_THRESHOLD veces) abre el circuito", () => {
+    const t = 10_000;
+    for (let i = 0; i < 5; i++) {
+      recordProviderCall("gflights", "empty", 150, null, t + i);
+    }
+    expect(isCircuitOpen("gflights", t + 5)).toBe(true);
+    const m = providerMetric("gflights", t + 5);
+    expect(m.health).toBe("red");
+    expect(m.circuitCooldownMs).toBeGreaterThan(0);
+  });
 });

@@ -105,6 +105,9 @@ function normalizeLeg(raw: unknown): FlightLeg | null {
  */
 export function mapGflightsItems(raw: unknown, params: FlightSearchParams): FlightResult[] {
   const root = raw as Record<string, unknown>;
+  if (root?.error) {
+    throw new ApiError("gflights_error", `Error del sidecar de Google Flights: ${String(root.error)}`);
+  }
   const list = (root?.itineraries ?? root?.results ?? []) as Array<Record<string, unknown>>;
   if (!Array.isArray(list)) return [];
 
@@ -166,6 +169,11 @@ export const gflightsProvider: FlightProvider = {
     nativeMatrix: true,
     reservableSearch: false,
     bookingLinks: true,
+    posGranularity: "country",
+    separatesCurrencyFromMarket: true,
+    preferenceOrder: 3,
+    structures: ["round-trip", "one-way"],
+    costPerCallUsd: 0,
   },
 
   async search(params: FlightSearchParams): Promise<FlightResult[]> {

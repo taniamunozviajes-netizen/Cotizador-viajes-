@@ -12,6 +12,7 @@
 
 import { cachedPersistent } from "@/lib/persistentCache";
 import { flightCacheKey } from "./request";
+import { withAnnotations } from "./annotate";
 import { tryDateSource, type SourceAttempt } from "./dateSearchOrchestrator";
 import type { FlightSearcher } from "./cheapest";
 import type { FlightCalendarResult } from "./calendar";
@@ -20,19 +21,20 @@ import type { DiscoveryGrid } from "./discovery";
 import type { FlightProvider, FlightSearchParams } from "./types";
 
 /**
- * Envuelve un provider como searcher cacheado. Clave = `${providerId}|${búsqueda}`,
- * para que dos providers distintos no colisionen sobre la misma ruta+fecha.
- * (Antes duplicado en calendar/discovery; matrix usaba una variante solo-Ignav.)
+ * Envuelve un provider como searcher cacheado con anotaciones centrales garantizadas.
+ * Clave = `${providerId}|${búsqueda}`, para que dos providers distintos no colisionen
+ * sobre la misma ruta+fecha. (Fix H3: garantiza withAnnotations en calendar/matrix/discovery).
  *
  * Fase 1: usa el cache PERSISTENTE (memoria → disco) para que las verificaciones
  * caras de Ignav sobrevivan reinicios del server y no se re-gasten. El TTL sigue
  * siendo el de la agencia; a nivel de proceso el comportamiento es idéntico.
  */
 export function cachedSearcher(provider: FlightProvider, ttlMs: number): FlightSearcher {
+  const annotated = withAnnotations(provider);
   return {
     search(params: FlightSearchParams) {
       return cachedPersistent(`${provider.id}|${flightCacheKey(params)}`, ttlMs, () =>
-        provider.search(params),
+        annotated.search(params),
       );
     },
   };

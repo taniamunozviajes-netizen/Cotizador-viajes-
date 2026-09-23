@@ -42,7 +42,7 @@ const SYSTEM_PROMPT = [
 function buildUserPrompt(ctx: NextMoveContext): string {
   const avail = ctx.availableLevers.map((l) => `${l} (${LEVER_HELP[l]})`).join("; ");
   const hist = ctx.history
-    .map((h) => `${h.lever}: ${h.improved ? "mejoró" : "sin mejora"}, ${h.foundConfirmed} confirmados`)
+    .map((h) => `${h.strategy}: ${h.improved ? "mejoró" : "sin mejora"}, ${h.foundConfirmed} confirmados`)
     .join(" | ");
   return [
     `Destinos: ${ctx.destinations.join(", ") || "(varios)"}`,

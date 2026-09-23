@@ -29,6 +29,12 @@ const MARKET_TO_SALES_CITY: Record<string, string> = {
   FR: "PAR",
   IT: "ROM",
   DE: "BER",
+  PT: "LIS",
+  NL: "AMS",
+  CA: "YTO",
+  CH: "ZRH",
+  JP: "TYO",
+  AU: "SYD",
 };
 
 /**
@@ -41,15 +47,18 @@ export function marketToSalesCity(market: string | undefined | null): string | u
 }
 
 /**
- * Resuelve el salesCity efectivo para itamx: un override manual (env/panel) tiene
- * prioridad; si no hay, se deriva del `market` del selector de región. Así, elegir
- * "Estados Unidos (USD)" en el form hace que ITA Matrix cotice en POS de EE.UU.
+ * Resuelve el salesCity efectivo para itamx.
+ * Precedencia invertida (Fase F3): si el request trae `market` explícito mapeado,
+ * ese gana para que comparaciones A/B de mercados devuelvan dos POS distintos.
+ * El override configurado (env/panel) aplica cuando no hay market o no está mapeado.
  */
 export function resolveSalesCity(
   configured: string | undefined | null,
   market: string | undefined | null,
 ): string | undefined {
+  const fromMarket = marketToSalesCity(market);
+  if (fromMarket) return fromMarket;
   const manual = configured?.trim();
   if (manual) return manual;
-  return marketToSalesCity(market);
+  return undefined;
 }

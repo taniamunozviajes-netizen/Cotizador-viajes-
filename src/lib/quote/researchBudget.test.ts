@@ -62,6 +62,28 @@ describe("ResearchBudget — tiempo de reloj", () => {
   });
 });
 
+describe("ResearchBudget — gasto monetario (maxSpendUsd)", () => {
+  it("frena cuando el gasto acumulado excede maxSpendUsd", () => {
+    const b = new ResearchBudget({
+      maxCallsByProvider: { ignav: 100 },
+      maxWallClockMs: 10_000,
+      maxDestinations: 3,
+      maxSpendUsd: 0.01,
+      costPerCallUsd: { ignav: 0.002 },
+    });
+
+    expect(b.canAfford("ignav", 4)).toBe(true); // 4 * 0.002 = 0.008 <= 0.01
+    b.spend("ignav", 4);
+    expect(b.totalSpendUsd()).toBe(0.008);
+
+    expect(b.canAfford("ignav", 2)).toBe(false); // 0.008 + 0.004 = 0.012 > 0.01
+    expect(b.canAfford("ignav", 1)).toBe(true); // 0.008 + 0.002 = 0.010 <= 0.01
+
+    const snap = b.snapshot();
+    expect(snap.spendUsd).toBe(0.008);
+  });
+});
+
 describe("ResearchBudget — destinos", () => {
   it("destinationsAllowed refleja el límite", () => {
     const b = new ResearchBudget({ maxCallsByProvider: {}, maxWallClockMs: 10_000, maxDestinations: 2 });

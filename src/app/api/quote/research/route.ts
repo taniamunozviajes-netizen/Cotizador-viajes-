@@ -38,23 +38,52 @@ import type { ResearchStep } from "@/lib/quote/researchDirector";
 import { researchMetricsStore } from "@/lib/quote/researchMetrics";
 import type { QuoteIntent } from "@/lib/quote/session";
 
+const weightsSchema = z
+  .object({
+    price: z.number().min(0).finite(),
+    duration: z.number().min(0).finite(),
+    stops: z.number().min(0).finite(),
+    schedule: z.number().min(0).finite(),
+    hotel: z.number().min(0).finite().optional(),
+  })
+  .partial();
+
+const constraintsSchema = z
+  .object({
+    maxStops: z.number().int().min(0).nullable().optional(),
+    maxLayoverHours: z.number().min(0).nullable().optional(),
+    budgetUsdMax: z.number().min(0).nullable().optional(),
+    noSelfTransfer: z.boolean().optional(),
+    noOvernight: z.boolean().optional(),
+    excludeDepartureWeekdays: z.array(z.number().int().min(0).max(6)).optional(),
+    excludeReturnWeekdays: z.array(z.number().int().min(0).max(6)).optional(),
+  })
+  .optional();
+
+const preferencesSchema = z
+  .object({
+    weights: weightsSchema.optional(),
+    constraints: constraintsSchema,
+  })
+  .optional();
+
 /** Body: la intención confirmada (misma forma que arma TripBrief). */
 const bodySchema = z.object({
   intent: z.object({
     route: z
       .object({ origins: z.array(z.string()), destinations: z.array(z.string()) })
       .optional(),
-    dateWindow: z.object({ start: z.string(), windowDays: z.number() }).optional(),
-    nightsRange: z.object({ min: z.number(), max: z.number() }).optional(),
+    dateWindow: z.object({ start: z.string(), windowDays: z.number().int().positive() }).optional(),
+    nightsRange: z.object({ min: z.number().int().min(0), max: z.number().int().min(0) }).optional(),
     passengers: z
       .object({
-        adults: z.number(),
-        children: z.number(),
-        infantsInSeat: z.number(),
-        infantsOnLap: z.number(),
+        adults: z.number().int().min(1),
+        children: z.number().int().min(0),
+        infantsInSeat: z.number().int().min(0),
+        infantsOnLap: z.number().int().min(0),
       })
       .optional(),
-    preferences: z.any().optional(),
+    preferences: preferencesSchema,
   }),
 });
 

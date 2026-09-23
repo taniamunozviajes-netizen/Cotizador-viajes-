@@ -17,9 +17,16 @@ describe("marketToSalesCity", () => {
 });
 
 describe("resolveSalesCity", () => {
-  it("prioriza el override manual (env/panel) sobre el market", () => {
-    expect(resolveSalesCity("LAX", "AR")).toBe("LAX");
-    expect(resolveSalesCity("  NYC  ", "AR")).toBe("NYC");
+  it("prioriza el market explícito del request sobre el override (A/B sin falso negativo)", () => {
+    // Con override configurado como "LAX", pedidos con market "AR" y "US" dan sus POS respectivos
+    expect(resolveSalesCity("LAX", "AR")).toBe("BUE");
+    expect(resolveSalesCity("LAX", "US")).toBe("NYC");
+  });
+
+  it("aplica el override configurado cuando no hay market o el país no está mapeado", () => {
+    expect(resolveSalesCity("LAX", undefined)).toBe("LAX");
+    expect(resolveSalesCity("  NYC  ", "")).toBe("NYC");
+    expect(resolveSalesCity("LAX", "ZZ")).toBe("LAX");
   });
 
   it("deriva del market cuando no hay override", () => {

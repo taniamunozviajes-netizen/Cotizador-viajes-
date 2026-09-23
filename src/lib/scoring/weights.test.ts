@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_WEIGHTS, resolveWeights } from "./weights";
+import { DEFAULT_WEIGHTS, FASTEST_WEIGHTS, resolveWeights } from "./weights";
+
+describe("FASTEST_WEIGHTS", () => {
+  it("suma 100 como los demás perfiles", () => {
+    const total =
+      FASTEST_WEIGHTS.price +
+      FASTEST_WEIGHTS.duration +
+      FASTEST_WEIGHTS.stops +
+      FASTEST_WEIGHTS.schedule +
+      FASTEST_WEIGHTS.hotel;
+    expect(total).toBe(100);
+  });
+
+  it("pesa la duración por encima del precio (perfil más rápido)", () => {
+    expect(FASTEST_WEIGHTS.duration).toBeGreaterThan(FASTEST_WEIGHTS.price);
+  });
+});
 
 describe("resolveWeights", () => {
   it("sin override devuelve el default", () => {

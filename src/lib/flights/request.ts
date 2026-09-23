@@ -56,11 +56,46 @@ export const flightSearchSchema = z.object({
 
 export type FlightSearchInput = z.infer<typeof flightSearchSchema>;
 
-/** Convierte el input validado en FlightSearchParams, aplicando defaults de agencia. */
+const MARKET_DEFAULT_CURRENCY: Record<string, string> = {
+  AR: "ARS",
+  ES: "EUR",
+  FR: "EUR",
+  IT: "EUR",
+  DE: "EUR",
+  PT: "EUR",
+  NL: "EUR",
+  GB: "GBP",
+  BR: "BRL",
+  CL: "CLP",
+  MX: "MXN",
+  CO: "COP",
+  UY: "UYU",
+  PE: "PEN",
+  US: "USD",
+};
+
+/** Moneda esperada por defecto para un mercado (cuando el provider acopla mercado y moneda). */
+export function marketCurrency(market?: string | null): string {
+  if (!market) return "USD";
+  return MARKET_DEFAULT_CURRENCY[market.trim().toUpperCase()] ?? "USD";
+}
+
+/** Convierte el input validado en FlightSearchParams, aplicando defaults de agencia y validando coherencia. */
 export function paramsFromInput(
   input: FlightSearchInput,
   agency: ReturnType<typeof agencyConfig>,
+  options?: { separatesCurrencyFromMarket?: boolean },
 ): FlightSearchParams {
+  const market = input.market ?? agency.defaultMarket;
+  let currency = input.currency ?? agency.defaultCurrency;
+
+  if (options?.separatesCurrencyFromMarket === false) {
+    const derived = marketCurrency(market);
+    if (input.currency && input.currency.toUpperCase() !== derived) {
+      currency = derived;
+    }
+  }
+
   return {
     origin: input.origin,
     destination: input.destination,
@@ -74,8 +109,8 @@ export function paramsFromInput(
     maxStops: input.maxStops ?? null,
     maxPrice: input.maxPrice ?? null,
     allowSelfTransfer: input.allowSelfTransfer,
-    market: input.market ?? agency.defaultMarket,
-    currency: input.currency ?? agency.defaultCurrency,
+    market,
+    currency,
   };
 }
 

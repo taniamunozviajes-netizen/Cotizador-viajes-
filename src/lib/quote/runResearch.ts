@@ -79,11 +79,13 @@ function confirmedFromGrid(
   const out: PooledItinerary[] = [];
   for (const c of grid.cells) {
     if (c.confidence !== "confirmed" || c.priceUsd == null) continue;
+    const src = c.source ?? source;
+    const cellKey = `${destination}|${origin}|${c.departureDate}|${c.nights}|${src}`;
     out.push({
       destination,
-      signature: `${destination}|${origin}|${c.departureDate}|${c.nights}|${c.source ?? source}`,
+      signature: cellKey,
       candidate: {
-        id: `${destination}|${origin}|${c.departureDate}|${c.nights}`,
+        id: cellKey,
         priceUsd: c.priceUsd,
         durationMinutes: c.durationMinutes ?? null,
         stops: c.stops ?? 0,

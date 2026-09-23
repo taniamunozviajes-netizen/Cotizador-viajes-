@@ -175,6 +175,10 @@ export const liteApiFlightsProvider: FlightProvider = {
     nativeMatrix: false,
     reservableSearch: true,
     bookingLinks: false,
+    posGranularity: "country",
+    separatesCurrencyFromMarket: true,
+    preferenceOrder: 2,
+    structures: ["round-trip", "one-way", "multi-city"],
     // La API SÍ soporta matriz nativa; solo falta habilitar el add-on en la cuenta.
     supportedNotEnabled: { nativeMatrix: true },
   },

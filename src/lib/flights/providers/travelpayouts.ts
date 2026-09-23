@@ -18,7 +18,7 @@ import { travelpayoutsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
 import { shiftDate } from "../cheapest";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
-import type { FlightResult, FlightSearchParams } from "../types";
+import type { FlightProvider, FlightResult, FlightSearchParams } from "../types";
 
 interface TpEntry {
   price?: number;
@@ -177,3 +177,24 @@ export async function travelpayoutsCalendar(
     baseDate: start,
   };
 }
+
+export const travelpayoutsProvider: FlightProvider = {
+  id: "travelpayouts",
+  label: "Travelpayouts",
+  bookable: false,
+  capabilities: {
+    priceCalendar: true,
+    nativeMatrix: false,
+    reservableSearch: false,
+    bookingLinks: false,
+    posGranularity: "none",
+    separatesCurrencyFromMarket: true,
+    preferenceOrder: 6,
+  },
+  async search(params: FlightSearchParams): Promise<FlightResult[]> {
+    const cal = await travelpayoutsCalendar(params, 1);
+    const first = cal.days[0]?.result;
+    return first ? [first] : [];
+  },
+};
+

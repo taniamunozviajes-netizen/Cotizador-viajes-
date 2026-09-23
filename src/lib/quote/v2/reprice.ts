@@ -12,27 +12,26 @@
 import type { FlightLeg, FlightResult } from "@/lib/flights/types";
 import type { HotelRate } from "@/lib/hotels/types";
 import { legEndpoints } from "@/lib/flights/format";
+import { flightItineraryKey, isSameItinerary, isSameProduct } from "@/lib/flights/identity";
 import { itemFromFlight, itemFromHotel } from "./items";
 import type { Pax, QuoteActionV2, QuoteItem } from "./types";
 
-/** Firma de un tramo: aerolínea + número + salida de cada segmento. */
-function legSignature(leg: FlightLeg | null): string {
-  if (!leg) return "-";
-  return leg.segments
-    .map((s) => `${s.carrier}${s.flightNumber ?? ""}@${s.from}${s.departsAt.slice(0, 16)}`)
-    .join(">");
-}
-
-/** Firma del itinerario completo (ida + vuelta). */
+/** Firma del itinerario completo (delegada a identity). */
 export function flightSignature(f: FlightResult): string {
-  return `${legSignature(f.outbound)}|${legSignature(f.inbound)}`;
+  return flightItineraryKey(f);
 }
 
-/** El mismo itinerario entre los candidatos (prefiere el mismo proveedor), o null. */
+/** El mismo itinerario entre los candidatos (prefiere el mismo proveedor y producto), o null. */
 export function matchFlight(original: FlightResult, candidates: FlightResult[]): FlightResult | null {
-  const sig = flightSignature(original);
-  const same = candidates.filter((c) => flightSignature(c) === sig);
-  return same.find((c) => c.provider === original.provider) ?? same[0] ?? null;
+  const same = candidates.filter((c) => isSameItinerary(original, c));
+  const sameProd = same.filter((c) => isSameProduct(original, c));
+  return (
+    sameProd.find((c) => c.provider === original.provider) ??
+    same.find((c) => c.provider === original.provider) ??
+    sameProd[0] ??
+    same[0] ??
+    null
+  );
 }
 
 /**
@@ -49,6 +48,8 @@ export function matchHotel(original: HotelRate, candidates: HotelRate[]): HotelR
   );
 }
 
+import { buildVerifySearchParams } from "@/lib/flights/verify";
+
 /** ¿Se puede re-cotizar? Vuelos reservables con snapshot; hoteles con su búsqueda. */
 export function canReprice(item: QuoteItem): boolean {
   if (item.kind === "flight") return Boolean(item.ref?.flight?.bookable);
@@ -56,26 +57,24 @@ export function canReprice(item: QuoteItem): boolean {
   return false;
 }
 
-/** Cuerpo para `/api/flights` que vuelve a buscar exactamente ese itinerario. */
+/** Cuerpo para `/api/flights` que vuelve a buscar exactamente ese itinerario (delega a verify). */
 export function flightRepriceBody(item: QuoteItem, pax: Pax) {
   const f = item.ref?.flight;
   if (!f) return null;
-  const out = legEndpoints(f.outbound);
-  const start = f.outbound.segments[0]?.departsAt.slice(0, 10);
-  const end = f.inbound?.segments[0]?.departsAt.slice(0, 10);
-  if (!out.from || !out.to || !start) return null;
+  const p = buildVerifySearchParams(f, pax, f.provenance?.market);
+  if (!p) return null;
   return {
-    origins: out.from,
-    destinations: out.to,
-    departureDate: start,
-    returnDate: end || undefined,
+    origins: p.origin,
+    destinations: p.destination,
+    departureDate: p.departureDate,
+    returnDate: p.returnDate || undefined,
     flexOutDays: 0,
     flexReturnDays: 0,
-    adults: pax.adults,
-    children: pax.children,
-    infantsInSeat: pax.infantsInSeat,
-    infantsOnLap: pax.infantsOnLap,
-    cabinClass: f.cabinClass ?? "economy",
+    adults: p.adults,
+    children: p.children,
+    infantsInSeat: p.infantsInSeat,
+    infantsOnLap: p.infantsOnLap,
+    cabinClass: p.cabinClass,
     providers: [f.provider],
   };
 }

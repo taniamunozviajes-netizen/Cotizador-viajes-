@@ -15,6 +15,7 @@
 
 import type { FlightSearcher } from "./cheapest";
 import { shiftDate } from "./cheapest";
+import { offerKey } from "./identity";
 import type { CabinClass, FlightResult, FlightSearchParams } from "./types";
 
 export interface MultiSearchParams {
@@ -55,18 +56,12 @@ export interface MultiSearchResult {
 export const DEFAULT_COMBO_CAP = 60;
 
 /**
- * Firma de itinerario para deduplicar. Incluye el proveedor, así que NUNCA se
- * fusionan resultados de proveedores distintos (un mismo vuelo puede aparecer en
- * Ignav como reservable y en itamx como referencia: se conservan ambos).
+ * Firma de itinerario para deduplicar basada en offerKey. Incluye el proveedor,
+ * así que NUNCA se fusionan resultados de proveedores distintos (un mismo vuelo
+ * puede aparecer en Ignav como reservable y en itamx como referencia: se conservan ambos).
  */
 export function itinerarySignature(r: FlightResult): string {
-  const legSig = (leg: FlightResult["outbound"] | null): string =>
-    leg
-      ? leg.segments
-          .map((s) => `${s.from}>${s.to}@${s.departsAt}#${s.flightNumber ?? s.carrier}`)
-          .join("~")
-      : "";
-  return `${r.provider}::${legSig(r.outbound)}::${legSig(r.inbound)}`;
+  return offerKey(r);
 }
 
 /**

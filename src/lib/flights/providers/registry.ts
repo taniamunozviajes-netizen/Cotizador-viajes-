@@ -5,13 +5,14 @@
 
 import { flightsProviders, searchApiConfig } from "@/lib/config";
 import { withAnnotations } from "../annotate";
-import type { FlightProvider, FlightResult, FlightSearchParams } from "../types";
+import type { FlightCapabilities, FlightProvider, FlightResult, FlightSearchParams } from "../types";
 import { ignavProvider } from "./ignav";
 import { itamxProvider } from "./itamx";
 import { apifyGoogleFlightsProvider } from "./apify";
 import { gflightsProvider } from "./gflights";
 import { searchApiProvider } from "./searchapi";
 import { liteApiFlightsProvider } from "./liteapi";
+import { travelpayoutsProvider } from "./travelpayouts";
 
 const ALL: Record<string, FlightProvider> = {
   ignav: ignavProvider,
@@ -20,6 +21,7 @@ const ALL: Record<string, FlightProvider> = {
   gflights: gflightsProvider,
   searchapi: searchApiProvider,
   "apify-gflights": apifyGoogleFlightsProvider,
+  travelpayouts: travelpayoutsProvider,
 };
 
 /** Devuelve un proveedor por id (o undefined si no existe), con anotación central. */
@@ -45,12 +47,13 @@ export function withReferenceFallback(
       try {
         const res = await primary.search(params);
         if (res.length > 0) return res;
-      } catch {
-        // primario caído → intentar el fallback
+      } catch (err) {
+        console.warn(`[withReferenceFallback] Falló proveedor primario ${primary.id}:`, err);
       }
       try {
         return await fallback.search(params);
-      } catch {
+      } catch (err) {
+        console.warn(`[withReferenceFallback] Falló fallback ${fallback.id}:`, err);
         return [];
       }
     },
@@ -90,4 +93,17 @@ export function enabledFlightProviders(): FlightProvider[] {
 /** Solo los proveedores reservables habilitados (para cheapest/calendar). */
 export function bookableProviders(): FlightProvider[] {
   return enabledFlightProviders().filter((p) => p.bookable);
+}
+
+/**
+ * Devuelve todos los proveedores habilitados que soportan una capability dada,
+ * ordenados por su preferenceOrder declarado (menor orden = más prioritario).
+ */
+export function providersWith(capability: keyof FlightCapabilities): FlightProvider[] {
+  return enabledFlightProviders()
+    .filter((p) => Boolean(p.capabilities[capability]))
+    .sort(
+      (a, b) =>
+        (a.capabilities.preferenceOrder ?? 99) - (b.capabilities.preferenceOrder ?? 99),
+    );
 }

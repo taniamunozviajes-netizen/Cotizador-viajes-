@@ -53,6 +53,27 @@ describe("buildResearchPool — SOLO confirmados", () => {
     expect(r.pool.map((p) => p.candidate.id)).toEqual(["a"]);
     expect(r.byDestination[0].ranking.cheapest?.candidate.id).toBe("a");
   });
+
+  it("descarta ofertas de mercado alternativo no verificadas (regla F2)", () => {
+    const unverifiedAltMarket = {
+      ...it_("alt-1", "MAD", 350, { confidence: "confirmed" }),
+      provenance: {
+        provider: "ignav",
+        market: "ES",
+        pos: { granularity: "country" as const, country: "ES", derived: false, requestedMarket: "ES" },
+        currency: "EUR",
+        fetchedAt: "2026-09-22T00:00:00Z",
+        kind: "sellable" as const,
+        priceType: "search" as const,
+        confidence: "confirmed" as const,
+        usd: { amount: 350, rate: 1, asOf: null, stale: false },
+        warnings: [{ code: "alt-market-unverified" as const, market: "ES" }],
+      },
+    };
+    const r = buildResearchPool([unverifiedAltMarket], profile);
+    expect(r.droppedNotConfirmed).toBe(1);
+    expect(r.pool).toHaveLength(0);
+  });
 });
 
 describe("buildResearchPool — dedupe por firma", () => {

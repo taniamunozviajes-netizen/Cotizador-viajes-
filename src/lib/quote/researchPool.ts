@@ -16,6 +16,7 @@
 
 import { score } from "@/lib/scoring/engine";
 import type { PreferenceProfile, RankingResult, ScoreCandidate, ScoredCandidate } from "@/lib/scoring/types";
+import type { PriceProvenance } from "@/lib/flights/provenance";
 
 /**
  * Metros multi-aeropuerto: colapsan varios IATA a una ciudad canónica para que el
@@ -78,6 +79,8 @@ export interface PooledItinerary {
   /** Firma para deduplicar (la calcula quien llena el pool). */
   signature: string;
   display: ResearchDisplay;
+  /** Procedencia opcional rica con verificación (Fase F2). */
+  provenance?: PriceProvenance;
 }
 
 /** Ranking de un destino + los datos de presentación por id de candidato. */
@@ -171,7 +174,23 @@ export function buildResearchPool(
   profile: PreferenceProfile,
 ): ResearchPoolResult {
   // 1) SOLO confirmados: los estimados nunca se rankean como vendibles.
-  const confirmed = inputs.filter((it) => it.candidate.confidence === "confirmed");
+  // Regla extendida F2: si la oferta provino de mercado alternativo o estructura compuesta,
+  // exige además provenance.verification.status === "confirmed".
+  const confirmed = inputs.filter((it) => {
+    if (it.candidate.confidence !== "confirmed") return false;
+    const prov = it.provenance;
+    if (prov) {
+      const isAltMarket =
+        prov.market &&
+        prov.market !== "AR" &&
+        prov.warnings?.some((w) => w.code === "alt-market-unverified");
+      const isComposed = prov.priceType === "composed";
+      if ((isAltMarket || isComposed) && prov.verification?.status !== "confirmed") {
+        return false;
+      }
+    }
+    return true;
+  });
   const droppedNotConfirmed = inputs.length - confirmed.length;
 
   // 2) Dedupe por firma (conserva el más barato).

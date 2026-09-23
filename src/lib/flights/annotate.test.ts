@@ -61,4 +61,14 @@ describe("annotateResult", () => {
     expect(r.confidence).toBe("estimated");
     expect(r.kind).toBe("reference");
   });
+
+  it("puebla el objeto provenance con el market y datos de USD", () => {
+    const r = annotateResult(base(), true, table, NOW, { market: "ES", requestId: "req-123" });
+    expect(r.provenance).toBeDefined();
+    expect(r.provenance?.market).toBe("ES");
+    expect(r.provenance?.requestId).toBe("req-123");
+    expect(r.provenance?.usd.amount).toBe(1200);
+    expect(r.provenance?.kind).toBe("sellable");
+    expect(r.provenance?.confidence).toBe("confirmed");
+  });
 });

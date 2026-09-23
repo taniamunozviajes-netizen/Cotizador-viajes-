@@ -77,12 +77,6 @@ export function gflightsConfig() {
     // URL del sidecar de gflights (modo HTTP). Ej. http://127.0.0.1:8791
     baseUrl: str("GFLIGHTS_BASE_URL", "http://127.0.0.1:8791"),
     useMock: bool("GFLIGHTS_USE_MOCK", false),
-    // Si fli viene VACÍO (muro anti-bot de Google) o el sidecar falla, caer a
-    // Apify (scraper pago) como segunda opinión de Google Flights. Best-effort:
-    // solo si Apify está usable (APIFY_TOKEN o mock). Default: DESACTIVADO
-    // (Tanda 0 plan pre-IA): Apify es síncrono/pago y causaba latencia y costo
-    // invisible. El fallback de Google Flights pasa a searchapi (ver Tanda 2).
-    apifyFallback: bool("GFLIGHTS_APIFY_FALLBACK", false),
   };
 }
 

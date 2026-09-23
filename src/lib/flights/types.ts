@@ -1,6 +1,7 @@
 /** Tipos del dominio de vuelos (multi-proveedor: Ignav + fuentes de referencia). */
 
 import type { PriceBreakdown } from "@/lib/pricing/markup";
+import type { PriceProvenance } from "./provenance";
 
 export type CabinClass = "economy" | "premium_economy" | "business" | "first";
 
@@ -30,6 +31,8 @@ export interface FlightSearchParams {
   market: string;
   /** Moneda de cotización, ej. "USD". */
   currency: string;
+  /** ID de correlación de la solicitud para trazabilidad/auditoría. */
+  requestId?: string;
 }
 
 /** Un segmento de vuelo (un tramo operado por un vuelo concreto). */
@@ -114,29 +117,29 @@ export interface FlightResult {
    */
   bookingUrl: string;
 
-  // --- Procedencia + normalización a USD (Fase F0, IA-ready) -----------------
-  // Todos OPCIONALES: los puebla el decorador central del registry
-  // (`withAnnotations`) sobre CUALQUIER resultado, sin tocar cada provider.
-  /** Momento en que se obtuvo el dato (ISO). Frescura para la IA. */
-  fetchedAt?: string;
+  // --- Procedencia + normalización a USD (Fase F1) --------------------------
   /**
-   * Confiabilidad del precio:
-   *  - "confirmed": precio VENDIBLE real de una fuente reservable (Ignav/LiteAPI).
-   *  - "estimated": precio de REFERENCIA (itamx/gflights/searchapi): orientativo,
-   *    no vendible. El estimado de ITA suele estar arriba de la tarifa real.
+   * Objeto de procedencia rica: origen, mercado, POS, USD normalizado,
+   * verificación y advertencias.
    */
+  provenance?: PriceProvenance;
+
+  // Campos planos como espejo por compatibilidad retroactiva durante F1-F2.
+  /** @deprecated Usar `provenance.fetchedAt` */
+  fetchedAt?: string;
+  /** @deprecated Usar `provenance.confidence` */
   confidence?: "estimated" | "confirmed";
-  /** Naturaleza del ítem: "sellable" (entra a cotización) | "reference" (comparar). */
+  /** @deprecated Usar `provenance.kind` */
   kind?: "sellable" | "reference";
-  /** Precio normalizado a USD (base del sistema para comparar/scorear/rankear). */
+  /** @deprecated Usar `provenance.usd.amount` */
   priceUsd?: number | null;
-  /** Tasa usada (USD por unidad de `currency`), o null si no se pudo convertir. */
+  /** @deprecated Usar `provenance.usd.rate` */
   fxRate?: number | null;
-  /** Fecha de la tasa FX usada (ISO), o null. */
+  /** @deprecated Usar `provenance.usd.asOf` */
   fxAsOf?: string | null;
-  /** true si la tasa FX usada está vieja (> umbral). */
+  /** @deprecated Usar `provenance.usd.stale` */
   fxStale?: boolean;
-  /** Moneda original antes de normalizar (si `currency` != USD). */
+  /** @deprecated Usar `provenance.usd.normalizedFrom` */
   currencyNormalizedFrom?: string;
 }
 
@@ -178,6 +181,20 @@ export interface FlightCapabilities {
   reservableSearch: boolean;
   /** Resuelve links / reserva de un itinerario. */
   bookingLinks: boolean;
+  /** Capacidad de verificar/re-cotizar una oferta puntual de forma acotada. */
+  verifyPrice?: boolean;
+  /** Granularidad de punto de venta: país (ISO-2), ciudad (IATA), o sin soporte de POS */
+  posGranularity?: "country" | "city" | "none";
+  /** Si separa mercado de moneda (ignav=false, itamx/gflights/resto=true) */
+  separatesCurrencyFromMarket?: boolean;
+  /** Mercados soportados explícitamente (undefined = sin restricción declarada) */
+  supportedMarkets?: string[];
+  /** Estructuras de viaje que produce */
+  structures?: Array<"round-trip" | "one-way" | "multi-city" | "hidden-city">;
+  /** Orden de preferencia de la fuente para selección de orquestación */
+  preferenceOrder?: number;
+  /** Costo estimado por llamada en USD */
+  costPerCallUsd?: number;
   /**
    * Capacidades SOPORTADAS por la API pero NO habilitadas hoy (add-on/cuenta/no
    * implementadas). Los booleans de arriba son la capacidad EFECTIVA (lo que

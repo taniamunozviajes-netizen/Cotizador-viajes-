@@ -109,4 +109,29 @@ describe("cachedSearcher", () => {
     expect(searchA).toHaveBeenCalledTimes(1);
     expect(searchB).toHaveBeenCalledTimes(1);
   });
+
+  it("garantiza que los resultados pasen por withAnnotations (Fix H3)", async () => {
+    const rawFlight = {
+      id: "raw-1",
+      provider: "ignav",
+      bookable: true,
+      price: 900,
+      currency: "USD",
+      outbound: { carrier: "IB", durationMinutes: 600, stops: 0, segments: [] },
+      inbound: null,
+      bookingUrl: "",
+    };
+    const provider = {
+      id: "ignav",
+      bookable: true,
+      search: vi.fn(async () => [rawFlight]),
+    } as unknown as FlightProvider;
+
+    const results = await cachedSearcher(provider, 60_000).search(PARAMS);
+    expect(results).toHaveLength(1);
+    expect(results[0].provenance).toBeDefined();
+    expect(results[0].provenance?.market).toBe("AR");
+    expect(results[0].provenance?.usd.amount).toBe(900);
+    expect(results[0].confidence).toBe("confirmed");
+  });
 });

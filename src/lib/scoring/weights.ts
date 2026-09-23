@@ -39,6 +39,15 @@ export const SCHEDULE_WEIGHTS: Weights = {
   hotel: 0,
 };
 
+/** Perfil "Best Duration" (el más rápido): manda el tiempo de vuelo, el precio desempata. */
+export const FASTEST_WEIGHTS: Weights = {
+  price: 10,
+  duration: 45,
+  stops: 30,
+  schedule: 15,
+  hotel: 0,
+};
+
 /** Cap de sobreprecio por defecto para marcar "premium" (decisión de la sesión: +25%). */
 export const DEFAULT_PREMIUM_UPLIFT = 0.25;
 

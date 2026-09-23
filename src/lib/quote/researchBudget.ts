@@ -19,6 +19,10 @@ export interface ResearchBudgetLimits {
   maxWallClockMs: number;
   /** Tope de destinos a explorar (acota la amplitud de Fase 1). */
   maxDestinations: number;
+  /** Tope máximo de gasto en USD (ej. 1.0). */
+  maxSpendUsd?: number;
+  /** Costo por llamada en USD por proveedor (default ignav: 0.002). */
+  costPerCallUsd?: Record<string, number>;
 }
 
 /**
@@ -29,6 +33,8 @@ export const DEFAULT_RESEARCH_BUDGET: ResearchBudgetLimits = {
   maxCallsByProvider: { ignav: 40 },
   maxWallClockMs: 25_000,
   maxDestinations: 3,
+  maxSpendUsd: 1.0,
+  costPerCallUsd: { ignav: 0.002, apify: 0.001 },
 };
 
 /** Foto del gasto (para la traza / respuesta de la ruta). */
@@ -36,6 +42,7 @@ export interface BudgetSnapshot {
   callsByProvider: Record<string, number>;
   elapsedMs: number;
   expired: boolean;
+  spendUsd: number;
 }
 
 /**
@@ -86,16 +93,34 @@ export class ResearchBudget {
     return this.spent[provider] ?? 0;
   }
 
+  /** Gasto total acumulado en USD. */
+  totalSpendUsd(): number {
+    let total = 0;
+    for (const [p, calls] of Object.entries(this.spent)) {
+      const rate = this.limits.costPerCallUsd?.[p] ?? 0.002;
+      total += calls * rate;
+    }
+    return Number(total.toFixed(4));
+  }
+
   /**
    * ¿Entran `calls` llamadas más de `provider` sin pasar el tope? Un proveedor sin
-   * tope declarado se considera ilimitado (siempre entra). El tiempo agotado
+   * tope declarado se considera ilimitado (siempre entra). El tiempo o gasto agotado
    * bloquea cualquier gasto.
    */
   canAfford(provider: string, calls: number): boolean {
     if (this.expired()) return false;
     const max = this.limits.maxCallsByProvider[provider];
-    if (max === undefined) return true; // sin tope declarado
-    return this.spentOf(provider) + calls <= max;
+    if (max !== undefined && this.spentOf(provider) + calls > max) {
+      return false;
+    }
+    if (this.limits.maxSpendUsd !== undefined) {
+      const callCost = (this.limits.costPerCallUsd?.[provider] ?? 0.002) * calls;
+      if (this.totalSpendUsd() + callCost > this.limits.maxSpendUsd) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Registra el gasto de `calls` llamadas de `provider`. */
@@ -109,6 +134,7 @@ export class ResearchBudget {
       callsByProvider: { ...this.spent },
       elapsedMs: this.now() - this.startedAt,
       expired: this.expired(),
+      spendUsd: this.totalSpendUsd(),
     };
   }
 }

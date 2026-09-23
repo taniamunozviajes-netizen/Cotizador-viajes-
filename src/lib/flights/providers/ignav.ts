@@ -20,6 +20,7 @@ export const ignavProvider: FlightProvider = {
     nativeMatrix: false,
     reservableSearch: true,
     bookingLinks: true,
+    verifyPrice: true,
   },
 
   async search(params: FlightSearchParams) {

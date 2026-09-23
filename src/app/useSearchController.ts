@@ -52,6 +52,7 @@ import {
   selectedHotel as selectedHotelOf,
 } from "@/lib/quote/v2/selectors";
 import type { BookingOption, FlightResult } from "@/lib/flights/types";
+import type { VerifyOutcome } from "@/lib/flights/verify";
 import type { MultiSearchResult } from "@/lib/flights/multiSearch";
 import type { FlightCalendarResult } from "@/lib/flights/calendar";
 import {
@@ -286,10 +287,11 @@ export function useSearchController() {
           try {
             let match = null;
             if (item.kind === "flight") {
-              const body = flightRepriceBody(item, session.pax);
-              if (!body) return;
-              const r = await postJson<MultiSearchResult>("/api/flights", body);
-              match = matchFlight(item.ref!.flight!, r.results);
+              const r = await postJson<{ outcome: VerifyOutcome }>("/api/flights/verify", {
+                offer: item.ref!.flight!,
+                pax: session.pax,
+              });
+              match = r.outcome?.offer ?? null;
             } else {
               const body = hotelRepriceBody(item);
               if (!body) return;

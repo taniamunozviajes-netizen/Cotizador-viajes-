@@ -14,6 +14,7 @@
  */
 
 import { cached } from "@/lib/cache";
+import { createPool, type PoolExecutor } from "@/lib/concurrency";
 import { ApiError } from "@/lib/errors";
 import type { FlightSearcher } from "./cheapest";
 import {
@@ -32,26 +33,55 @@ export interface AggregateOptions {
   /** Timeout por proveedor (ms). Default 30s reservable / 90s referencia. */
   bookableTimeoutMs?: number;
   referenceTimeoutMs?: number;
+  /** Límite de llamadas concurrentes activas (pool). Default 6. */
+  maxConcurrency?: number;
 }
 
 /** Error interno para señalar timeout del agregador (distinto del error del proveedor). */
-class AggregateTimeout extends Error {}
+export class AggregateTimeout extends Error {
+  constructor(message = "Timeout en búsqueda de proveedor") {
+    super(message);
+    this.name = "AggregateTimeout";
+  }
+}
 
-/** Corre `fn` con un límite de tiempo; rechaza con AggregateTimeout si se pasa. */
-function withTimeout<T>(fn: () => Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new AggregateTimeout()), ms);
-    fn().then(
-      (v) => {
-        clearTimeout(timer);
-        resolve(v);
-      },
-      (e) => {
-        clearTimeout(timer);
-        reject(e);
-      },
-    );
-  });
+/** Corre `fn` con un límite de tiempo y AbortController real que cancela el fetch subyacente. */
+export async function withTimeout<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  parentSignal?: AbortSignal,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new AggregateTimeout(`Timeout de agregación superó ${ms}ms`));
+  }, ms);
+
+  const onParentAbort = () => {
+    controller.abort(parentSignal?.reason ?? new Error("Cancelado por el llamador"));
+  };
+
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      clearTimeout(timer);
+      throw parentSignal.reason ?? new Error("Cancelado por el llamador");
+    }
+    parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+
+  try {
+    return await fn(controller.signal);
+  } catch (err) {
+    if (controller.signal.aborted) {
+      if (parentSignal?.aborted) throw parentSignal.reason;
+      throw new AggregateTimeout(`Timeout de agregación superó ${ms}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (parentSignal) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+  }
 }
 
 /** Clasifica un error en un status tipado para métricas. */
@@ -74,7 +104,7 @@ function errorMessage(err: unknown): string {
 
 /**
  * Devuelve un FlightSearcher que abanica el `search` sobre `providers`, con
- * timeout + circuit-breaker + métricas por proveedor.
+ * timeout + circuit-breaker + métricas por proveedor y pool de concurrencia.
  */
 export function aggregateSearcher(
   providers: FlightProvider[],
@@ -82,40 +112,43 @@ export function aggregateSearcher(
 ): FlightSearcher {
   const bookableTimeout = opts.bookableTimeoutMs ?? 30_000;
   const referenceTimeout = opts.referenceTimeoutMs ?? 90_000;
+  const pool = createPool(opts.maxConcurrency ?? 6);
 
   return {
     async search(params: FlightSearchParams): Promise<FlightResult[]> {
       const settled = await Promise.allSettled(
-        providers.map(async (p) => {
-          // Circuito abierto: se saltea (no se llama), se registra y no aporta.
-          if (isCircuitOpen(p.id)) {
-            recordProviderCall(p.id, "skipped", null);
-            return [] as FlightResult[];
-          }
-          const ttl = p.bookable ? opts.bookableTtlMs : opts.referenceTtlMs;
-          const timeout = p.bookable ? bookableTimeout : referenceTimeout;
-          const started = Date.now();
-          try {
-            const results = await withTimeout(
-              () => cached(`${p.id}|${flightCacheKey(params)}`, ttl, () => p.search(params)),
-              timeout,
-            );
-            recordProviderCall(
-              p.id,
-              results.length > 0 ? "ok" : "empty",
-              Date.now() - started,
-            );
-            return results;
-          } catch (err) {
-            recordProviderCall(
-              p.id,
-              statusFromError(err),
-              Date.now() - started,
-              errorMessage(err),
-            );
-            throw err; // allSettled lo captura; no rompe a los demás
-          }
-        }),
+        providers.map((p) =>
+          pool(async () => {
+            // Circuito abierto: se saltea (no se llama), se registra y no aporta.
+            if (isCircuitOpen(p.id)) {
+              recordProviderCall(p.id, "skipped", null);
+              return [] as FlightResult[];
+            }
+            const ttl = p.bookable ? opts.bookableTtlMs : opts.referenceTtlMs;
+            const timeout = p.bookable ? bookableTimeout : referenceTimeout;
+            const started = Date.now();
+            try {
+              const results = await withTimeout(
+                () => cached(`${p.id}|${flightCacheKey(params)}`, ttl, () => p.search(params)),
+                timeout,
+              );
+              recordProviderCall(
+                p.id,
+                results.length > 0 ? "ok" : "empty",
+                Date.now() - started,
+              );
+              return results;
+            } catch (err) {
+              recordProviderCall(
+                p.id,
+                statusFromError(err),
+                Date.now() - started,
+                errorMessage(err),
+              );
+              throw err; // allSettled lo captura; no rompe a los demás
+            }
+          }),
+        ),
       );
       const out: FlightResult[] = [];
       for (const s of settled) {

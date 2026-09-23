@@ -73,6 +73,9 @@ function normalizeLeg(raw: unknown): FlightLeg | null {
  */
 export function mapItamxItems(raw: unknown, params: FlightSearchParams): FlightResult[] {
   const root = raw as Record<string, unknown>;
+  if (root?.error) {
+    throw new ApiError("itamx_error", `Error del sidecar de ITA Matrix: ${String(root.error)}`);
+  }
   const list = (root?.itineraries ?? root?.results ?? []) as Array<Record<string, unknown>>;
   if (!Array.isArray(list)) return [];
 
@@ -133,6 +136,11 @@ export const itamxProvider: FlightProvider = {
     nativeMatrix: false,
     reservableSearch: false,
     bookingLinks: false,
+    posGranularity: "city",
+    separatesCurrencyFromMarket: true,
+    preferenceOrder: 4,
+    structures: ["round-trip", "one-way"],
+    costPerCallUsd: 0,
   },
 
   async search(params: FlightSearchParams): Promise<FlightResult[]> {

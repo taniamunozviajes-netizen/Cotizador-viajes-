@@ -13,12 +13,26 @@ const LLM_TIMEOUT_MS = 12_000;
 /** Tope de tokens por defecto (afinado para la narración corta de `explain`). */
 const LLM_MAX_TOKENS = 220;
 
+export interface LlmUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+let lastLlmUsage: LlmUsage | null = null;
+
+export function getLastLlmUsage(): LlmUsage | null {
+  return lastLlmUsage;
+}
+
 /** Opciones por-llamada. `parseIntent` pide más tokens/tiempo que `explain`. */
 export interface OpenRouterOptions {
   /** Tope de tokens de salida. Subilo para JSON estructurado grande (intención). */
   maxTokens?: number;
   /** Timeout en ms de esta llamada. */
   timeoutMs?: number;
+  /** Callback para observar el consumo real de tokens. */
+  onUsage?: (usage: LlmUsage) => void;
 }
 
 /**
@@ -66,7 +80,20 @@ export async function callOpenRouter(
     if (!res.ok) throw new Error(`OpenRouter respondió ${res.status}`);
     const data = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+      };
     };
+    if (data?.usage) {
+      lastLlmUsage = {
+        promptTokens: data.usage.prompt_tokens ?? 0,
+        completionTokens: data.usage.completion_tokens ?? 0,
+        totalTokens: data.usage.total_tokens ?? 0,
+      };
+      opts?.onUsage?.(lastLlmUsage);
+    }
     const content = data?.choices?.[0]?.message?.content;
     if (typeof content !== "string" || !content.trim()) throw new Error("Respuesta vacía del LLM");
     return content;

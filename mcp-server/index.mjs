@@ -19,12 +19,17 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 const BASE = process.env.COTIZADOR_BASE_URL || "http://localhost:3000";
+const API_KEY = process.env.COTIZADOR_API_KEY || process.env.API_SECRET_KEY || "";
 
 /** POST JSON a la API del cotizador; lanza con el mensaje de error amigable. */
 async function post(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (API_KEY) {
+    headers["x-api-key"] = API_KEY;
+  }
   const res = await fetch(`${BASE}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -355,6 +360,50 @@ server.registerTool(
         budgetSpent: data.budgetSpent,
         note: "Solo precios confirmados (vendibles). Modo mes; una búsqueda por destino.",
       });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+// ---- verify_price ----------------------------------------------------------
+server.registerTool(
+  "verify_price",
+  {
+    title: "Verificar si un precio sigue vendible",
+    description:
+      "Verifica si una oferta de vuelo encontrada antes sigue disponible y si cambió de precio (reporta deltaUsd). Devuelve status: confirmed | changed | gone | unverifiable. NUNCA vendas una tarifa sin verificar.",
+    inputSchema: {
+      offer: z
+        .object({
+          id: z.string(),
+          provider: z.string(),
+          price: z.number(),
+          currency: z.string(),
+          outbound: z.any(),
+          inbound: z.any().optional().nullable(),
+        })
+        .passthrough()
+        .describe("La oferta de vuelo completa a verificar"),
+      pax: z
+        .object({
+          adults: z.number().int().min(1).default(1),
+          children: z.number().int().min(0).default(0),
+          infantsInSeat: z.number().int().min(0).default(0),
+          infantsOnLap: z.number().int().min(0).default(0),
+        })
+        .default({ adults: 1, children: 0, infantsInSeat: 0, infantsOnLap: 0 }),
+      market: z.string().optional().describe("Mercado (ISO-2) contra el cual verificar (ej. 'AR', 'ES')"),
+    },
+  },
+  async (a) => {
+    try {
+      const data = await post("/api/flights/verify", {
+        offer: a.offer,
+        pax: a.pax,
+        market: a.market,
+      });
+      return ok(data.outcome);
     } catch (e) {
       return fail(e);
     }

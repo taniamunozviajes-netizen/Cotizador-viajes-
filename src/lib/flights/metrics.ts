@@ -34,11 +34,14 @@ interface ProviderMetric {
   lastError: string | null;
   lastUsedAt: number | null;
   consecutiveFailures: number;
+  consecutiveEmpty: number;
   circuitOpenUntil: number | null;
 }
 
 /** Fallos consecutivos antes de abrir el circuito. */
 export const FAILURE_THRESHOLD = 3;
+/** Respuestas vacías consecutivas antes de abrir el circuito (ej. proveedor bloqueado). */
+export const EMPTY_THRESHOLD = 5;
 /** Cuánto queda abierto el circuito (ms) antes de reintentar. */
 export const CIRCUIT_COOLDOWN_MS = 60_000;
 
@@ -62,6 +65,7 @@ function blank(): ProviderMetric {
     lastError: null,
     lastUsedAt: null,
     consecutiveFailures: 0,
+    consecutiveEmpty: 0,
     circuitOpenUntil: null,
   };
 }
@@ -99,12 +103,21 @@ export function recordProviderCall(
     m.totalLatencyMs += latencyMs;
   }
 
-  if (isHealthyStatus(status)) {
+  if (status === "empty") {
     m.ok += 1;
     m.consecutiveFailures = 0;
+    m.consecutiveEmpty += 1;
+    if (m.consecutiveEmpty >= EMPTY_THRESHOLD) {
+      m.circuitOpenUntil = now + CIRCUIT_COOLDOWN_MS;
+    }
+  } else if (status === "ok") {
+    m.ok += 1;
+    m.consecutiveFailures = 0;
+    m.consecutiveEmpty = 0;
     m.circuitOpenUntil = null;
   } else {
     m.failed += 1;
+    m.consecutiveEmpty = 0;
     m.consecutiveFailures += 1;
     if (m.consecutiveFailures >= FAILURE_THRESHOLD) {
       m.circuitOpenUntil = now + CIRCUIT_COOLDOWN_MS;
