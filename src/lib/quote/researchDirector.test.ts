@@ -266,3 +266,129 @@ describe("runResearchDirector — parada", () => {
     expect(r.stoppedBy).toBe("budget");
   });
 });
+
+describe("runResearchDirector — composición y backtracking acotado (2.9, 2.10, R14)", () => {
+  it("composición: una palanca ganadora compone sus parámetros en activeIntent para las siguientes", async () => {
+    const executedMoves: DirectorMove[] = [];
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      executedMoves.push(m);
+      // widen-dates mejora notablemente (de 800 a 700)
+      if (m.lever === "widen-dates") return [confirmed("mad-widen", "MAD", 700)];
+      return [confirmed(`mad-${m.lever}`, "MAD", 800)];
+    };
+
+    let step = 0;
+    const chooseNext = async () => {
+      step++;
+      if (step === 1) return { lever: "widen-dates" as const, source: "ai" };
+      if (step === 2) return { lever: "alt-airports" as const, source: "ai" };
+      return { lever: "stop" as const, source: "ai" };
+    };
+
+    await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      { maxDestinations: 1, plateauPatience: 99, chooseNext },
+    );
+
+    const widenMove = executedMoves.find((m) => m.lever === "widen-dates");
+    const altMove = executedMoves.find((m) => m.lever === "alt-airports");
+
+    expect(widenMove).toBeDefined();
+    expect(altMove).toBeDefined();
+    // La movida alt-airports se ejecutó con la ventana de fechas ampliada que ganó en widen-dates
+    expect(altMove?.intent.dateWindow?.windowDays).toBe(widenMove?.intent.dateWindow?.windowDays);
+    expect(altMove?.intent.dateWindow?.windowDays).toBeGreaterThan(monthIntent.dateWindow!.windowDays);
+  });
+
+  it("backtracking acotado: una palanca que mejora notablemente sigue disponible para re-entrada hasta maxReentries", async () => {
+    const executedLevers: string[] = [];
+    let price = 1000;
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      executedLevers.push(m.lever);
+      // Cada corrida de widen-dates mejora un 15% (mejora 'large')
+      if (m.lever === "widen-dates") price -= 150;
+      return [confirmed(`mad-${m.lever}-${price}`, "MAD", price)];
+    };
+
+    let calls = 0;
+    const availableSnapshots: string[][] = [];
+    const chooseNext = async (ctx: { availableLevers: string[] }) => {
+      calls++;
+      availableSnapshots.push([...ctx.availableLevers]);
+      if (calls <= 2) {
+        return { lever: "widen-dates" as const, source: "ai" };
+      }
+      return { lever: "stop" as const, source: "ai" };
+    };
+
+    await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      { maxDestinations: 1, plateauPatience: 99, chooseNext, maxReentries: 1 },
+    );
+
+    // Baseline (1) + widen-dates (1) + widen-dates reentrada (1) = 2 widen-dates ejecutados
+    const widenCount = executedLevers.filter((l) => l === "widen-dates").length;
+    expect(widenCount).toBe(2);
+
+    // En la 3ra llamada a chooseNext, widen-dates ya agotó su reentrada (maxReentries = 1) y no aparece
+    expect(availableSnapshots[2]).not.toContain("widen-dates");
+  });
+
+  it("backtracking acotado: una palanca sin mejora se agota de inmediato", async () => {
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => [confirmed(`mad-${m.lever}`, "MAD", 800)];
+
+    let availableAfterAlt: string[] = [];
+    let step = 0;
+    const chooseNext = async (ctx: { availableLevers: string[] }) => {
+      step++;
+      if (step === 1) return { lever: "alt-airports" as const, source: "ai" };
+      availableAfterAlt = [...ctx.availableLevers];
+      return { lever: "stop" as const, source: "ai" };
+    };
+
+    await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      { maxDestinations: 1, plateauPatience: 99, chooseNext, maxReentries: 2 },
+    );
+
+    // Como alt-airports no mejoró (devolvió 800 igual que baseline), se agotó de inmediato
+    expect(availableAfterAlt).not.toContain("alt-airports");
+  });
+
+  it("hard cap R14: maxReentries no puede superar 2 aunque se configure un número mayor", async () => {
+    let price = 1000;
+    const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => {
+      if (m.lever === "widen-dates") price -= 150;
+      return [confirmed(`mad-${m.lever}-${price}`, "MAD", price)];
+    };
+
+    let widenCalls = 0;
+    const chooseNext = async (ctx: { availableLevers: string[] }) => {
+      if (ctx.availableLevers.includes("widen-dates")) {
+        widenCalls++;
+        return { lever: "widen-dates" as const, source: "ai" };
+      }
+      return { lever: "stop" as const, source: "ai" };
+    };
+
+    await runResearchDirector(
+      monthIntent,
+      profile,
+      freshBudget(),
+      { runMove },
+      // Intento pasar maxReentries: 10, pero debe topar en 2 reentradas (1 inicial + 2 reentradas = 3 ejecuciones max)
+      { maxDestinations: 1, plateauPatience: 99, chooseNext, maxReentries: 10 },
+    );
+
+    expect(widenCalls).toBe(3); // 1 inicial + 2 reentradas = 3
+  });
+});

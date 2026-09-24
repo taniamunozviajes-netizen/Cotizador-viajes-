@@ -105,6 +105,11 @@ export interface DirectorOptions {
   /** Vecinos por aeropuerto de origen (para alt-airports). Default derivado de metros. */
   neighbors?: Record<string, string[]>;
   /**
+   * Backtracking acotado (Item 2.9, R14): cantidad máxima de re-entradas por palanca
+   * cuando produce una mejora verificada notable o grande (default 1, tope duro 2).
+   */
+  maxReentries?: number;
+  /**
    * Cerebro HÍBRIDO (Fase 3): reordena/poda el ladder. Recibe las movidas deterministas
    * y devuelve la lista a correr (subconjunto/orden) + por qué. La IA SOLO elige orden,
    * nunca fija precios. Si falla, el director usa el orden original.
@@ -426,20 +431,57 @@ export async function runResearchDirector(
     // === Modo ADAPTATIVO (Fase 3): la IA elige la próxima palanca ===
     directed = true;
     const allLevers = leversInOrder(baseMoves);
-    const movesByLever = new Map<ResearchLever, DirectorMove[]>();
-    for (const m of baseMoves) {
-      const arr = movesByLever.get(m.lever) ?? [];
-      arr.push(m);
-      movesByLever.set(m.lever, arr);
-    }
-    const run = new Set<ResearchLever>();
+    let activeIntent: QuoteIntent = { ...intent };
+    const maxReentries = Math.min(2, Math.max(0, opts.maxReentries ?? 1));
+    const reentries = new Map<ResearchLever, number>();
+    const exhausted = new Set<ResearchLever>();
     const history: LeverOutcome[] = [];
     let lastRationale = "";
     let lastSource = "ai";
 
+    const getMovesForLever = (lever: ResearchLever): DirectorMove[] => {
+      const origins = activeIntent.route?.origins ?? intent.route?.origins ?? [];
+      const neighbors = opts.neighbors ?? defaultNeighbors();
+      const altMarkets =
+        opts.posSweepEnabled === false
+          ? []
+          : Array.from(
+              new Set(
+                [...(opts.altMarkets ?? []), opts.posMarket]
+                  .filter((m): m is string => Boolean(m))
+                  .map((m) => m.toUpperCase()),
+              ),
+            ).filter((m) => m !== (opts.agencyMarket ?? "US").toUpperCase());
+
+      const strategy = STRATEGIES.find((s) => s.id === lever);
+      if (!strategy || strategy.id === "multi-market") return [];
+      const moves: DirectorMove[] = [];
+      for (const destination of destinations) {
+        const ctx: StrategyContext = {
+          intent: activeIntent,
+          origins,
+          destination,
+          agencyMarket: opts.agencyMarket ?? "US",
+          neighbors,
+          altMarkets,
+        };
+        if (!strategy.applies(ctx)) continue;
+        const plan = strategy.plan(ctx);
+        moves.push({
+          lever: strategy.id as ResearchLever,
+          destination,
+          intent: plan.intent,
+          market: plan.market,
+          estimatedCalls: strategy.estimateCost(ctx),
+          providerKey: strategy.providerKey,
+          note: plan.note,
+        });
+      }
+      return moves;
+    };
+
     // Corre una palanca entera (todas sus movidas por destino) y registra el outcome.
     const runLever = async (lever: ResearchLever, rationale?: string): Promise<"ok" | "stop"> => {
-      run.add(lever);
       const before = objectiveOf(pool);
       const foundBefore = pool.pool.length;
       // Outcome de la palanca: conteo + si mejoró + CUÁNTO (categoría, no precio).
@@ -453,20 +495,66 @@ export async function runResearchDirector(
           magnitude: classifyMagnitude(totalOf(before), totalOf(after, before)),
         };
       };
-      for (const move of movesByLever.get(lever) ?? []) {
+
+      const moves = getMovesForLever(lever);
+      for (const move of moves) {
         const r = await execMove(move, rationale);
         if (r === "stop-budget") {
           stoppedBy = "budget";
           history.push(outcome(move.note));
+          exhausted.add(lever);
           return "stop";
         }
         if (r === "stop-plateau") {
           stoppedBy = "plateau";
           history.push(outcome(move.note));
+          exhausted.add(lever);
           return "stop";
         }
       }
-      history.push(outcome(movesByLever.get(lever)?.[0]?.note ?? lever));
+
+      const finalOutcome = outcome(moves[0]?.note ?? lever);
+      history.push(finalOutcome);
+
+      // Composición de estrategias (Item 2.10): incorpora mejoras al activeIntent
+      if (finalOutcome.improved && moves[0]) {
+        const winningMove = moves[0];
+        if (lever === "widen-dates" && winningMove.intent.dateWindow) {
+          activeIntent = {
+            ...activeIntent,
+            dateWindow: winningMove.intent.dateWindow,
+            nightsRange: winningMove.intent.nightsRange ?? activeIntent.nightsRange,
+          };
+        } else if (lever === "alt-airports" && winningMove.intent.route?.origins) {
+          activeIntent = {
+            ...activeIntent,
+            route: {
+              origins: winningMove.intent.route.origins,
+              destinations: activeIntent.route?.destinations ?? destinations,
+            },
+          };
+        } else if (lever === "relax-filters" && winningMove.intent.preferences) {
+          activeIntent = {
+            ...activeIntent,
+            preferences: winningMove.intent.preferences,
+          };
+        }
+      }
+
+      // Backtracking acotado (Item 2.9, R14): re-entrada solo ante oportunidad verificada notable/grande
+      const reentered = reentries.get(lever) ?? 0;
+      const canReenter =
+        lever !== "baseline" &&
+        finalOutcome.improved &&
+        (finalOutcome.magnitude === "notable" || finalOutcome.magnitude === "large") &&
+        reentered < maxReentries;
+
+      if (canReenter) {
+        reentries.set(lever, reentered + 1);
+      } else {
+        exhausted.add(lever);
+      }
+
       return "ok";
     };
 
@@ -479,7 +567,7 @@ export async function runResearchDirector(
 
     // Loop: la IA elige la próxima palanca entre las que quedan.
     while (stoppedBy === "ladder-exhausted") {
-      const available = allLevers.filter((l) => !run.has(l));
+      const available = allLevers.filter((l) => !exhausted.has(l));
       if (available.length === 0) break;
       let decision: NextMoveDecision;
       try {
