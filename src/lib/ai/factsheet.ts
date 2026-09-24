@@ -15,6 +15,7 @@
  */
 
 import type { RankingResult, ScoredCandidate } from "@/lib/scoring/types";
+import { allowedContextNumbers, type PriceContext } from "@/lib/flights/priceIntelligence";
 
 /** Datos citables de una opción (una de las 4 vistas). */
 export interface FactPick {
@@ -35,6 +36,13 @@ export interface FactSheet {
   bestOverall: FactPick | null;
   bestValue: FactPick | null;
   bestSchedule: FactPick | null;
+  /**
+   * F7: contexto histórico del precio, si se consultó. Entra al factsheet para que
+   * la IA pueda decir "está bajo respecto del histórico" — pero SOLO con estos
+   * números. Sin contexto (o con muestra chica) no hay nada que citar y la IA no
+   * debe hablar de histórico: `templateExplanation` tampoco lo menciona.
+   */
+  priceContext?: PriceContext | null;
 }
 
 function pickOf(sc: ScoredCandidate | null): FactPick | null {
@@ -51,7 +59,7 @@ function pickOf(sc: ScoredCandidate | null): FactPick | null {
 }
 
 /** Arma el FactSheet a partir del resultado del motor de scoring. PURO. */
-export function buildFactSheet(r: RankingResult): FactSheet {
+export function buildFactSheet(r: RankingResult, priceContext?: PriceContext | null): FactSheet {
   return {
     currency: "USD",
     consideredCount: r.consideredCount,
@@ -59,6 +67,8 @@ export function buildFactSheet(r: RankingResult): FactSheet {
     bestOverall: pickOf(r.bestOverall),
     bestValue: pickOf(r.bestValue),
     bestSchedule: pickOf(r.bestSchedule),
+    // Solo entra si hay muestra real: un contexto "none" no aporta nada citable.
+    priceContext: priceContext && priceContext.source !== "none" ? priceContext : null,
   };
 }
 
@@ -82,6 +92,28 @@ function confLabel(c: FactPick["confidence"]): string {
  * Explicación DETERMINISTA (fallback). Compara la más barata con la mejor en
  * general y expone el trade-off en USD. Nunca inventa: usa solo el FactSheet.
  */
+/**
+ * Frase determinista del contexto histórico (F7). Vacía si no hay muestra: sin
+ * datos no se dice nada, ni siquiera "no tenemos datos" — el fallback explica
+ * precios, y el vacío lo comunica la UI donde corresponde.
+ *
+ * Siempre menciona el `sampleSize`: un percentil sobre 9 observaciones y uno sobre
+ * 900 se leen igual si no se dice cuántas son.
+ */
+export function contextPart(c: PriceContext | null | undefined): string {
+  if (!c || c.source === "none" || c.percentile === null) return "";
+  const pct = Math.round(c.percentile * 100);
+  const posicion =
+    pct <= 25 ? "barato" : pct >= 75 ? "caro" : "en la mitad de la tabla";
+  const tendencia =
+    c.trend === "up"
+      ? " La ruta viene subiendo."
+      : c.trend === "down"
+        ? " La ruta viene bajando."
+        : "";
+  return ` Contra el histórico propio está ${posicion}: percentil ${pct} sobre ${c.sampleSize} observaciones de los últimos ${c.lookbackDays} días (mediana USD ${Math.round(c.medianUsd ?? 0)}).${tendencia}`;
+}
+
 export function templateExplanation(fs: FactSheet): string {
   const cheap = fs.cheapest;
   const best = fs.bestOverall;
@@ -92,7 +124,7 @@ export function templateExplanation(fs: FactSheet): string {
   }${confLabel(cheap.confidence) ? `, ${confLabel(cheap.confidence)}` : ""}).`;
 
   if (!best || best.id === cheap.id) {
-    return `${cheapPart} Es también la mejor opción según las prioridades actuales.`;
+    return `${cheapPart} Es también la mejor opción según las prioridades actuales.${contextPart(fs.priceContext)}`;
   }
 
   const bestPart =
@@ -104,7 +136,7 @@ export function templateExplanation(fs: FactSheet): string {
         }.`
       : `La mejor en general (USD ${best.priceUsd}) es ${stopsLabel(best.stops)}.`;
 
-  return `${cheapPart} ${bestPart}`;
+  return `${cheapPart} ${bestPart}${contextPart(fs.priceContext)}`;
 }
 
 /**
@@ -132,6 +164,10 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
   add(fs.bestOverall);
   add(fs.bestValue);
   add(fs.bestSchedule);
+  // F7: los números del contexto histórico también son citables (y solo esos).
+  if (fs.priceContext) {
+    for (const n of allowedContextNumbers(fs.priceContext)) allow.add(n);
+  }
   return allow;
 }
 

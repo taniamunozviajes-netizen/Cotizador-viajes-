@@ -535,6 +535,45 @@ server.registerTool(
   },
 );
 
+// ---- price_context ---------------------------------------------------------
+server.registerTool(
+  "price_context",
+  {
+    title: "Contexto histórico de precio",
+    description:
+      "Contextualiza un precio en USD para una ruta contra el histórico de cotizaciones observadas. " +
+      "Devuelve percentil dentro del histórico, mediana, mínimo, máximo, tendencia (up/down/flat/unknown) y tamaño de muestra (sampleSize). " +
+      "REGLAS CRÍTICAS DE INTERPRETACIÓN: " +
+      "1. Si source es 'none', NO hay datos suficientes: informale al usuario con honestidad que no hay histórico para esta ruta, NUNCA inventes una estimación ni asumas un veredicto. " +
+      "2. Si kind es 'dato', proviene de una medición real propia; si fuera 'inferencia', provendría de un modelo o tercero: son naturalezas distintas y no deben comunicarse igual. " +
+      "3. Citá SIEMPRE el tamaño de muestra (sampleSize) junto al percentil (un percentil calculado sobre 9 observaciones no ofrece la misma confianza estadística que uno sobre 900).",
+    inputSchema: {
+      origin: z.string().length(3).describe("Código IATA de origen (3 letras, ej. 'EZE')"),
+      destination: z.string().length(3).describe("Código IATA de destino (3 letras, ej. 'MAD')"),
+      priceUsd: z.number().positive().describe("Precio a evaluar en USD"),
+      departureDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Fecha de salida (YYYY-MM-DD) opcional"),
+      lookbackDays: z.number().int().min(1).max(365).optional().describe("Ventana temporal de días hacia atrás a consultar (1-365, default 90)"),
+      minPoints: z.number().int().min(1).max(100).optional().describe("Mínimo de observaciones requeridas para construir contexto (1-100, default 8)"),
+    },
+  },
+  async (a) => {
+    try {
+      const body = {
+        origin: a.origin,
+        destination: a.destination,
+        priceUsd: a.priceUsd,
+      };
+      if (a.departureDate) body.departureDate = a.departureDate;
+      if (typeof a.lookbackDays === "number") body.lookbackDays = a.lookbackDays;
+      if (typeof a.minPoints === "number") body.minPoints = a.minPoints;
+      const data = await post("/api/flights/price-context", body);
+      return ok(data.context ?? data);
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
 const transport = new StdioServerTransport();
 await server.connect(transport);
 // Log a stderr (no interfiere con el protocolo por stdout).

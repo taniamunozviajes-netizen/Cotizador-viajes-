@@ -9,6 +9,7 @@ import {
 import { score } from "@/lib/scoring/engine";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import type { ScoreCandidate } from "@/lib/scoring/types";
+import { emptyContext, type PriceContext } from "@/lib/flights/priceIntelligence";
 
 const A: ScoreCandidate = { id: "A", priceUsd: 460, durationMinutes: 770, stops: 1, overnight: false, selfTransfer: false, confidence: "confirmed" };
 const B: ScoreCandidate = { id: "B", priceUsd: 712, durationMinutes: 589, stops: 0, overnight: false, selfTransfer: false, confidence: "confirmed" };
@@ -66,5 +67,57 @@ describe("allowedNumbers + validateNumbers (guarda anti-alucinación)", () => {
 
   it("texto sin números siempre es válido", () => {
     expect(validateNumbers("La directa conviene por comodidad.", allowedNumbers(fs))).toBe(true);
+  });
+});
+
+describe("contexto histórico en el FactSheet (F7)", () => {
+  const ctx: PriceContext = {
+    source: "own-history",
+    kind: "dato",
+    sampleSize: 42,
+    percentile: 0.2,
+    medianUsd: 880,
+    minUsd: 400,
+    maxUsd: 1500,
+    trend: "down",
+    lookbackDays: 90,
+  };
+
+  it("un contexto SIN muestra no entra al FactSheet: no hay nada que citar", () => {
+    const sinDatos = buildFactSheet(ranking, emptyContext("sample-too-small", 3));
+    expect(sinDatos.priceContext).toBeNull();
+    // Y el fallback determinista tampoco habla de histórico.
+    expect(templateExplanation(sinDatos)).not.toMatch(/histórico|percentil/i);
+  });
+
+  it("sin contexto, el FactSheet y la explicación quedan como antes", () => {
+    expect(buildFactSheet(ranking).priceContext).toBeNull();
+    expect(templateExplanation(buildFactSheet(ranking))).not.toMatch(/percentil/i);
+  });
+
+  it("con muestra, los números del contexto pasan a ser citables", () => {
+    const allowed = allowedNumbers(buildFactSheet(ranking, ctx));
+    expect(allowed.has(42)).toBe(true); // sampleSize
+    expect(allowed.has(90)).toBe(true); // lookbackDays
+    expect(allowed.has(20)).toBe(true); // percentil como entero
+    expect(allowed.has(880)).toBe(true); // mediana
+  });
+
+  it("un número que NO está en el contexto sigue siendo inventado", () => {
+    const allowed = allowedNumbers(buildFactSheet(ranking, ctx));
+    expect(validateNumbers("El histórico marca una mediana de USD 777.", allowed)).toBe(false);
+  });
+
+  it("la explicación determinista cita el percentil CON su tamaño de muestra", () => {
+    const text = templateExplanation(buildFactSheet(ranking, ctx));
+    expect(text).toMatch(/percentil 20/);
+    expect(text).toMatch(/42 observaciones/);
+    expect(text).toMatch(/barato/); // percentil 20 = barato
+    expect(text).toMatch(/bajando/); // trend "down"
+  });
+
+  it("todo lo que dice la explicación determinista es citable (no se contradice con la guarda)", () => {
+    const sheet = buildFactSheet(ranking, ctx);
+    expect(validateNumbers(templateExplanation(sheet), allowedNumbers(sheet))).toBe(true);
   });
 });
