@@ -14,6 +14,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseIntent } from "@/lib/ai/parseIntent";
+import { detectRouteShape, unsupportedMessage } from "@/lib/ai/multiCity";
+import { unservedStore } from "@/lib/ai/unservedStore";
 import { callOpenRouter } from "@/lib/ai/openrouter";
 import type { LLMCaller } from "@/lib/ai/explain";
 import { openRouterConfig } from "@/lib/config";
@@ -62,11 +64,29 @@ export async function POST(req: Request) {
   const aiConfigured = !!cfg.apiKey && !cfg.useMock;
 
   const { intent, profile, source } = await parseIntent(parsed.data.brief, intentLLM);
+
+  // ¿Pidió un viaje por etapas? El sistema todavía no arma multi-city en un solo
+  // ticket, y hasta ahora eso se degradaba en silencio: el pedido se interpretaba
+  // como "comparar destinos" y nadie se enteraba. Se registra para que la decisión
+  // de construirlo (F9) se tome con demanda real y no con suposiciones.
+  const shape = detectRouteShape(parsed.data.brief);
+  if (shape.unsupported) {
+    unservedStore.record({
+      kind: "multi-city",
+      stops: shape.stops,
+      matchedPhrase: shape.matchedPhrase,
+    });
+  }
+
   return NextResponse.json({
     intent,
     weights: profile.weights,
     constraints: profile.constraints ?? {},
     source,
     aiConfigured,
+    // La UI avisa el límite sin prometer lo que no puede cumplir.
+    unsupported: shape.unsupported
+      ? { kind: "multi-city" as const, message: unsupportedMessage(shape), stops: shape.stops }
+      : undefined,
   });
 }
