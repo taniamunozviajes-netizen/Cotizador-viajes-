@@ -114,6 +114,21 @@ export function searchApiConfig() {
 }
 
 /**
+ * Configuración de Skiplagged (F8a) — precio de REFERENCIA, gratis y sin auth.
+ *
+ * Lo que se usa son sus TARIFAS NORMALES (una opinión de precio más) y su
+ * calendario `flex.php`. Hidden-city quedó descartado por decisión de negocio:
+ * las aerolíneas lo prohíben y una agencia con acuerdos se expone a perderlos.
+ */
+export function skiplaggedConfig() {
+  return {
+    baseUrl: str("SKIPLAGGED_BASE_URL", "https://skiplagged.com/api"),
+    useMock: bool("SKIPLAGGED_USE_MOCK", false),
+    timeoutMs: num("SKIPLAGGED_TIMEOUT_MS", 20_000),
+  };
+}
+
+/**
  * Configuración de Travelpayouts / Aviasales (calendario de precios, gratis) —
  * 2ª fuente de "forma del mes" (no live; el precio exacto se confirma en el
  * click). Cacheable 7 días. Ver PLAN-PISO-PRE-IA-v2.md (Tanda 2).

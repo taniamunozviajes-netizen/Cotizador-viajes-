@@ -13,6 +13,7 @@ import { gflightsProvider } from "./gflights";
 import { searchApiProvider } from "./searchapi";
 import { liteApiFlightsProvider } from "./liteapi";
 import { travelpayoutsProvider } from "./travelpayouts";
+import { skiplaggedProvider } from "./skiplagged";
 
 const ALL: Record<string, FlightProvider> = {
   ignav: ignavProvider,
@@ -22,6 +23,7 @@ const ALL: Record<string, FlightProvider> = {
   searchapi: searchApiProvider,
   "apify-gflights": apifyGoogleFlightsProvider,
   travelpayouts: travelpayoutsProvider,
+  skiplagged: skiplaggedProvider,
 };
 
 /** Devuelve un proveedor por id (o undefined si no existe), con anotación central. */
