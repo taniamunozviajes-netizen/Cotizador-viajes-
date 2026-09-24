@@ -64,6 +64,7 @@ describe("alternativesFor", () => {
         ranking: {
           ranked,
           cheapest: null,
+          cheapestWithBaggage: null,
           bestValue: null,
           bestSchedule: null,
           bestOverall: ranked[0],

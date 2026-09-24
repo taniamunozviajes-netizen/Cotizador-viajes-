@@ -189,6 +189,7 @@ export function score(
     return {
       ranked: [],
       cheapest: null,
+      cheapestWithBaggage: null,
       bestValue: null,
       bestSchedule: null,
       bestOverall: null,
@@ -221,6 +222,11 @@ export function score(
   );
 
   const cheapest = argmaxBy(scored, (x) => -x.candidate.priceUsd);
+  const cheapestWithBaggage =
+    argmaxBy(
+      scored.filter((x) => x.candidate.hasCheckedBag),
+      (x) => -x.candidate.priceUsd,
+    ) ?? null;
   const bestOverall = argmaxBy(scored, (x) => x.overall);
   const bestValue = argmaxBy(scored, (x) => weightedOverall(x.subScores, VALUE_WEIGHTS));
   const bestSchedule = argmaxBy(scored, (x) => weightedOverall(x.subScores, SCHEDULE_WEIGHTS));
@@ -228,6 +234,7 @@ export function score(
   return {
     ranked,
     cheapest,
+    cheapestWithBaggage,
     bestValue,
     bestSchedule,
     bestOverall,

@@ -73,6 +73,8 @@ export interface ScoreCandidate {
    * TripStructure. Opcional / null si el candidato no tiene estructura (vuelos sueltos).
    */
   riskLevel?: number | null;
+  /** Incluye equipaje en bodega. */
+  hasCheckedBag?: boolean;
 }
 
 /** Un candidato ya scoreado bajo el perfil ACTIVO. */
@@ -94,6 +96,8 @@ export interface RankingResult {
   ranked: ScoredCandidate[];
   /** Más barata (menor priceUsd). */
   cheapest: ScoredCandidate | null;
+  /** Más barata con equipaje en bodega incluido. */
+  cheapestWithBaggage: ScoredCandidate | null;
   /** Mejor relación precio/calidad (perfil "value"). */
   bestValue: ScoredCandidate | null;
   /** Mejores horarios/menos escalas (perfil "schedule"). */

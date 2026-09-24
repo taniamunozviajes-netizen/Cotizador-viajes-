@@ -33,6 +33,7 @@ export interface FactSheet {
   currency: "USD";
   consideredCount: number;
   cheapest: FactPick | null;
+  cheapestWithBaggage: FactPick | null;
   bestOverall: FactPick | null;
   bestValue: FactPick | null;
   bestSchedule: FactPick | null;
@@ -64,6 +65,7 @@ export function buildFactSheet(r: RankingResult, priceContext?: PriceContext | n
     currency: "USD",
     consideredCount: r.consideredCount,
     cheapest: pickOf(r.cheapest),
+    cheapestWithBaggage: pickOf(r.cheapestWithBaggage),
     bestOverall: pickOf(r.bestOverall),
     bestValue: pickOf(r.bestValue),
     bestSchedule: pickOf(r.bestSchedule),
@@ -161,6 +163,7 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
     }
   };
   add(fs.cheapest);
+  add(fs.cheapestWithBaggage);
   add(fs.bestOverall);
   add(fs.bestValue);
   add(fs.bestSchedule);

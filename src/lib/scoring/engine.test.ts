@@ -41,6 +41,45 @@ describe("score — rankings nombrados", () => {
     });
     expect(r.bestOverall?.candidate.id).toBe("A");
   });
+
+  it("cheapestWithBaggage devuelve el más barato con hasCheckedBag: true aunque cheapest no tenga equipaje", () => {
+    const sinEquipaje: ScoreCandidate = {
+      id: "sin-equipaje",
+      priceUsd: 400,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      hasCheckedBag: false,
+    };
+    const conEquipaje1: ScoreCandidate = {
+      id: "con-equipaje-1",
+      priceUsd: 480,
+      durationMinutes: 700,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      hasCheckedBag: true,
+    };
+    const conEquipaje2: ScoreCandidate = {
+      id: "con-equipaje-2",
+      priceUsd: 550,
+      durationMinutes: 650,
+      stops: 0,
+      overnight: false,
+      selfTransfer: false,
+      hasCheckedBag: true,
+    };
+
+    const r = score([sinEquipaje, conEquipaje1, conEquipaje2], def);
+    expect(r.cheapest?.candidate.id).toBe("sin-equipaje");
+    expect(r.cheapestWithBaggage?.candidate.id).toBe("con-equipaje-1");
+  });
+
+  it("cheapestWithBaggage es null si ningún candidato tiene equipaje", () => {
+    const r = score([A, B, C], def);
+    expect(r.cheapestWithBaggage).toBeNull();
+  });
 });
 
 describe("score — reproducibilidad", () => {

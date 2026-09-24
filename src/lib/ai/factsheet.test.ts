@@ -20,12 +20,21 @@ const ranking = score([A, B, C], { weights: DEFAULT_WEIGHTS });
 const fs = buildFactSheet(ranking);
 
 describe("buildFactSheet", () => {
-  it("expone las 4 vistas con precios redondeados y delta", () => {
+  it("expone las vistas con precios redondeados y delta", () => {
     expect(fs.currency).toBe("USD");
     expect(fs.cheapest?.priceUsd).toBe(460);
     expect(fs.cheapest?.deltaVsCheapestUsd).toBe(0);
+    expect(fs.cheapestWithBaggage).toBeNull();
     expect(fs.bestOverall?.priceUsd).toBe(712);
     expect(fs.bestOverall?.deltaVsCheapestUsd).toBe(252);
+  });
+
+  it("puebla cheapestWithBaggage cuando hay opciones con equipaje", () => {
+    const withBag: ScoreCandidate = { ...B, priceUsd: 500, hasCheckedBag: true };
+    const r = score([A, withBag], { weights: DEFAULT_WEIGHTS });
+    const sheet = buildFactSheet(r);
+    expect(sheet.cheapestWithBaggage?.priceUsd).toBe(500);
+    expect(sheet.cheapestWithBaggage?.id).toBe("B");
   });
 });
 

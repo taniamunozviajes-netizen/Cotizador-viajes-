@@ -210,6 +210,9 @@ export default function ScoringPanel({ results, hotel, onSelect, profile, select
   const named: { title: string; sc: ScoredCandidate | null }[] = [
     { title: "Mejor en general", sc: scored.bestOverall },
     { title: "Más barato", sc: scored.cheapest },
+    ...(scored.cheapestWithBaggage && scored.cheapestWithBaggage !== scored.cheapest
+      ? [{ title: "Con equipaje", sc: scored.cheapestWithBaggage }]
+      : []),
     { title: "Mejor valor", sc: scored.bestValue },
     { title: "Mejores horarios", sc: scored.bestSchedule },
   ];

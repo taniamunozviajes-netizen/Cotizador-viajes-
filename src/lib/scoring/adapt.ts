@@ -43,6 +43,7 @@ export function candidateFromFlight(r: FlightResult, hotel?: HotelLeg): ScoreCan
     hotelStars: hotel?.stars ?? undefined,
     hotelPriceUsd: hotelUsd ?? undefined,
     confidence: r.confidence,
+    hasCheckedBag: Boolean(r.bags?.checked && r.bags.checked > 0),
   };
 }
 
@@ -71,6 +72,7 @@ export function candidateFromStructure(s: TripStructure): ScoreCandidate | null 
     riskLevel: riskLevelOf(s),
     // Una estructura con un tramo sin verificar NO es un precio confirmado.
     confidence: s.sellable ? "confirmed" : "estimated",
+    hasCheckedBag: Boolean(s.conditions.bags?.checked && s.conditions.bags.checked > 0),
   };
 }
 

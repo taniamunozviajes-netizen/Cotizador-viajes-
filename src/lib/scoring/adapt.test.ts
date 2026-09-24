@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { candidateFromFlight, candidatesFromFlights } from "./adapt";
+import { candidateFromFlight, candidateFromStructure, candidatesFromFlights } from "./adapt";
 import type { FlightResult } from "@/lib/flights/types";
+import type { TripStructure } from "@/lib/flights/tripStructure";
 
 function flight(overrides: Partial<FlightResult> = {}): FlightResult {
   return {
@@ -26,6 +27,12 @@ describe("candidateFromFlight", () => {
     expect(c?.stops).toBe(1);
     expect(c?.durationMinutes).toBe(780);
     expect(c?.confidence).toBe("confirmed");
+    expect(c?.hasCheckedBag).toBe(false);
+  });
+
+  it("puebla hasCheckedBag si r.bags.checked > 0", () => {
+    const c = candidateFromFlight(flight({ bags: { checked: 1 } }));
+    expect(c?.hasCheckedBag).toBe(true);
   });
 
   it("cae a price cuando la moneda es USD y no hay priceUsd", () => {
@@ -53,5 +60,33 @@ describe("candidatesFromFlights", () => {
       flight({ id: "bad", priceUsd: null, currency: "ARS" }),
     ]);
     expect(cs.map((c) => c.id)).toEqual(["ok"]);
+  });
+});
+
+describe("candidateFromStructure", () => {
+  it("puebla hasCheckedBag desde s.conditions.bags", () => {
+    const s: TripStructure = {
+      id: "struct-1",
+      kind: "round-trip",
+      legs: [{ role: "outbound", offer: flight({ priceUsd: 500 }), priceUsd: 500, verified: true }],
+      totalUsd: 500,
+      conditions: {
+        bags: { checked: 1, carryOn: 1 },
+        selfTransfer: false,
+        tickets: 1,
+        carriers: ["AA"],
+      },
+      risks: [],
+      sellable: true,
+      savingUsd: null,
+    };
+    const c = candidateFromStructure(s);
+    expect(c?.hasCheckedBag).toBe(true);
+
+    const sSin: TripStructure = {
+      ...s,
+      conditions: { ...s.conditions, bags: { checked: 0, carryOn: 1 } },
+    };
+    expect(candidateFromStructure(sSin)?.hasCheckedBag).toBe(false);
   });
 });
