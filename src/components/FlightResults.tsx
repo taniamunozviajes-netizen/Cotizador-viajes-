@@ -27,6 +27,7 @@ import OfferInsights, { type OfferInsightsProps } from "./OfferInsights";
 import type { AsyncState } from "@/lib/ui/offerInsights";
 import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
 import type { TripStructure } from "@/lib/flights/tripStructure";
+import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import type { VerifyOutcome } from "@/lib/flights/verifyParams";
 
 function money(n: number, currency: string) {
@@ -129,11 +130,12 @@ interface Props {
   onLoadBookingOptions: (flight: FlightResult) => Promise<BookingOption[]>;
   /** Pasajeros que pagan tarifa: el precio del proveedor es el total para todos. */
   pax?: number;
-  /** F7-UI: las tres consultas sobre una oferta. Sin esto, la fila no las ofrece. */
-  insights?: Omit<OfferInsightsProps, "flight" | "verify" | "markets" | "structures"> & {
+  /** F7-UI: las cuatro consultas sobre una oferta. Sin esto, la fila no las ofrece. */
+  insights?: Omit<OfferInsightsProps, "flight" | "verify" | "markets" | "structures" | "priceContext"> & {
     verifyByOffer: Record<string, AsyncState<VerifyOutcome>>;
     marketsByOffer: Record<string, AsyncState<CompareMarketsResult>>;
     structuresByOffer: Record<string, AsyncState<TripStructure[]>>;
+    contextByOffer: Record<string, AsyncState<PriceContext>>;
   };
 }
 
@@ -634,9 +636,11 @@ export default function FlightResults({
                       verify={insights.verifyByOffer[f.id]}
                       markets={insights.marketsByOffer[f.id]}
                       structures={insights.structuresByOffer[f.id]}
+                      priceContext={insights.contextByOffer[f.id]}
                       onVerify={insights.onVerify}
                       onCompareMarkets={insights.onCompareMarkets}
                       onCompareStructures={insights.onCompareStructures}
+                      onAskPriceContext={insights.onAskPriceContext}
                       onPickStructure={insights.onPickStructure}
                     />
                   )}

@@ -1,6 +1,7 @@
 /**
- * Presentación de las tres consultas sobre UNA oferta (F7-UI):
- * verificación, comparación de mercados y comparación de estructuras.
+ * Presentación de las cuatro consultas sobre UNA oferta (F7-UI):
+ * verificación, comparación de mercados, comparación de estructuras y contexto
+ * histórico del precio.
  *
  * PURO: recibe el resultado del motor y devuelve qué texto y qué clase pintar.
  * Vive acá y no en el componente para que las reglas de presentación —que son
@@ -10,6 +11,7 @@
 import type { CompareMarketsResult, MarketQuote } from "@/lib/flights/compareMarkets";
 import type { StructureRisk, TripStructure } from "@/lib/flights/tripStructure";
 import type { VerifyOutcome } from "@/lib/flights/verify";
+import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import { usd, usdSigned } from "./money";
 
 /** Estado de una consulta contra la red. Mismo patrón que `bookings` en FlightResults. */
@@ -130,4 +132,71 @@ export function bagsLabel(s: TripStructure): string {
   parts.push(carryOn ? "carry-on" : "sin carry-on");
   parts.push(checked ? `${checked} despachada${checked > 1 ? "s" : ""}` : "sin valija despachada");
   return parts.join(" · ");
+}
+
+/**
+ * Cómo se lee el contexto histórico de un precio (F7).
+ *
+ * Dos reglas que hacen a la honestidad de lo que se muestra:
+ *
+ *   1. El percentil NUNCA va solo: siempre con su tamaño de muestra. "Percentil 20"
+ *      sobre 9 observaciones y sobre 900 se leen igual si no se dice cuántas son,
+ *      y no significan lo mismo.
+ *   2. Sin muestra suficiente se dice CUÁNTAS hay, no se estima. Un vendedor que
+ *      ve "hacen falta más datos (5 de 8)" entiende el estado; uno que ve un
+ *      vacío cree que algo se rompió.
+ */
+export function priceContextLabel(c: PriceContext, minPoints = 8): { text: string; tone: NoteTone } {
+  if (c.source === "none" || c.percentile === null) {
+    if (c.reason === "sample-too-small") {
+      return {
+        text: `Todavía no hay historia suficiente de esta ruta: ${c.sampleSize} de ${minPoints} observaciones.`,
+        tone: "info",
+      };
+    }
+    return { text: "Sin historia previa de esta ruta todavía.", tone: "info" };
+  }
+
+  const pct = Math.round(c.percentile * 100);
+  const posicion = pct <= 25 ? "barato" : pct >= 75 ? "caro" : "en la mitad";
+  // El tono sigue a la conveniencia para el cliente: barato es buena noticia.
+  const tone: NoteTone = pct <= 25 ? "ok" : pct >= 75 ? "warn" : "info";
+  return {
+    text: `Está ${posicion}: percentil ${pct} sobre ${c.sampleSize} observaciones de los últimos ${c.lookbackDays} días.`,
+    tone,
+  };
+}
+
+/** La mediana histórica, para mostrar contra qué se compara. "—" sin muestra. */
+export function medianLabel(c: PriceContext): string {
+  return c.medianUsd === null ? "—" : usd(c.medianUsd);
+}
+
+/** Rango histórico observado. Vacío sin muestra. */
+export function rangeLabel(c: PriceContext): string {
+  if (c.minUsd === null || c.maxUsd === null) return "";
+  return `${usd(c.minUsd)} – ${usd(c.maxUsd)}`;
+}
+
+/** La tendencia, en los términos del vendedor. Vacío si no se puede afirmar. */
+export function trendLabel(c: PriceContext): string {
+  switch (c.trend) {
+    case "up":
+      return "La ruta viene subiendo";
+    case "down":
+      return "La ruta viene bajando";
+    case "flat":
+      return "La ruta viene estable";
+    default:
+      return "";
+  }
+}
+
+/**
+ * De dónde sale el dato, para que nunca se confunda una medición con una
+ * predicción. Es la etiqueta que separa "lo vimos" de "alguien lo estima".
+ */
+export function sourceLabel(c: PriceContext): string {
+  if (c.source === "none") return "";
+  return c.kind === "dato" ? "medido" : "estimado por un tercero";
 }

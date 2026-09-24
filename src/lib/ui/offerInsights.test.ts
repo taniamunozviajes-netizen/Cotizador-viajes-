@@ -3,15 +3,22 @@ import {
   bagsLabel,
   marketRows,
   marketsSummary,
+  medianLabel,
   needsRiskAck,
+  priceContextLabel,
+  rangeLabel,
   riskTone,
+  sourceLabel,
   structuresSummary,
   toneClass,
+  trendLabel,
   verifyLabel,
 } from "./offerInsights";
 import type { CompareMarketsResult, MarketQuote } from "@/lib/flights/compareMarkets";
+import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import type { TripStructure } from "@/lib/flights/tripStructure";
 import type { VerifyOutcome } from "@/lib/flights/verify";
+import { usd } from "./money";
 
 const dummyQuote = (over: Partial<MarketQuote> = {}): MarketQuote => ({
   market: "US",
@@ -409,5 +416,135 @@ describe("bagsLabel", () => {
       },
     });
     expect(bagsLabel(sSinCarry)).toBe("sin carry-on · sin valija despachada");
+  });
+});
+
+const dummyPriceContext = (over: Partial<PriceContext> = {}): PriceContext => ({
+  source: "own-history",
+  kind: "dato",
+  sampleSize: 42,
+  percentile: 0.5,
+  medianUsd: 1000,
+  minUsd: 800,
+  maxUsd: 1300,
+  trend: "flat",
+  lookbackDays: 90,
+  ...over,
+});
+
+describe("contexto histórico de precio", () => {
+  it("el percentil nunca va solo: incluye siempre sampleSize además del percentil", () => {
+    // Percentil 20 sobre 9 vs sobre 900 se leen igual si no se aclara la muestra
+    const ctx = dummyPriceContext({ percentile: 0.2, sampleSize: 42 });
+    const res = priceContextLabel(ctx);
+
+    expect(res.text).toContain("20");
+    expect(res.text).toContain("42");
+    expect(res.text).toContain("percentil 20 sobre 42 observaciones");
+  });
+
+  it("muestra insuficiente dice cuántas hay y el mínimo sin estimar", () => {
+    const ctx = dummyPriceContext({
+      source: "none",
+      percentile: null,
+      sampleSize: 5,
+      reason: "sample-too-small",
+    });
+
+    const resDefecto = priceContextLabel(ctx);
+    expect(resDefecto.tone).toBe("info");
+    expect(resDefecto.text).toContain("5");
+    expect(resDefecto.text).toContain("8");
+    expect(resDefecto.text).toBe(
+      "Todavía no hay historia suficiente de esta ruta: 5 de 8 observaciones."
+    );
+
+    // Con minPoints explícito refleja el nuevo mínimo
+    const resMin12 = priceContextLabel(ctx, 12);
+    expect(resMin12.text).toContain("12");
+    expect(resMin12.text).toBe(
+      "Todavía no hay historia suficiente de esta ruta: 5 de 12 observaciones."
+    );
+  });
+
+  it("sin datos del todo usa texto propio sin inventar números ni percentiles, con tono info", () => {
+    const ctx = dummyPriceContext({
+      source: "none",
+      percentile: null,
+      sampleSize: 0,
+      reason: "no-data",
+    });
+    const res = priceContextLabel(ctx);
+
+    expect(res.tone).toBe("info");
+    expect(res.text).toBe("Sin historia previa de esta ruta todavía.");
+    expect(res.text.toLowerCase()).not.toContain("percentil");
+    expect(res.text).not.toContain("observaciones");
+    expect(res.text).not.toContain("0");
+
+    // Distinto al texto de muestra insuficiente
+    const ctxChica = dummyPriceContext({
+      source: "none",
+      percentile: null,
+      sampleSize: 3,
+      reason: "sample-too-small",
+    });
+    expect(res.text).not.toBe(priceContextLabel(ctxChica).text);
+  });
+
+  it("tonos según conveniencia para el cliente respetan bordes exactos", () => {
+    // <= 25 es ok (barato), >= 75 es warn (caro), intermedio es info
+    expect(priceContextLabel(dummyPriceContext({ percentile: 0.25 })).tone).toBe("ok");
+    expect(priceContextLabel(dummyPriceContext({ percentile: 0.26 })).tone).toBe("info");
+    expect(priceContextLabel(dummyPriceContext({ percentile: 0.74 })).tone).toBe("info");
+    expect(priceContextLabel(dummyPriceContext({ percentile: 0.75 })).tone).toBe("warn");
+  });
+
+  it("describe la posición del precio como barato, caro o en la mitad", () => {
+    expect(priceContextLabel(dummyPriceContext({ percentile: 0.25 })).text).toContain("barato");
+    expect(priceContextLabel(dummyPriceContext({ percentile: 0.75 })).text).toContain("caro");
+    expect(priceContextLabel(dummyPriceContext({ percentile: 0.5 })).text).toContain("en la mitad");
+  });
+
+  it("medianLabel formatea con usd() o devuelve guion largo si es null", () => {
+    expect(medianLabel(dummyPriceContext({ medianUsd: 1250 }))).toBe("US$ 1.250");
+    expect(medianLabel(dummyPriceContext({ medianUsd: 1250 }))).toBe(usd(1250));
+
+    // Guion largo em-dash, no un cero ni string vacío
+    const sinMediana = medianLabel(dummyPriceContext({ medianUsd: null }));
+    expect(sinMediana).toBe("—");
+    expect(sinMediana).not.toBe("US$ 0");
+    expect(sinMediana).not.toBe("0");
+    expect(sinMediana).not.toBe("");
+  });
+
+  it("rangeLabel muestra min y max con guion o string vacío si falta alguno", () => {
+    const completo = dummyPriceContext({ minUsd: 800, maxUsd: 1200 });
+    expect(rangeLabel(completo)).toBe(`${usd(800)} – ${usd(1200)}`);
+    expect(rangeLabel(completo)).toBe("US$ 800 – US$ 1.200");
+
+    expect(rangeLabel(dummyPriceContext({ minUsd: null, maxUsd: 1200 }))).toBe("");
+    expect(rangeLabel(dummyPriceContext({ minUsd: 800, maxUsd: null }))).toBe("");
+    expect(rangeLabel(dummyPriceContext({ minUsd: null, maxUsd: null }))).toBe("");
+  });
+
+  it("trendLabel cubre los cuatro casos y unknown devuelve string vacío", () => {
+    expect(trendLabel(dummyPriceContext({ trend: "up" }))).toBe("La ruta viene subiendo");
+    expect(trendLabel(dummyPriceContext({ trend: "down" }))).toBe("La ruta viene bajando");
+    expect(trendLabel(dummyPriceContext({ trend: "flat" }))).toBe("La ruta viene estable");
+    expect(trendLabel(dummyPriceContext({ trend: "unknown" }))).toBe("");
+  });
+
+  it("sourceLabel distingue medido de inferencia de tercero y vacío sin fuente", () => {
+    // Medición propia
+    expect(sourceLabel(dummyPriceContext({ source: "own-history", kind: "dato" }))).toBe("medido");
+
+    // Inferencia de un tercero
+    const inferencia = sourceLabel(dummyPriceContext({ source: "airhint", kind: "inferencia" }));
+    expect(inferencia).toBe("estimado por un tercero");
+    expect(inferencia).toContain("tercero");
+
+    // Sin fuente devuelve vacío
+    expect(sourceLabel(dummyPriceContext({ source: "none" }))).toBe("");
   });
 });

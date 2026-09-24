@@ -1,8 +1,12 @@
 "use client";
 
 /**
- * Las tres preguntas que un vendedor le puede hacer a UNA oferta (F7-UI):
- * ¿sigue este precio?, ¿sale menos desde otro lado?, ¿conviene por separado?
+ * Las cuatro preguntas que un vendedor le puede hacer a UNA oferta (F7-UI):
+ * ¿es buen precio?, ¿sigue este precio?, ¿sale menos desde otro lado?,
+ * ¿conviene por separado?
+ *
+ * "¿Es buen precio?" va primero porque es la única GRATIS: la contesta nuestro
+ * histórico, sin pegarle a ningún proveedor.
  *
  * Vive dentro de la fila expandida de FlightResults. Los bloques aparecen SOLO
  * cuando se pidieron: sin resultado no ocupan espacio, así la fila no se infla
@@ -18,6 +22,11 @@ import { usd, usdSigned } from "@/lib/ui/money";
 import {
   bagsLabel,
   marketRows,
+  medianLabel,
+  priceContextLabel,
+  rangeLabel,
+  sourceLabel,
+  trendLabel,
   marketsSummary,
   needsRiskAck,
   riskTone,
@@ -27,6 +36,7 @@ import {
   type AsyncState,
 } from "@/lib/ui/offerInsights";
 import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
+import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import type { VerifyOutcome } from "@/lib/flights/verifyParams";
 
 export interface OfferInsightsProps {
@@ -34,9 +44,11 @@ export interface OfferInsightsProps {
   verify?: AsyncState<VerifyOutcome>;
   markets?: AsyncState<CompareMarketsResult>;
   structures?: AsyncState<TripStructure[]>;
+  priceContext?: AsyncState<PriceContext>;
   onVerify: (f: FlightResult) => void;
   onCompareMarkets: (f: FlightResult) => void;
   onCompareStructures: (f: FlightResult) => void;
+  onAskPriceContext: (f: FlightResult) => void;
   /** Agregar una estructura a la cotización (abre el acuse si hace falta). */
   onPickStructure: (s: TripStructure, needsAck: boolean) => void;
 }
@@ -64,9 +76,11 @@ export default function OfferInsights({
   verify,
   markets,
   structures,
+  priceContext,
   onVerify,
   onCompareMarkets,
   onCompareStructures,
+  onAskPriceContext,
   onPickStructure,
 }: OfferInsightsProps) {
   const isRoundTrip = Boolean(flight.inbound);
@@ -76,6 +90,15 @@ export default function OfferInsights({
   return (
     <div className="oi">
       <div className="oi-actions">
+        <button
+          type="button"
+          className="ws-btn quiet"
+          onClick={() => onAskPriceContext(flight)}
+          disabled={priceContext?.state === "loading"}
+          title="Compara contra lo que vimos antes en esta ruta (no consulta proveedores)"
+        >
+          ¿Es buen precio?
+        </button>
         <button
           type="button"
           className="ws-btn quiet"
@@ -104,6 +127,31 @@ export default function OfferInsights({
           ¿Conviene por separado?
         </button>
       </div>
+
+      {/* ── ¿Es buen precio? (histórico propio) ──────────────────────────── */}
+      {priceContext?.state === "loading" && <Loading label="Consultando el histórico" />}
+      {priceContext?.state === "error" && <Failed message={priceContext.error} />}
+      {priceContext?.state === "done" &&
+        (() => {
+          const c = priceContext.data;
+          const { text, tone } = priceContextLabel(c);
+          const rango = rangeLabel(c);
+          const tendencia = trendLabel(c);
+          const fuente = sourceLabel(c);
+          return (
+            <div className="oi-block">
+              <div className={toneClass(tone)}>{text}</div>
+              {c.source !== "none" && (
+                <p className="oi-foot">
+                  Mediana {medianLabel(c)}
+                  {rango ? ` · rango ${rango}` : ""}
+                  {tendencia ? ` · ${tendencia}` : ""}
+                  {fuente ? ` · ${fuente}` : ""}
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
       {/* ── ¿Sigue este precio? ─────────────────────────────────────────── */}
       {verify?.state === "loading" && <Loading label="Verificando el precio" />}

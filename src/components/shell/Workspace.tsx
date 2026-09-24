@@ -319,9 +319,11 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
                 verifyByOffer: c.verifyByOffer,
                 marketsByOffer: c.marketsByOffer,
                 structuresByOffer: c.structuresByOffer,
+                contextByOffer: c.contextByOffer,
                 onVerify: c.verifyOffer,
                 onCompareMarkets: c.compareOfferMarkets,
                 onCompareStructures: c.compareOfferStructures,
+                onAskPriceContext: c.askPriceContext,
                 // Con riesgos altos o tramo sin verificar, primero el acuse: el
                 // reducer rechaza el ítem sin `ackRisks` y lo haría en silencio.
                 onPickStructure: (s: TripStructure, needsAck: boolean) => {

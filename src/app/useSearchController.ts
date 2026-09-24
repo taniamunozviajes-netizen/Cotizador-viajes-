@@ -63,6 +63,7 @@ import {
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
 import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
 import type { TripStructure } from "@/lib/flights/tripStructure";
+import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import { legEndpoints } from "@/lib/flights/format";
 import { flightDates } from "@/lib/quote/package";
 import type { AsyncState } from "@/lib/ui/offerInsights";
@@ -374,6 +375,7 @@ export function useSearchController() {
   const [verifyByOffer, setVerifyByOffer] = useState<Record<string, AsyncState<VerifyOutcome>>>({});
   const [marketsByOffer, setMarketsByOffer] = useState<Record<string, AsyncState<CompareMarketsResult>>>({});
   const [structuresByOffer, setStructuresByOffer] = useState<Record<string, AsyncState<TripStructure[]>>>({});
+  const [contextByOffer, setContextByOffer] = useState<Record<string, AsyncState<PriceContext>>>({});
 
   /** ¿Sigue vendible esta tarifa? No modifica nada: informa. */
   const verifyOffer = useCallback(
@@ -415,6 +417,34 @@ export function useSearchController() {
       }
     },
     [session.pax],
+  );
+
+  /**
+   * ¿Este precio es bueno para esta ruta? Lo contesta NUESTRO histórico (F7), así
+   * que es gratis: no pega contra ningún proveedor, solo lee lo ya observado.
+   */
+  const askPriceContext = useCallback(
+    async (f: FlightResult) => {
+      const out = legEndpoints(f.outbound);
+      if (!out.from || !out.to) return;
+      setContextByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
+      try {
+        const priceUsd = f.provenance?.usd?.amount ?? f.priceUsd ?? f.price;
+        const r = await postJson<{ context: PriceContext }>("/api/flights/price-context", {
+          origin: out.from,
+          destination: out.to,
+          priceUsd,
+        });
+        setContextByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.context } }));
+      } catch (e) {
+        if (isAbort(e)) return;
+        setContextByOffer((m) => ({
+          ...m,
+          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo consultar el histórico." },
+        }));
+      }
+    },
+    [],
   );
 
   /**
@@ -1337,6 +1367,8 @@ export function useSearchController() {
     verifyOffer,
     compareOfferMarkets,
     compareOfferStructures,
+    contextByOffer,
+    askPriceContext,
     addStructure,
     searchEpoch,
     busy,
