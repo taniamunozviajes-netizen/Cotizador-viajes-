@@ -65,6 +65,8 @@ export async function callOpenRouter(
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${cfg.apiKey}`,
+        "HTTP-Referer": "http://localhost:3000",
+        "X-Title": "Cotizador Travel One",
       },
       body: JSON.stringify({
         model: cfg.model,

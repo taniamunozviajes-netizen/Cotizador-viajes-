@@ -167,6 +167,30 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
   add(fs.bestOverall);
   add(fs.bestValue);
   add(fs.bestSchedule);
+
+  // Deltas relativos entre opciones (diferencias de precio y duración comparadas por la IA)
+  const picks = [
+    fs.cheapest,
+    fs.cheapestWithBaggage,
+    fs.bestOverall,
+    fs.bestValue,
+    fs.bestSchedule,
+  ].filter((p): p is FactPick => p !== null);
+
+  for (let i = 0; i < picks.length; i++) {
+    for (let j = i + 1; j < picks.length; j++) {
+      const p1 = picks[i];
+      const p2 = picks[j];
+      allow.add(Math.abs(p1.priceUsd - p2.priceUsd));
+      if (typeof p1.durationMinutes === "number" && typeof p2.durationMinutes === "number") {
+        const dDiff = Math.abs(p1.durationMinutes - p2.durationMinutes);
+        allow.add(dDiff);
+        allow.add(Math.floor(dDiff / 60));
+        allow.add(dDiff % 60);
+      }
+    }
+  }
+
   // F7: los números del contexto histórico también son citables (y solo esos).
   if (fs.priceContext) {
     for (const n of allowedContextNumbers(fs.priceContext)) allow.add(n);
@@ -176,13 +200,15 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
 
 /**
  * ¿Todos los números del texto están permitidos? Extrae runs de dígitos (quitando
- * separadores de miles) y verifica cada uno contra `allowed`. Si aparece uno no
- * permitido → false (el llamador cae al fallback). Conservador a propósito: preferir
- * fallback correcto antes que arriesgar un número inventado.
+ * separadores de miles e identificadores alfanuméricos) y verifica cada uno contra `allowed`.
+ * Si aparece uno no permitido → false (el llamador cae al fallback). Conservador a propósito:
+ * preferir fallback correcto antes que arriesgar un número inventado.
  */
 export function validateNumbers(text: string, allowed: Set<number>): boolean {
-  const cleaned = text.replace(/[.,](?=\d{3}\b)/g, ""); // quita separadores de miles
-  const nums = cleaned.match(/\d+/g);
+  // Ignora identificadores alfanuméricos como códigos de vuelo o modelos (f1, CM952, A320, B737)
+  const textNoIds = text.replace(/\b[A-Za-z]+\d+\b|\b\d+[A-Za-z]+\b/g, "");
+  const cleaned = textNoIds.replace(/[.,](?=\d{3}\b)/g, ""); // quita separadores de miles
+  const nums = cleaned.match(/\b\d+\b/g);
   if (!nums) return true;
   for (const n of nums) {
     if (!allowed.has(Number(n))) return false;
