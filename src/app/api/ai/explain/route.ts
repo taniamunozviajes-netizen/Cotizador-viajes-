@@ -31,6 +31,7 @@ const candidateSchema = z.object({
 const bodySchema = z.object({
   candidates: z.array(candidateSchema).min(1).max(200),
   weights: z.record(z.string(), z.number()).optional(),
+  question: z.string().max(500).optional(),
 });
 
 export async function POST(req: Request) {
@@ -64,6 +65,6 @@ export async function POST(req: Request) {
     premiumUplift: defaults.premiumUplift,
   });
 
-  const result = await explain(ranking, callOpenRouter);
+  const result = await explain(ranking, callOpenRouter, parsed.data.question);
   return NextResponse.json({ text: result.text, source: result.source });
 }

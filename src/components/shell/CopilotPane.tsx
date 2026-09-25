@@ -41,7 +41,6 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
       return (
         <div className="cp-msg" data-role={e.role}>
           <p>{e.text}</p>
-          {e.role === "assistant" && e.source === "rules" && <span className="cp-msg-src">sin IA</span>}
         </div>
       );
     case "activity":

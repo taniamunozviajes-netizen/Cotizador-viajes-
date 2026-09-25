@@ -34,11 +34,11 @@ export interface ParsedBrief {
  */
 export const weightsSchema = z
   .object({
-    price: z.number(),
-    duration: z.number(),
-    stops: z.number(),
-    schedule: z.number(),
-    hotel: z.number(),
+    price: z.number().nullable(),
+    duration: z.number().nullable(),
+    stops: z.number().nullable(),
+    schedule: z.number().nullable(),
+    hotel: z.number().nullable(),
   })
   .partial();
 
@@ -47,15 +47,15 @@ export const constraintsSchema = z
     maxStops: z.number().nullable(),
     maxLayoverHours: z.number().nullable(),
     budgetUsdMax: z.number().nullable(),
-    noSelfTransfer: z.boolean(),
-    noOvernight: z.boolean(),
+    noSelfTransfer: z.boolean().nullable(),
+    noOvernight: z.boolean().nullable(),
   })
   .partial();
 
 /** Esquema del JSON que debe devolver el LLM (todo opcional/parcial). */
 const llmSchema = z.object({
-  weights: weightsSchema.optional(),
-  constraints: constraintsSchema.optional(),
+  weights: weightsSchema.nullable().optional(),
+  constraints: constraintsSchema.nullable().optional(),
 });
 
 const SYSTEM_PROMPT = [
@@ -75,8 +75,8 @@ export function clampWeight(n: number): number {
 
 /** Normaliza pesos+constraints (crudos del LLM) a un PreferenceProfile válido. */
 export function profileFromLlm(parsed: {
-  weights?: Partial<Weights>;
-  constraints?: Partial<Constraints>;
+  weights?: Partial<Record<keyof Weights, number | null | undefined>> | null;
+  constraints?: Record<string, unknown> | null;
 }): PreferenceProfile {
   const wOverride: Partial<Weights> = {};
   if (parsed.weights) {
@@ -90,7 +90,7 @@ export function profileFromLlm(parsed: {
 }
 
 /** Acota constraints a rangos sanos; descarta lo inválido. */
-export function sanitizeConstraints(c?: Partial<Constraints>): Constraints {
+export function sanitizeConstraints(c?: Record<string, unknown> | null): Constraints {
   const out: Constraints = {};
   if (!c) return out;
   if (typeof c.maxStops === "number" && c.maxStops >= 0) out.maxStops = Math.floor(c.maxStops);

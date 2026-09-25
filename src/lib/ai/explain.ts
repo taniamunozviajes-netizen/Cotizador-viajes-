@@ -41,12 +41,14 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 /** Arma el mensaje de usuario con el FactSheet cerrado. */
-export function buildUserPrompt(fs: FactSheet): string {
+export function buildUserPrompt(fs: FactSheet, question?: string): string {
   return [
     "FactSheet (únicos datos que podés citar):",
     JSON.stringify(fs),
     "",
-    "Explicá brevemente cuál conviene y el trade-off (ej. 'la más barata tiene 1 escala; por USD X más hay una directa').",
+    question
+      ? `Pregunta del vendedor: "${question}". Respondé en 1 o 2 frases basándote estrictamente en los datos del FactSheet.`
+      : "Explicá brevemente cuál conviene y el trade-off (ej. 'la más barata tiene 1 escala; por USD X más hay una directa').",
   ].join("\n");
 }
 
@@ -57,6 +59,7 @@ export function buildUserPrompt(fs: FactSheet): string {
 export async function explain(
   ranking: RankingResult,
   callLLM?: LLMCaller,
+  question?: string,
 ): Promise<Explanation> {
   const factSheet = buildFactSheet(ranking);
 
@@ -68,7 +71,7 @@ export async function explain(
   if (!callLLM) return { text: fallback, source: "fallback", factSheet };
 
   try {
-    const raw = (await callLLM(SYSTEM_PROMPT, buildUserPrompt(factSheet))).trim();
+    const raw = (await callLLM(SYSTEM_PROMPT, buildUserPrompt(factSheet, question))).trim();
     if (raw && validateNumbers(raw, allowedNumbers(factSheet))) {
       return { text: raw, source: "ai", factSheet };
     }

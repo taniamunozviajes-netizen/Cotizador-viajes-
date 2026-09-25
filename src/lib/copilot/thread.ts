@@ -11,6 +11,7 @@
 
 import type { QuoteIntent } from "@/lib/quote/session";
 import { refineIntent } from "@/lib/quote/refineIntent";
+import { extractRouteFromCities } from "@/lib/ai/cityIata";
 
 export type WorkspaceTarget = "destinations" | "dates" | "flights" | "hotels";
 
@@ -115,12 +116,19 @@ export function pendingProposals(t: CopilotThread | undefined): ProposalEntry[] 
   return (t?.entries ?? []).filter((e): e is ProposalEntry => e.type === "proposal" && e.status === "pending");
 }
 
-export type CopilotRoute = "interpret" | "refine" | "explain-research" | "grid-chat" | "hint";
+export type CopilotRoute =
+  | "interpret"
+  | "refine"
+  | "explain-research"
+  | "grid-chat"
+  | "explain-flights"
+  | "hint";
 
 export interface RouteContext {
   intent: QuoteIntent;
   hasResearch: boolean;
   hasGrid: boolean;
+  hasFlights?: boolean;
 }
 
 /**
@@ -129,6 +137,7 @@ export interface RouteContext {
  *  - un ajuste reconocible ("sin escalas", "no sale domingo") → aplicarlo;
  *  - hay comparación de destinos → la IA la analiza;
  *  - hay grilla → la IA analiza la grilla (y puede proponer el bot);
+ *  - hay vuelos en pantalla → la IA explica las opciones de vuelo;
  *  - si no, una pista de qué se puede decir.
  */
 export function routeInput(text: string, ctx: RouteContext): CopilotRoute {
@@ -140,15 +149,16 @@ export function routeInput(text: string, ctx: RouteContext): CopilotRoute {
   if (refineIntent(ctx.intent, text).understood) return "refine";
   if (ctx.hasResearch) return "explain-research";
   if (ctx.hasGrid) return "grid-chat";
+  if (ctx.hasFlights) return "explain-flights";
   // Un pedido nuevo completo ("Madrid, 2 adultos, octubre…") con destino ya cargado:
-  // si trae varias señales de pedido, se reinterpreta.
+  // si trae varias señales de pedido o nombra una ciudad, se reinterpreta.
   if (looksLikeBrief(text)) return "interpret";
   return "hint";
 }
 
 /** Heurística barata: ¿parece un pedido de viaje nuevo y no una pregunta suelta? */
 export function looksLikeBrief(text: string): boolean {
-  return briefSignals(text) >= 2;
+  return briefSignals(text) >= 2 || extractRouteFromCities(text).destinations.length > 0;
 }
 
 /** Cuántas señales de "pedido de viaje" trae un texto (pax, mes, noches, lugar, presupuesto). */

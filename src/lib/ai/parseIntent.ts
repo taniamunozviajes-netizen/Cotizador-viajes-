@@ -56,40 +56,44 @@ const iata3 = z
 const llmIntentSchema = z.object({
   route: z
     .object({
-      origins: z.array(iata3),
-      destinations: z.array(iata3),
+      origins: z.array(iata3).nullable().optional(),
+      destinations: z.array(iata3).nullable().optional(),
     })
     .partial()
+    .nullable()
     .optional(),
   dateWindow: z
     .object({
-      start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
       // El LLM devuelve 0 para pedidos ABIERTOS ("desde el 10", sin fin). Se acepta
       // (min 0) y `intentFromLlm` lo normaliza a un default sano — antes 0 hacía
       // fallar el parse y degradaba TODO a heurística (chips vacíos).
-      windowDays: z.number().int().min(0).max(60),
+      windowDays: z.number().int().min(0).max(60).nullable().optional(),
     })
     .partial()
+    .nullable()
     .optional(),
   nightsRange: z
     .object({
       // min 0 tolerante: downstream (buildNightsRangeExplicit) ya clampa a ≥1.
-      min: z.number().int().min(0).max(60),
-      max: z.number().int().min(0).max(60),
+      min: z.number().int().min(0).max(60).nullable().optional(),
+      max: z.number().int().min(0).max(60).nullable().optional(),
     })
     .partial()
+    .nullable()
     .optional(),
   passengers: z
     .object({
-      adults: z.number().int().min(1).max(9),
-      children: z.number().int().min(0).max(9),
-      infantsInSeat: z.number().int().min(0).max(9),
-      infantsOnLap: z.number().int().min(0).max(9),
+      adults: z.number().int().min(1).max(9).nullable().optional(),
+      children: z.number().int().min(0).max(9).nullable().optional(),
+      infantsInSeat: z.number().int().min(0).max(9).nullable().optional(),
+      infantsOnLap: z.number().int().min(0).max(9).nullable().optional(),
     })
     .partial()
+    .nullable()
     .optional(),
-  weights: weightsSchema.optional(),
-  constraints: constraintsSchema.optional(),
+  weights: weightsSchema.nullable().optional(),
+  constraints: constraintsSchema.nullable().optional(),
 });
 
 const SYSTEM_PROMPT = [
@@ -245,7 +249,10 @@ export async function parseIntent(brief: string, callLLM?: LLMCaller): Promise<P
       try {
         const raw = await callLLM(SYSTEM_PROMPT, brief);
         const parsed = llmIntentSchema.parse(extractJson(raw));
-        const profile = profileFromLlm({ weights: parsed.weights, constraints: parsed.constraints });
+        const profile = profileFromLlm({
+          weights: parsed.weights,
+          constraints: parsed.constraints,
+        });
         // Sin señales de pesos/constraints del LLM → completá con la heurística del
         // brief (el default de pesos es genérico; la heurística lee "barato", etc.).
         const base = parsed.weights || parsed.constraints ? profile : heuristicProfile(brief);

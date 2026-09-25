@@ -37,6 +37,8 @@ import type { QuoteIntent } from "@/lib/quote/session";
 import type { ResearchDisplay } from "@/lib/quote/researchPool";
 import { itemFromFlight, itemFromHotel, itemManual } from "@/lib/quote/v2/items";
 import type { ItemKind, QuoteItem } from "@/lib/quote/v2/types";
+import { candidatesFromFlights } from "@/lib/scoring/adapt";
+import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import {
   canReprice,
   flightRepriceBody,
@@ -1177,10 +1179,29 @@ export function useSearchController() {
         basic ? "rules" : "ai",
       );
       const clar = nextClarification(next);
-      if (clar) say("assistant", `Antes de buscar: ${clar.question}`, "rules");
+      if (clar) say("assistant", `Antes de buscar: ${clar.question}`, basic ? "rules" : "ai");
       proposeSearch({ ...session.intent, ...next });
     } catch {
       say("assistant", "No pude interpretar el pedido. Probá de nuevo o completalo a mano en “Pedido del cliente”.");
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
+  /** Pregunta sobre los vuelos en pantalla: la IA analiza las opciones reales. */
+  async function explainFlightsChat(question: string) {
+    if (!flights.length) return;
+    setCopilotBusy(true);
+    try {
+      const candidates = candidatesFromFlights(flights).slice(0, 20);
+      const res = await postJson<{ text: string; source: string }>("/api/ai/explain", {
+        candidates,
+        weights: { ...DEFAULT_WEIGHTS },
+        question,
+      });
+      say("assistant", res.text, res.source === "ai" ? "ai" : "rules");
+    } catch {
+      say("assistant", "No pude analizar las opciones ahora. Probá de nuevo.");
     } finally {
       setCopilotBusy(false);
     }
@@ -1220,7 +1241,12 @@ export function useSearchController() {
     const text = raw.trim();
     if (!text || copilotBusy) return;
     say("user", text);
-    const route = routeInput(text, { intent: session.intent, hasResearch: Boolean(research?.champions.length), hasGrid: Boolean(discovery) });
+    const route = routeInput(text, {
+      intent: session.intent,
+      hasResearch: Boolean(research?.champions.length),
+      hasGrid: Boolean(discovery),
+      hasFlights: Boolean(flights.length),
+    });
     switch (route) {
       case "interpret":
         void interpretBrief(text);
@@ -1234,11 +1260,14 @@ export function useSearchController() {
       case "grid-chat":
         void askGrid(text);
         return;
+      case "explain-flights":
+        void explainFlightsChat(text);
+        return;
       case "hint":
         say(
           "assistant",
-          "Puedo ajustar el pedido (“sin escalas”, “no sale domingo”, “hasta USD 4000”) o analizar resultados cuando haya una grilla o una comparación.",
-          "rules",
+          "Puedo ajustar el pedido (“sin escalas”, “no sale domingo”, “hasta USD 4000”) o analizar resultados cuando haya vuelos, una grilla o una comparación.",
+          "ai",
         );
     }
   }

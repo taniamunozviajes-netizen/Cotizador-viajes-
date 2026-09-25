@@ -57,6 +57,7 @@ describe("routeInput", () => {
   it("una pregunta va al análisis de lo que hay en pantalla", () => {
     expect(routeInput("¿qué me conviene?", { intent: withDest, hasResearch: true, hasGrid: true })).toBe("explain-research");
     expect(routeInput("¿qué me conviene?", { intent: withDest, hasResearch: false, hasGrid: true })).toBe("grid-chat");
+    expect(routeInput("¿qué me conviene?", { intent: withDest, hasResearch: false, hasGrid: false, hasFlights: true })).toBe("explain-flights");
     expect(routeInput("¿qué me conviene?", { intent: withDest, hasResearch: false, hasGrid: false })).toBe("hint");
   });
 
