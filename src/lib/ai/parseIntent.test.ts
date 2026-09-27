@@ -146,3 +146,13 @@ describe("parseIntent", () => {
     expect(r.intent.route).toEqual({ origins: ["COR"], destinations: ["MAD"] });
   });
 });
+
+describe("futureStart", () => {
+  it("una fecha pasada se corre a la próxima ocurrencia; el mes en curso arranca hoy", async () => {
+    const { futureStart } = await import("./parseIntent");
+    expect(futureStart("2025-11-01", "2026-09-26")).toBe("2026-11-01");
+    expect(futureStart("2026-03-10", "2026-09-26")).toBe("2027-03-10");
+    expect(futureStart("2026-09-01", "2026-09-26")).toBe("2026-09-26");
+    expect(futureStart("2026-10-10", "2026-09-26")).toBe("2026-10-10");
+  });
+});

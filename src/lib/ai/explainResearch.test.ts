@@ -71,3 +71,16 @@ describe("explainResearch — IA con guarda numérica", () => {
     expect(allow.has(227)).toBe(true);
   });
 });
+
+describe("allowedResearchNumbers — diferencias verdaderas", () => {
+  it("acepta diferencia en minutos y delta redondeado, rechaza inventados", async () => {
+    const { allowedResearchNumbers, buildResearchFactSheet } = await import("./explainResearch");
+    const { validateNumbers } = await import("./factsheet");
+    const allow = allowedResearchNumbers(buildResearchFactSheet([
+      { destination: "MAD", priceUsd: 1121, stops: 1, durationMinutes: 1666, confidence: "confirmed" },
+      { destination: "BCN", priceUsd: 1513, stops: 1, durationMinutes: 1500, confidence: "confirmed" },
+    ]));
+    expect(validateNumbers("MAD tarda 166 minutos más; BCN cuesta casi 400 más", allow)).toBe(true);
+    expect(validateNumbers("BCN cuesta 250 más", allow)).toBe(false);
+  });
+});

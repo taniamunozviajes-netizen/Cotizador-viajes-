@@ -195,10 +195,25 @@ export function heuristicIntent(brief: string): ParsedIntent {
   return { intent, profile, source: "heuristic" };
 }
 
+/**
+ * El LLM no sabe qué día es: "noviembre" puede volver con un año ya pasado, y la
+ * grilla en el pasado da 0 resultados sin avisar. Determinista: una fecha pasada
+ * se lleva a la próxima ocurrencia de ese mes/día; si cae en el mes en curso
+ * (ventana ya empezada), arranca hoy.
+ */
+export function futureStart(start: string, today: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start >= today) return start;
+  const y = Number(today.slice(0, 4));
+  const thisYear = `${y}${start.slice(4)}`;
+  if (thisYear.slice(0, 7) === today.slice(0, 7)) return today;
+  return thisYear >= today ? thisYear : `${y + 1}${start.slice(4)}`;
+}
+
 /** Arma el `QuoteIntent` desde el JSON validado del LLM + el perfil derivado. */
 function intentFromLlm(
   parsed: z.infer<typeof llmIntentSchema>,
   profile: PreferenceProfile,
+  today: string = new Date().toISOString().slice(0, 10),
 ): QuoteIntent {
   const intent: QuoteIntent = { preferences: profile };
 
@@ -212,7 +227,7 @@ function intentFromLlm(
     // 0/ausente (pedido abierto) → default 30 días de ventana.
     const wd = parsed.dateWindow.windowDays;
     intent.dateWindow = {
-      start: parsed.dateWindow.start,
+      start: futureStart(parsed.dateWindow.start, today),
       windowDays: wd && wd >= 1 ? wd : 30,
     };
   }
@@ -247,7 +262,13 @@ export async function parseIntent(brief: string, callLLM?: LLMCaller): Promise<P
     // heurística sin darle una segunda chance. Recién si TODOS fallan, heurística.
     for (let attempt = 0; attempt < LLM_ATTEMPTS; attempt++) {
       try {
-        const raw = await callLLM(SYSTEM_PROMPT, brief);
+        const today = new Date().toISOString().slice(0, 10);
+        const raw = await callLLM(
+          `${SYSTEM_PROMPT}
+
+HOY es ${today}. Un mes sin año es la PRÓXIMA ocurrencia de ese mes desde hoy; nunca una fecha pasada.`,
+          brief,
+        );
         const parsed = llmIntentSchema.parse(extractJson(raw));
         const profile = profileFromLlm({
           weights: parsed.weights,

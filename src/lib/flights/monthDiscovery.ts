@@ -121,6 +121,12 @@ export interface MonthAxes {
   windowDays: number;
   nightsMin: number;
   nightsMax: number;
+  /**
+   * Tope de búsquedas reservables del fallback (default DEFAULT_DISCOVERY_CAP=40).
+   * El research lo baja a lo que presupuesta por movida: 40 llamadas tardan ~60 s y
+   * la cota por movida (15 s) las descartaba todas → "0 combinaciones".
+   */
+  cap?: number;
 }
 
 /**
@@ -212,9 +218,9 @@ export async function runMonthDiscovery(
     .map((p) => cachedSearcher(p, agency.cacheTtlMs));
   const sourceIds = providers.filter((p) => p.capabilities.reservableSearch).map((p) => p.id);
   const grid = await cached(
-    `discovery-month|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|${sourceIds.join(",")}`,
+    `discovery-month|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|${sourceIds.join(",")}|c${axes.cap ?? "d"}`,
     agency.cacheTtlMs,
-    () => fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights),
+    () => fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights, axes.cap),
   );
   return { grid, source: sourceIds.join("+") || "ignav" };
 }

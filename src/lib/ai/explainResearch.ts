@@ -116,6 +116,9 @@ export function allowedResearchNumbers(fs: ResearchFactSheet): Set<number> {
   for (const p of fs.picks) {
     allow.add(p.priceUsd);
     allow.add(p.deltaVsCheapestUsd);
+    // "casi 400" por un delta de 392: redondeos a decena y centena, no números nuevos.
+    allow.add(Math.round(p.deltaVsCheapestUsd / 10) * 10);
+    allow.add(Math.round(p.deltaVsCheapestUsd / 100) * 100);
     allow.add(p.stops);
     if (typeof p.durationMinutes === "number") {
       allow.add(p.durationMinutes);
@@ -130,7 +133,9 @@ export function allowedResearchNumbers(fs: ResearchFactSheet): Set<number> {
   // Diferencias de duración entre destinos (en horas): "BCN te ahorra ~2 horas".
   for (let i = 0; i < durationsMin.length; i++) {
     for (let j = i + 1; j < durationsMin.length; j++) {
-      const diffH = Math.abs(durationsMin[i] - durationsMin[j]) / 60;
+      const diffMin = Math.abs(durationsMin[i] - durationsMin[j]);
+      allow.add(diffMin); // "166 minutos más"
+      const diffH = diffMin / 60;
       allow.add(Math.floor(diffH));
       allow.add(Math.round(diffH));
       allow.add(Math.ceil(diffH));

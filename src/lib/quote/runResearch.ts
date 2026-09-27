@@ -134,6 +134,8 @@ export function makeMoveExecutor(
             windowDays: move.intent.dateWindow.windowDays ?? 30,
             nightsMin: nr?.min ?? 1,
             nightsMax: nr?.max ?? nr?.min ?? 1,
+            // Lo que el presupuesto cobra por movida, repartido entre orígenes.
+            cap: Math.max(2, Math.ceil(move.estimatedCalls / origins.length)),
           },
           providers,
           agency,
