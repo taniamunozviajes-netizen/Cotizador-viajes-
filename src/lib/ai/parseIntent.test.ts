@@ -147,6 +147,24 @@ describe("parseIntent", () => {
   });
 });
 
+describe("parseIntent — ruta incompleta del LLM", () => {
+  const BRIEF = "Rio o Salvador, 2 adultos, desde el 20 de octubre, 7 a 10 noches, desde Cordoba";
+
+  it("destinos vacíos → se completan con el diccionario de ciudades", async () => {
+    const json = JSON.stringify({ route: { origins: ["COR"], destinations: [] }, nightsRange: { min: 7, max: 10 } });
+    const r = await parseIntent(BRIEF, async () => json);
+    expect(r.source).toBe("ai");
+    expect(r.intent.route?.origins).toEqual(["COR"]);
+    expect(r.intent.route?.destinations).toEqual(["GIG", "SSA"]);
+  });
+
+  it("lo que el LLM dio gana sobre el diccionario", async () => {
+    const json = JSON.stringify({ route: { origins: ["COR"], destinations: ["SDU"] } });
+    const r = await parseIntent(BRIEF, async () => json);
+    expect(r.intent.route?.destinations).toEqual(["SDU"]);
+  });
+});
+
 describe("futureStart", () => {
   it("una fecha pasada se corre a la próxima ocurrencia; el mes en curso arranca hoy", async () => {
     const { futureStart } = await import("./parseIntent");

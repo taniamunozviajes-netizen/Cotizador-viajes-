@@ -209,20 +209,37 @@ export function futureStart(start: string, today: string): string {
   return thisYear >= today ? thisYear : `${y + 1}${start.slice(4)}`;
 }
 
+/**
+ * El LLM a veces devuelve la ruta incompleta ("Rio o Salvador" → destinos vacíos,
+ * aunque sabe los códigos) y el research arranca sin destinos. Lo que falte se
+ * completa con el diccionario determinista de ciudades; lo que el LLM dio, gana.
+ */
+function completeRoute(
+  origins: string[],
+  destinations: string[],
+  brief: string,
+): { origins: string[]; destinations: string[] } {
+  if (origins.length && destinations.length) return { origins, destinations };
+  const cities = extractRouteFromCities(brief);
+  if (!origins.length && !destinations.length) return cities;
+  const found = [...cities.origins, ...cities.destinations];
+  if (!destinations.length) {
+    return { origins, destinations: found.filter((c) => !origins.includes(c)) };
+  }
+  return { origins: cities.origins.filter((c) => !destinations.includes(c)), destinations };
+}
+
 /** Arma el `QuoteIntent` desde el JSON validado del LLM + el perfil derivado. */
 function intentFromLlm(
   parsed: z.infer<typeof llmIntentSchema>,
   profile: PreferenceProfile,
+  brief: string,
   today: string = new Date().toISOString().slice(0, 10),
 ): QuoteIntent {
   const intent: QuoteIntent = { preferences: profile };
 
-  if (parsed.route && (parsed.route.origins?.length || parsed.route.destinations?.length)) {
-    intent.route = {
-      origins: parsed.route.origins ?? [],
-      destinations: parsed.route.destinations ?? [],
-    };
-  }
+  const route = completeRoute(parsed.route?.origins ?? [], parsed.route?.destinations ?? [], brief);
+  if (route.origins.length || route.destinations.length) intent.route = route;
   if (parsed.dateWindow?.start) {
     // 0/ausente (pedido abierto) → default 30 días de ventana.
     const wd = parsed.dateWindow.windowDays;
@@ -283,7 +300,7 @@ HOY es ${today}. Un mes sin año es la PRÓXIMA ocurrencia de ese mes desde hoy;
           ...base,
           constraints: applyWeekdayPhrase(base.constraints ?? {}, parseWeekdayPhrase(brief)),
         };
-        const intent = intentFromLlm(parsed, finalProfile);
+        const intent = intentFromLlm(parsed, finalProfile, brief);
         return { intent, profile: finalProfile, source: "ai" };
       } catch {
         // LLM caído / JSON inválido / formato inválido → reintenta; si es el último, heurística.
