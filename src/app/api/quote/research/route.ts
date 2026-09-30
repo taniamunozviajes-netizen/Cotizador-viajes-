@@ -226,7 +226,11 @@ export async function POST(req: Request) {
     );
   }
 
-  const profile: PreferenceProfile = intent.preferences ?? { weights: { ...DEFAULT_WEIGHTS } };
+  // Restricciones sin pesos (ej. solo "sin nocturnos") no deben dejar el ranking sin pesos.
+  const profile: PreferenceProfile = {
+    ...intent.preferences,
+    weights: { ...DEFAULT_WEIGHTS, ...intent.preferences?.weights },
+  };
   const inputs: PooledItinerary[] = [];
   const trace: TraceStep[] = [];
 
@@ -397,6 +401,7 @@ function streamResearch(
           envelope: buildEnvelope("discovery", providers.map((p) => p.id)),
         });
       } catch (err) {
+        console.error("[research/stream]", err);
         const friendly = toFriendlyError(err, mapIgnavError);
         send("error", { error: friendly });
       } finally {

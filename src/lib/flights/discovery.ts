@@ -536,8 +536,18 @@ export async function fillDiscoveryGridAxes(
   baseDeparture: string,
   baseNights: number,
   cap = DEFAULT_DISCOVERY_CAP,
+  deadlineMs?: number,
 ): Promise<DiscoveryGrid> {
   const pairs = centeredDurationPairs(departureDates, nightsOptions, baseDeparture, baseNights, cap);
+  // Con `deadlineMs`, la grilla se arma con lo que llegó a tiempo: una búsqueda
+  // lenta ya no anula a las demás (Ignav real en paralelo tarda 11-21 s).
+  const deadline =
+    deadlineMs === undefined
+      ? undefined
+      : new Promise<never[]>((resolve) => {
+          const t = setTimeout(() => resolve([]), deadlineMs);
+          (t as { unref?: () => void }).unref?.();
+        });
 
   // Una tanda de búsquedas por (combinación × searcher). Se fusiona por celda.
   const jobs = pairs.flatMap((p, i) =>
@@ -550,7 +560,9 @@ export async function fillDiscoveryGridAxes(
       }),
     })),
   );
-  const settled = await Promise.allSettled(jobs.map((j) => j.promise));
+  const settled = await Promise.allSettled(
+    jobs.map((j) => (deadline ? Promise.race([j.promise, deadline]) : j.promise)),
+  );
 
   // Mejor precio por índice de par (entre todos los searchers), con su señal de
   // vuelo (escalas/duración/overnight/autoconexión) tomada del itinerario elegido.

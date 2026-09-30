@@ -127,6 +127,13 @@ export interface MonthAxes {
    * la cota por movida (15 s) las descartaba todas → "0 combinaciones".
    */
   cap?: number;
+  /**
+   * Cota (ms) del fan-out reservable: la grilla se arma con las búsquedas que
+   * llegaron a tiempo en vez de perderlas todas por la cota de la movida. Una
+   * grilla parcial no se cachea entera; las búsquedas tardías igual terminan y
+   * quedan en el cache por búsqueda para la próxima corrida.
+   */
+  deadlineMs?: number;
 }
 
 /**
@@ -217,10 +224,15 @@ export async function runMonthDiscovery(
     .filter((p) => p.capabilities.reservableSearch)
     .map((p) => cachedSearcher(p, agency.cacheTtlMs));
   const sourceIds = providers.filter((p) => p.capabilities.reservableSearch).map((p) => p.id);
-  const grid = await cached(
-    `discovery-month|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|${sourceIds.join(",")}|c${axes.cap ?? "d"}`,
-    agency.cacheTtlMs,
-    () => fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights, axes.cap),
-  );
+  const fill = () =>
+    fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights, axes.cap, axes.deadlineMs);
+  const grid =
+    axes.deadlineMs !== undefined
+      ? await fill()
+      : await cached(
+          `discovery-month|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|${sourceIds.join(",")}|c${axes.cap ?? "d"}`,
+          agency.cacheTtlMs,
+          fill,
+        );
   return { grid, source: sourceIds.join("+") || "ignav" };
 }

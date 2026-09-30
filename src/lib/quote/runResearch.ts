@@ -136,6 +136,8 @@ export function makeMoveExecutor(
             nightsMax: nr?.max ?? nr?.min ?? 1,
             // Lo que el presupuesto cobra por movida, repartido entre orígenes.
             cap: Math.max(2, Math.ceil(move.estimatedCalls / origins.length)),
+            // Un poco antes que la cota de la movida: se queda con lo que llegó.
+            deadlineMs: Math.max(1_000, per - 500),
           },
           providers,
           agency,
@@ -200,7 +202,11 @@ export async function runResearchWithDirector(
   opts: RunResearchOptions = {},
   cb: RunResearchCallbacks = {},
 ): Promise<DirectorResult> {
-  const profile: PreferenceProfile = intent.preferences ?? { weights: { ...DEFAULT_WEIGHTS } };
+  // Restricciones sin pesos (ej. solo "sin nocturnos") no deben dejar el ranking sin pesos.
+  const profile: PreferenceProfile = {
+    ...intent.preferences,
+    weights: { ...DEFAULT_WEIGHTS, ...intent.preferences?.weights },
+  };
   const limits = opts.limits ?? DEFAULT_RESEARCH_BUDGET;
   const budget = new ResearchBudget(limits, opts.now);
   const runMove = makeMoveExecutor(providers, agency, opts.perMoveMs);

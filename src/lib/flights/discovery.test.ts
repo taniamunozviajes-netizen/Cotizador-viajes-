@@ -8,6 +8,7 @@ import {
   buildNightsRangeExplicit,
   centeredDurationPairs,
   fillDiscoveryGrid,
+  fillDiscoveryGridAxes,
   matrixToDurationRows,
   topKDepartureNights,
   type DiscoveryPriceRow,
@@ -369,5 +370,26 @@ describe("fillDiscoveryGrid", () => {
     });
     const g = await fillDiscoveryGrid([{ search }], baseParams, 1, 1, 99);
     expect(g.cells.some((c) => c.price !== null)).toBe(true);
+  });
+});
+
+describe("fillDiscoveryGridAxes — deadline", () => {
+  it("con deadline se queda con lo que llegó a tiempo; una búsqueda lenta no anula a las demás", async () => {
+    const search = vi.fn(async (p: FlightSearchParams) => {
+      if (p.departureDate === "2027-03-11") await new Promise((r) => setTimeout(r, 200));
+      return [fakeResult(Number(p.departureDate.slice(-2)) * 10)];
+    });
+    const g = await fillDiscoveryGridAxes(
+      [{ search }],
+      baseParams,
+      ["2027-03-10", "2027-03-11", "2027-03-12"],
+      [7],
+      "2027-03-10",
+      7,
+      99,
+      50,
+    );
+    const priced = g.cells.filter((c) => c.price !== null).map((c) => c.departureDate).sort();
+    expect(priced).toEqual(["2027-03-10", "2027-03-12"]);
   });
 });
