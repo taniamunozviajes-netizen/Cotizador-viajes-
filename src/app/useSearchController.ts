@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FlightFormValues } from "@/components/SearchForm";
 import type { ResearchResponse } from "@/components/ResearchResults";
+import type { OrbPhase } from "@/components/motion/Orb";
 import {
   EMPTY_THREAD,
   entryId,
@@ -30,6 +31,18 @@ import { intentTokens } from "@/components/shell/TopBar";
 import type { HotelFormValues } from "@/components/HotelResults";
 import type { ResearchStep, DirectorPlan } from "@/lib/quote/researchDirector";
 import { refineIntent } from "@/lib/quote/refineIntent";
+import { constraintChips } from "@/lib/quote/constraints";
+import {
+  AUTONOMY_KEY,
+  DEFAULT_AUTONOMY,
+  offerQuestions,
+  offerTag,
+  parseAutonomy,
+  policyFor,
+  type AutonomyLevel,
+  type OfferQuestionKind,
+} from "@/lib/copilot/autonomy";
+import { marketsAnswer, priceContextAnswer, structuresAnswer, verifyAnswer } from "@/lib/ui/offerInsights";
 import { useQuote } from "@/lib/quote/context";
 import { planSearch } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
@@ -374,6 +387,8 @@ export function useSearchController() {
   // Son CONSULTAS, no mutaciones: ninguna toca la cotización ni cambia el precio
   // que el vendedor está viendo. El resultado se guarda por id de oferta y se
   // muestra al lado; qué hacer con él lo decide la persona.
+  /** Resultado de una consulta: el dato, el error legible, o null si se canceló. */
+  type OfferAnswer<T> = { data: T } | { error: string } | null;
   const [verifyByOffer, setVerifyByOffer] = useState<Record<string, AsyncState<VerifyOutcome>>>({});
   const [marketsByOffer, setMarketsByOffer] = useState<Record<string, AsyncState<CompareMarketsResult>>>({});
   const [structuresByOffer, setStructuresByOffer] = useState<Record<string, AsyncState<TripStructure[]>>>({});
@@ -381,7 +396,7 @@ export function useSearchController() {
 
   /** ¿Sigue vendible esta tarifa? No modifica nada: informa. */
   const verifyOffer = useCallback(
-    async (f: FlightResult) => {
+    async (f: FlightResult): Promise<OfferAnswer<VerifyOutcome>> => {
       setVerifyByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
       try {
         const r = await postJson<{ outcome: VerifyOutcome }>("/api/flights/verify", {
@@ -389,12 +404,12 @@ export function useSearchController() {
           pax: session.pax,
         });
         setVerifyByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.outcome } }));
+        return { data: r.outcome };
       } catch (e) {
-        if (isAbort(e)) return;
-        setVerifyByOffer((m) => ({
-          ...m,
-          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo verificar." },
-        }));
+        if (isAbort(e)) return null;
+        const error = e instanceof Error ? e.message : "No se pudo verificar.";
+        setVerifyByOffer((m) => ({ ...m, [f.id]: { state: "error", error } }));
+        return { error };
       }
     },
     [session.pax],
@@ -402,7 +417,7 @@ export function useSearchController() {
 
   /** ¿El mismo vuelo sale menos desde otro punto de venta? */
   const compareOfferMarkets = useCallback(
-    async (f: FlightResult) => {
+    async (f: FlightResult): Promise<OfferAnswer<CompareMarketsResult>> => {
       setMarketsByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
       try {
         const r = await postJson<{ result: CompareMarketsResult }>("/api/flights/compare-markets", {
@@ -410,12 +425,12 @@ export function useSearchController() {
           pax: session.pax,
         });
         setMarketsByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.result } }));
+        return { data: r.result };
       } catch (e) {
-        if (isAbort(e)) return;
-        setMarketsByOffer((m) => ({
-          ...m,
-          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo comparar." },
-        }));
+        if (isAbort(e)) return null;
+        const error = e instanceof Error ? e.message : "No se pudo comparar.";
+        setMarketsByOffer((m) => ({ ...m, [f.id]: { state: "error", error } }));
+        return { error };
       }
     },
     [session.pax],
@@ -426,9 +441,9 @@ export function useSearchController() {
    * que es gratis: no pega contra ningún proveedor, solo lee lo ya observado.
    */
   const askPriceContext = useCallback(
-    async (f: FlightResult) => {
+    async (f: FlightResult): Promise<OfferAnswer<PriceContext>> => {
       const out = legEndpoints(f.outbound);
-      if (!out.from || !out.to) return;
+      if (!out.from || !out.to) return { error: "No pude ubicar la ruta de esta oferta." };
       setContextByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
       try {
         const priceUsd = f.provenance?.usd?.amount ?? f.priceUsd ?? f.price;
@@ -438,12 +453,12 @@ export function useSearchController() {
           priceUsd,
         });
         setContextByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.context } }));
+        return { data: r.context };
       } catch (e) {
-        if (isAbort(e)) return;
-        setContextByOffer((m) => ({
-          ...m,
-          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo consultar el histórico." },
-        }));
+        if (isAbort(e)) return null;
+        const error = e instanceof Error ? e.message : "No se pudo consultar el histórico.";
+        setContextByOffer((m) => ({ ...m, [f.id]: { state: "error", error } }));
+        return { error };
       }
     },
     [],
@@ -454,13 +469,11 @@ export function useSearchController() {
    * por tramo), por eso corre a pedido y nunca sola al abrir una fila.
    */
   const compareOfferStructures = useCallback(
-    async (f: FlightResult) => {
+    async (f: FlightResult): Promise<OfferAnswer<TripStructure[]>> => {
       if (!f.inbound) {
-        setStructuresByOffer((m) => ({
-          ...m,
-          [f.id]: { state: "error", error: "Solo aplica a un ida y vuelta." },
-        }));
-        return;
+        const error = "Solo aplica a un ida y vuelta.";
+        setStructuresByOffer((m) => ({ ...m, [f.id]: { state: "error", error } }));
+        return { error };
       }
       setStructuresByOffer((m) => ({ ...m, [f.id]: { state: "loading" } }));
       const signal = begin("insights");
@@ -508,12 +521,12 @@ export function useSearchController() {
           signal,
         );
         setStructuresByOffer((m) => ({ ...m, [f.id]: { state: "done", data: r.structures } }));
+        return { data: r.structures };
       } catch (e) {
-        if (isAbort(e)) return;
-        setStructuresByOffer((m) => ({
-          ...m,
-          [f.id]: { state: "error", error: e instanceof Error ? e.message : "No se pudo comparar." },
-        }));
+        if (isAbort(e)) return null;
+        const error = e instanceof Error ? e.message : "No se pudo comparar.";
+        setStructuresByOffer((m) => ({ ...m, [f.id]: { state: "error", error } }));
+        return { error };
       }
     },
     [begin, session.pax],
@@ -956,6 +969,46 @@ export function useSearchController() {
     }
   }
 
+  function proposeRetryResearch() {
+    propose({
+      title: "Volver a comparar",
+      detail: "Las búsquedas que ya terminaron quedan en caché: la segunda pasada es más rápida.",
+      action: { kind: "search_intent" },
+      target: "destinations",
+    });
+  }
+
+  /** Sin campeones: el copiloto explica por qué y propone el siguiente paso (no se queda mudo). */
+  function followUpEmptyResearch(result: ResearchResponse, intent: QuoteIntent) {
+    const found = result.byDestination.reduce(
+      (n, d) => n + d.ranking.consideredCount + d.ranking.filteredOutCount,
+      0,
+    );
+    const filtered = result.byDestination.reduce((n, d) => n + d.ranking.filteredOutCount, 0);
+    const chips = constraintChips(intent).map((c) => `“${c.label}”`);
+    if (found > 0 && filtered === found) {
+      say(
+        "assistant",
+        `Encontré ${found} tarifas confirmadas, pero ninguna cumple ${chips.length ? `los filtros ${chips.join(", ")}` : "los filtros del pedido"}. Sacá el más exigente (tocá la ✕ del chip) y la vuelvo a correr.`,
+        "rules",
+      );
+    } else if (found === 0 && chips.length) {
+      // Algunos filtros (ej. escalas) se aplican en la búsqueda misma: no llega nada.
+      say(
+        "assistant",
+        `No apareció ninguna tarifa con ${chips.join(", ")}. Puede que no exista esa opción para esta ruta: sacá el filtro más exigente (tocá la ✕ del chip) y la vuelvo a correr.`,
+        "rules",
+      );
+    } else {
+      say(
+        "assistant",
+        "No llegué a confirmar tarifas vendibles a tiempo. Puedo volver a intentarlo, o probá ampliar la ventana o el rango de noches.",
+        "rules",
+      );
+    }
+    proposeRetryResearch();
+  }
+
   async function runResearchStream(intent: QuoteIntent, directed: boolean) {
     const signal = begin("research");
     researchRunId.current = entryId("run", new Date().toISOString());
@@ -967,6 +1020,7 @@ export function useSearchController() {
     setResearchPlan(null);
     setResearchStreaming(true);
     setResearchLoading(true);
+    let finalResult: ResearchResponse | null = null;
     try {
       const res = await fetch(`/api/quote/research?stream=true${directed ? "&directed=true" : ""}`, {
         method: "POST",
@@ -999,15 +1053,26 @@ export function useSearchController() {
           } else if (event === "plan") {
             setResearchPlan(payload as DirectorPlan);
           } else if (event === "result") {
-            setResearch(payload as ResearchResponse);
-            setResearchStoppedBy((payload as ResearchResponse).stoppedBy ?? null);
+            finalResult = payload as ResearchResponse;
+            setResearch(finalResult);
+            setResearchStoppedBy(finalResult.stoppedBy ?? null);
           } else if (event === "error") {
             throw new Error(payload?.error?.message ?? "Error en el research.");
           }
         }
       }
+      if (!finalResult) throw new Error("La comparación se cortó antes de terminar.");
+      if (finalResult.champions.length === 0) followUpEmptyResearch(finalResult, intent);
+      else if (policyFor(autonomyRef.current).autoRecommend) {
+        void explainResearchChat("¿Cuál conviene y por qué? Respondé en pocas líneas.", finalResult);
+      }
     } catch (e) {
-      if (!isAbort(e)) setError(e instanceof Error ? e.message : "Error al investigar destinos.");
+      if (!isAbort(e)) {
+        const msg = e instanceof Error ? e.message : "Error al investigar destinos.";
+        setError(msg);
+        say("assistant", `La comparación se cortó por un error: ${msg}`, "rules");
+        proposeRetryResearch();
+      }
     } finally {
       setResearchStreaming(false);
       setResearchLoading(false);
@@ -1101,6 +1166,33 @@ export function useSearchController() {
 
   // --- copiloto: interpretar, analizar la grilla, rutear, aplicar propuestas -----
   const [copilotBusy, setCopilotBusy] = useState(false);
+  // Cuánto hace solo el copiloto (lo elige el vendedor; se recuerda en este equipo).
+  const [autonomy, setAutonomyState] = useState<AutonomyLevel>(DEFAULT_AUTONOMY);
+  const autonomyRef = useRef<AutonomyLevel>(DEFAULT_AUTONOMY);
+  useEffect(() => {
+    try {
+      const level = parseAutonomy(localStorage.getItem(AUTONOMY_KEY));
+      autonomyRef.current = level;
+      setAutonomyState(level);
+    } catch {
+      /* sin persistencia: default */
+    }
+  }, []);
+  function setAutonomy(level: AutonomyLevel) {
+    autonomyRef.current = level;
+    setAutonomyState(level);
+    try {
+      localStorage.setItem(AUTONOMY_KEY, level);
+    } catch {
+      /* sin persistencia */
+    }
+  }
+  // La oferta que el vendedor tiene abierta: el contexto de las preguntas del copiloto.
+  const [focusedOfferId, setFocusedOfferId] = useState<string | null>(null);
+  const focusedOffer = flights.find((f) => f.id === focusedOfferId) ?? null;
+  // En qué anda mientras está ocupado: el orbe del hilo lo muestra en lugar de
+  // un "pensando..." genérico. El ruteo ya sabe la respuesta, sólo hay que contarla.
+  const [copilotPhase, setCopilotPhase] = useState<OrbPhase>("esperando");
 
   /** Resumen legible del pedido (los mismos tokens de la barra superior). */
   function intentSummary(intent: QuoteIntent): string {
@@ -1120,7 +1212,7 @@ export function useSearchController() {
         say("assistant", "Para comparar destinos me falta la fecha de salida.", "rules");
         return;
       }
-      propose({
+      proposeOrRun(intent, {
         title: `Comparar ${dests} destinos`,
         detail: "El bot explora fechas y aeropuertos de cada destino y trae los mejores confirmados.",
         action: { kind: "search_intent" },
@@ -1133,7 +1225,7 @@ export function useSearchController() {
       say("assistant", `Para buscar me falta: ${plan.missing.join(" y ")}.`, "rules");
       return;
     }
-    propose({
+    proposeOrRun(intent, {
       title: plan.shape === "month" ? "Buscar la grilla de fechas" : "Buscar vuelos",
       detail: plan.estimatedCost.note,
       action: { kind: "search_intent" },
@@ -1141,9 +1233,21 @@ export function useSearchController() {
     });
   }
 
+  /** En automático la búsqueda corre sin esperar "Aplicar"; si no, queda propuesta. */
+  function proposeOrRun(intent: QuoteIntent, p: Omit<ProposalEntry, "id" | "at" | "type" | "status">) {
+    if (!policyFor(autonomyRef.current).autoSearch || busy) {
+      propose(p);
+      return;
+    }
+    note(`Automático · ${p.title}`);
+    const missing = searchIntent(intent);
+    if (missing.length) say("assistant", `No puedo buscar todavía: falta ${missing.join(" y ")}.`, "rules");
+  }
+
   /** Lo escrito es un pedido: la IA lo interpreta (y propone destinos si es abierto). */
   async function interpretBrief(brief: string) {
     setCopilotBusy(true);
+    setCopilotPhase("interpretando");
     try {
       const data = await postJson<{ intent?: QuoteIntent; source?: string; aiConfigured?: boolean }>("/api/ai/parse-intent", { brief });
       if (!data.intent) throw new Error("sin intent");
@@ -1151,6 +1255,8 @@ export function useSearchController() {
       let route = i.route;
       let suggested = false;
       if (!route?.destinations?.length) {
+        // Ya no lee el pedido: ahora tiende cables buscando adónde podría ir.
+        setCopilotPhase("planeando");
         const sug = await postJson<{ iatas?: string[] }>("/api/ai/suggest-destinations", { brief }).catch(() => null);
         if (sug?.iatas?.length) {
           route = { origins: i.route?.origins ?? [], destinations: sug.iatas };
@@ -1211,6 +1317,7 @@ export function useSearchController() {
   async function askGrid(question: string) {
     if (!discovery) return;
     setCopilotBusy(true);
+    setCopilotPhase("componiendo");
     try {
       const destination = firstCode(calendarFormRef.current?.destination ?? session.intent.route?.destinations?.[0] ?? "");
       const d = await postJson<{ text: string; action?: string }>("/api/ai/grid-chat", {
@@ -1235,6 +1342,68 @@ export function useSearchController() {
       setCopilotBusy(false);
     }
   }
+
+  /**
+   * Una pregunta sobre UNA oferta, contestada en el hilo. El detalle (tabla de
+   * mercados, formas de armarlo) queda además en la fila del vuelo.
+   * `auto`: la disparó el copiloto solo (no se escribe la pregunta del vendedor).
+   */
+  async function askOffer(kind: OfferQuestionKind, f: FlightResult | null = focusedOffer, auto = false) {
+    if (!f) return;
+    const q = offerQuestions(f).find((x) => x.kind === kind);
+    if (!q) return;
+    const tag = offerTag(f);
+    if (!auto) say("user", `${q.label} · ${tag}`);
+    if (q.unavailable) {
+      if (!auto) say("assistant", `${q.unavailable}.`, "rules");
+      return;
+    }
+    setCopilotBusy(true);
+    setCopilotPhase(kind === "price-context" ? "puntuando" : "buscando");
+    try {
+      let text: string | null = null;
+      if (kind === "price-context") {
+        const r = await askPriceContext(f);
+        text = r && ("data" in r ? priceContextAnswer(r.data) : r.error);
+      } else if (kind === "verify") {
+        const r = await verifyOffer(f);
+        text = r && ("data" in r ? verifyAnswer(r.data) : r.error);
+      } else if (kind === "markets") {
+        const r = await compareOfferMarkets(f);
+        text = r && ("data" in r ? marketsAnswer(r.data) : r.error);
+      } else {
+        const r = await compareOfferStructures(f);
+        text = r && ("data" in r ? structuresAnswer(r.data) : r.error);
+      }
+      if (text) say("assistant", `${tag} — ${text}`, "rules");
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
+  // Autonomía: al abrir una oferta, el copiloto adelanta lo que el nivel permite.
+  // Una sola vez por oferta y pregunta (no repite al cerrar y volver a abrir).
+  const autoAsked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!focusedOffer) return;
+    const policy = policyFor(autonomy);
+    const f = focusedOffer;
+    void (async () => {
+      const once = (kind: OfferQuestionKind) => {
+        const key = `${f.id}|${kind}`;
+        if (autoAsked.current.has(key)) return false;
+        autoAsked.current.add(key);
+        return true;
+      };
+      if (policy.autoPriceContext && !contextByOffer[f.id] && once("price-context")) {
+        await askOffer("price-context", f, true);
+      }
+      if (policy.autoVerify && f.bookable && !verifyByOffer[f.id] && once("verify")) {
+        await askOffer("verify", f, true);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedOffer?.id, autonomy]);
 
   /** La única entrada del copiloto. */
   function askCopilot(raw: string) {
@@ -1328,6 +1497,9 @@ export function useSearchController() {
     if (flightLoading || !flightSearched || searchEpoch === lastFlightsNote.current) return;
     lastFlightsNote.current = searchEpoch;
     note(flights.length ? `${flights.length} ${flights.length === 1 ? "vuelo encontrado" : "vuelos encontrados"}` : "Sin vuelos para esa búsqueda");
+    if (flights.length > 1 && policyFor(autonomyRef.current).autoRecommend) {
+      void explainFlightsChat("¿Cuál conviene y por qué? Respondé en pocas líneas.");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flightLoading, flightSearched]);
   const lastGridNote = useRef<unknown>(null);
@@ -1378,6 +1550,7 @@ export function useSearchController() {
     applyProposal,
     dismissProposal,
     copilotBusy,
+    copilotPhase,
     researchDirected,
     researchPlan,
     researchChatBusy,
@@ -1398,6 +1571,11 @@ export function useSearchController() {
     compareOfferStructures,
     contextByOffer,
     askPriceContext,
+    askOffer,
+    focusedOffer,
+    setFocusedOffer: setFocusedOfferId,
+    autonomy,
+    setAutonomy,
     addStructure,
     searchEpoch,
     busy,

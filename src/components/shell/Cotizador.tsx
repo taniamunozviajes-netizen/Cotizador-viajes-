@@ -7,6 +7,7 @@ import PaneResizer from "./PaneResizer";
 import MobileShell from "./MobileShell";
 import Sheet from "./Sheet";
 import ShortcutsDialog from "./ShortcutsDialog";
+import Presence from "@/components/motion/Presence";
 import { IconSpark } from "@/components/icons";
 import { deviceClass, type Detent } from "@/lib/ui/sheet";
 import { installFlyOrigin } from "@/lib/ui/fly";
@@ -332,7 +333,9 @@ export default function Cotizador({ quoteId }: Props) {
           </Sheet>
         </>
       )}
-      {helpOpen && <ShortcutsDialog mac={mac} onClose={() => setHelpOpen(false)} />}
+      <Presence open={helpOpen}>
+        <ShortcutsDialog mac={mac} onClose={() => setHelpOpen(false)} />
+      </Presence>
     </div>
     </MotionConfig>
   );

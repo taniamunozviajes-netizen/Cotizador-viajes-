@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { motion, useReducedMotion, useSpring } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion, useSpring } from "motion/react";
 import { detentHeights, dragHeight, snapSheet, type Detent } from "@/lib/ui/sheet";
-import { spring } from "@/lib/ui/motion";
+import { fade, spring } from "@/lib/ui/motion";
 
 interface Props {
   label: string;
@@ -79,7 +79,20 @@ export default function Sheet({ label, detent, onDetent, allowed = ["closed", "h
   const open = detent !== "closed";
   return (
     <>
-      {open && <div className="sheet-scrim" data-detent={detent} onClick={() => onDetent("closed")} aria-hidden="true" />}
+      {/* El panel nunca se desmonta (su altura la lleva el resorte); el velo sí, y
+          hasta ahora se cortaba en un frame mientras la hoja seguía bajando. */}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="sheet-scrim"
+            data-detent={detent}
+            onClick={() => onDetent("closed")}
+            aria-hidden="true"
+            exit={{ opacity: 0 }}
+            transition={fade.out}
+          />
+        )}
+      </AnimatePresence>
       <motion.section
         className="sheet"
         role="dialog"

@@ -9,6 +9,7 @@
  * por SSE. Al terminar, `page.tsx` pinta el resultado final con `ResearchResults`.
  */
 
+import Orb from "@/components/motion/Orb";
 import type { ResearchStep, ResearchLever, DirectorPlan, DirectorMetric } from "@/lib/quote/researchDirector";
 
 const LEVER_LABEL: Record<ResearchLever, string> = {
@@ -70,6 +71,8 @@ export default function ResearchRunner({ steps, streaming, stoppedBy, plan, metr
           const ran = s.status === "ran";
           return (
             <li key={s.index} className="rr-step" data-ran={ran || undefined}>
+              {/* Todo paso que ya está en la lista terminó: corrió o se saltó. Lo que
+                  está en curso no llegó todavía — se pinta abajo, en rr-live. */}
               <span className="rr-step-dot" aria-hidden="true" />
               <div className="rr-step-body">
                 <div className="rr-step-line">
@@ -93,7 +96,14 @@ export default function ResearchRunner({ steps, streaming, stoppedBy, plan, metr
             </li>
           );
         })}
-        {streaming && <li className="rr-live">Investigando…</li>}
+        {/* La movida en curso todavía no está en `steps` (entran resueltas): esta
+            línea es el único lugar donde el bot se ve trabajando. */}
+        {streaming && (
+          <li className="rr-live">
+            <Orb phase="buscando" size={20} />
+            <span>Investigando…</span>
+          </li>
+        )}
       </ol>
 
       {/* Micro-resumen de valor: ¿la IA fue más eficiente que el orden fijo? */}

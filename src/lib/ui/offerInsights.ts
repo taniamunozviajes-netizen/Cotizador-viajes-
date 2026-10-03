@@ -200,3 +200,33 @@ export function sourceLabel(c: PriceContext): string {
   if (c.source === "none") return "";
   return c.kind === "dato" ? "medido" : "estimado por un tercero";
 }
+
+// ── Las mismas respuestas, en una frase para el hilo del copiloto ───────────
+// El copiloto cuenta el resultado con las MISMAS reglas que la fila (un mercado
+// sin verificar no lleva número): por eso se arman acá y no en el chat.
+
+export function priceContextAnswer(c: PriceContext): string {
+  const { text } = priceContextLabel(c);
+  if (c.source === "none") return text;
+  const parts = [`mediana ${medianLabel(c)}`, rangeLabel(c) && `rango ${rangeLabel(c)}`, trendLabel(c), sourceLabel(c)];
+  return `${text} (${parts.filter(Boolean).join(" · ")})`;
+}
+
+export function verifyAnswer(o: VerifyOutcome): string {
+  const { text } = verifyLabel(o);
+  return o.status === "changed" ? `${text}. El precio de la fila no cambió: decidí vos si tomás el nuevo.` : text;
+}
+
+export function marketsAnswer(r: CompareMarketsResult): string {
+  const sellable = marketRows(r)
+    .filter((m) => m.sellable)
+    .map((m) => `${m.market} ${m.priceText}`);
+  return sellable.length ? `${marketsSummary(r)} Verificados: ${sellable.join(", ")}.` : marketsSummary(r);
+}
+
+export function structuresAnswer(structures: readonly TripStructure[]): string {
+  const hasCombo = structures.some((s) => s.kind === "one-way-combo");
+  return hasCombo
+    ? `${structuresSummary(structures)} Los riesgos y el botón para agregarla están en la fila del vuelo.`
+    : structuresSummary(structures);
+}

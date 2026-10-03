@@ -13,6 +13,7 @@
  */
 
 import { Fragment, useState } from "react";
+import Orb from "@/components/motion/Orb";
 import PriceChart from "./PriceChart";
 import { alternativesFor, buildComparison, type WinnerColumn } from "@/lib/quote/comparison";
 import type { DestinationRanking, ResearchChampion, ResearchDisplay } from "@/lib/quote/researchPool";
@@ -237,7 +238,9 @@ function ComparisonTable({ data, onPick }: { data: ResearchResponse; onPick?: (d
 export default function ResearchResults({ data, loading, onPick }: Props) {
   if (loading) {
     return (
-      <div className="u-mb16 card pad">
+      <div className="u-mb16 card pad rs-loading">
+        {/* Decorativo: el párrafo de al lado ya dice lo mismo en palabras. */}
+        <Orb phase="buscando" size={20} decorative className="rs-loading-orb" />
         <p className="u-m0 muted">
           Buscando las mejores combinaciones por destino… (barrido de referencia + verificación vendible)
         </p>

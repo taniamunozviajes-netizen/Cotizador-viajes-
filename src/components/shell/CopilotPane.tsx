@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import GridInsight from "@/components/GridInsight";
 import TripBrief from "@/components/TripBrief";
+import Orb from "@/components/motion/Orb";
 import { IconChevronLeft, IconChevronRight, IconSpark, IconStop } from "@/components/icons";
 import type { SearchController } from "@/app/useSearchController";
 import type { PaneLayout } from "@/lib/ui/layout";
 import type { ThreadEntry } from "@/lib/copilot/thread";
+import { AUTONOMY_LEVELS, offerQuestions, offerTag, parseAutonomy } from "@/lib/copilot/autonomy";
 import { spring } from "@/lib/ui/motion";
 import { intentTokens } from "./TopBar";
 
@@ -152,6 +154,19 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
               Copiloto
             </span>
             <span className="ws-grow" />
+            <select
+              className="cp-autonomy"
+              value={c.autonomy}
+              onChange={(e) => c.setAutonomy(parseAutonomy(e.target.value))}
+              aria-label="Autonomía del copiloto"
+              title={`Autonomía · ${AUTONOMY_LEVELS.find((l) => l.id === c.autonomy)?.hint ?? ""}`}
+            >
+              {AUTONOMY_LEVELS.map((l) => (
+                <option key={l.id} value={l.id} title={l.hint}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
             {c.busy && (
               <button type="button" className="ws-stop cp-stop" onClick={() => c.cancel()}>
                 <IconStop size={13} />
@@ -248,14 +263,45 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
                 ))}
               </AnimatePresence>
               {c.copilotBusy && (
-                <li className="cp-typing" aria-label="El copiloto está pensando">
-                  <span />
-                  <span />
-                  <span />
+                <li className="cp-thinking">
+                  <Orb phase={c.copilotPhase} size={20} />
                 </li>
               )}
             </ol>
           </div>
+
+          {/* Qué se le puede preguntar AHORA: depende de lo que el vendedor tiene abierto. */}
+          {c.focusedOffer ? (
+            <div className="cp-context" aria-label="Preguntas sobre la oferta abierta">
+              <span className="cp-context-title">Sobre {offerTag(c.focusedOffer)}</span>
+              <div className="gi-chips">
+                {offerQuestions(c.focusedOffer).map((q) => (
+                  <button
+                    key={q.kind}
+                    type="button"
+                    className="gi-chip"
+                    disabled={Boolean(q.unavailable) || c.copilotBusy}
+                    title={q.unavailable ?? q.cost}
+                    onClick={() => void c.askOffer(q.kind)}
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            Boolean(c.research?.champions.length || c.flights.length > 1) && (
+              <div className="cp-context" aria-label="Preguntas sugeridas">
+                <div className="gi-chips">
+                  {["¿Cuál conviene y por qué?", "¿Cuál es la más cómoda?"].map((q) => (
+                    <button key={q} type="button" className="gi-chip" disabled={c.copilotBusy} onClick={() => send(q)}>
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          )}
 
           <form
             className="cp-composer"

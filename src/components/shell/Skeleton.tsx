@@ -1,13 +1,22 @@
 "use client";
 
+import Orb, { type OrbPhase } from "@/components/motion/Orb";
+
 /**
  * Esqueletos con la forma REAL de lo que va a llegar (grilla de fechas, filas de
  * resultados): el ojo ya ubica dónde van a estar los precios antes de que existan.
+ *
+ * El orbe se suma sin reemplazarlos: contestan preguntas distintas. El esqueleto
+ * dice DÓNDE va a estar el precio; el orbe, POR QUÉ todavía no está. Va decorativo
+ * porque el esqueleto ya se anuncia con `role="status"` — si no, se leería dos veces.
  */
 
-export function GridSkeleton({ rows = 7, cols = 3 }: { rows?: number; cols?: number }) {
+export function GridSkeleton({ rows = 7, cols = 3, phase = "buscando" }: { rows?: number; cols?: number; phase?: OrbPhase }) {
   return (
     <div className="sk-grid" role="status" aria-label="Cargando grilla de precios">
+      <div className="sk-orb">
+        <Orb phase={phase} size={20} decorative />
+      </div>
       <div className="sk-grid-inner" data-cols={cols}>
         <span className="sk sk-corner" />
         {Array.from({ length: cols }, (_, i) => (
@@ -26,9 +35,16 @@ export function GridSkeleton({ rows = 7, cols = 3 }: { rows?: number; cols?: num
   );
 }
 
-export function RowsSkeleton({ rows = 4, label = "Cargando resultados" }: { rows?: number; label?: string }) {
+export function RowsSkeleton({
+  rows = 4,
+  label = "Cargando resultados",
+  phase = "buscando",
+}: { rows?: number; label?: string; phase?: OrbPhase }) {
   return (
     <div className="sk-rows" role="status" aria-label={label}>
+      <div className="sk-orb">
+        <Orb phase={phase} size={20} decorative />
+      </div>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="sk-result">
           <span className="sk sk-avatar" />

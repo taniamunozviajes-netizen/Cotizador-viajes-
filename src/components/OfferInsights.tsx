@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Las cuatro preguntas que un vendedor le puede hacer a UNA oferta (F7-UI):
+ * Las respuestas a las cuatro preguntas que un vendedor le puede hacer a UNA oferta (F7-UI):
  * ¿es buen precio?, ¿sigue este precio?, ¿sale menos desde otro lado?,
  * ¿conviene por separado?
  *
@@ -16,7 +16,6 @@
  * muestra sin número. Un guion no se puede cotizar por error; un número sí.
  */
 
-import type { FlightResult } from "@/lib/flights/types";
 import type { TripStructure } from "@/lib/flights/tripStructure";
 import { usd, usdSigned } from "@/lib/ui/money";
 import {
@@ -40,15 +39,12 @@ import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import type { VerifyOutcome } from "@/lib/flights/verifyParams";
 
 export interface OfferInsightsProps {
-  flight: FlightResult;
   verify?: AsyncState<VerifyOutcome>;
   markets?: AsyncState<CompareMarketsResult>;
   structures?: AsyncState<TripStructure[]>;
   priceContext?: AsyncState<PriceContext>;
-  onVerify: (f: FlightResult) => void;
-  onCompareMarkets: (f: FlightResult) => void;
-  onCompareStructures: (f: FlightResult) => void;
-  onAskPriceContext: (f: FlightResult) => void;
+  /** Abre el copiloto, donde viven las preguntas sobre esta oferta. */
+  onAskCopilot?: () => void;
   /** Agregar una estructura a la cotización (abre el acuse si hace falta). */
   onPickStructure: (s: TripStructure, needsAck: boolean) => void;
 }
@@ -72,61 +68,27 @@ function Failed({ message }: { message: string }) {
 }
 
 export default function OfferInsights({
-  flight,
   verify,
   markets,
   structures,
   priceContext,
-  onVerify,
-  onCompareMarkets,
-  onCompareStructures,
-  onAskPriceContext,
+  onAskCopilot,
   onPickStructure,
 }: OfferInsightsProps) {
-  const isRoundTrip = Boolean(flight.inbound);
-  // Una fuente de referencia no se puede verificar ni re-cotizar en otro mercado.
-  const refOnly = !flight.bookable;
 
   return (
     <div className="oi">
-      <div className="oi-actions">
-        <button
-          type="button"
-          className="ws-btn quiet"
-          onClick={() => onAskPriceContext(flight)}
-          disabled={priceContext?.state === "loading"}
-          title="Compara contra lo que vimos antes en esta ruta (no consulta proveedores)"
-        >
-          ¿Es buen precio?
-        </button>
-        <button
-          type="button"
-          className="ws-btn quiet"
-          onClick={() => onVerify(flight)}
-          disabled={refOnly || verify?.state === "loading"}
-          title={refOnly ? "Solo se puede verificar una tarifa reservable" : undefined}
-        >
-          ¿Sigue este precio?
-        </button>
-        <button
-          type="button"
-          className="ws-btn quiet"
-          onClick={() => onCompareMarkets(flight)}
-          disabled={refOnly || markets?.state === "loading"}
-          title={refOnly ? "Solo se puede comparar una tarifa reservable" : undefined}
-        >
-          Ver en otros mercados
-        </button>
-        <button
-          type="button"
-          className="ws-btn quiet"
-          onClick={() => onCompareStructures(flight)}
-          disabled={!isRoundTrip || structures?.state === "loading"}
-          title={!isRoundTrip ? "Solo aplica a un ida y vuelta" : "Busca los tramos por separado"}
-        >
-          ¿Conviene por separado?
-        </button>
-      </div>
+      {/* Las cuatro preguntas se hacen desde el copiloto (con esta oferta en foco);
+          acá queda el detalle de lo que respondió. */}
+      {onAskCopilot && (
+        <p className="oi-foot oi-ask">
+          Precio, vigencia, otros mercados o tramos por separado:{" "}
+          <button type="button" className="ws-link-btn" onClick={onAskCopilot}>
+            preguntale al copiloto
+          </button>
+          .
+        </p>
+      )}
 
       {/* ── ¿Es buen precio? (histórico propio) ──────────────────────────── */}
       {priceContext?.state === "loading" && <Loading label="Consultando el histórico" />}

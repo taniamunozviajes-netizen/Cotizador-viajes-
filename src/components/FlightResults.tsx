@@ -131,7 +131,9 @@ interface Props {
   /** Pasajeros que pagan tarifa: el precio del proveedor es el total para todos. */
   pax?: number;
   /** F7-UI: las cuatro consultas sobre una oferta. Sin esto, la fila no las ofrece. */
-  insights?: Omit<OfferInsightsProps, "flight" | "verify" | "markets" | "structures" | "priceContext"> & {
+  insights?: Omit<OfferInsightsProps, "verify" | "markets" | "structures" | "priceContext"> & {
+    /** La oferta abierta (o null al cerrarla): el copiloto la toma como contexto. */
+    onFocus?: (flight: FlightResult | null) => void;
     verifyByOffer: Record<string, AsyncState<VerifyOutcome>>;
     marketsByOffer: Record<string, AsyncState<CompareMarketsResult>>;
     structuresByOffer: Record<string, AsyncState<TripStructure[]>>;
@@ -229,6 +231,7 @@ export default function FlightResults({
   async function expand(flight: FlightResult) {
     const next = expandedId === flight.id ? null : flight.id;
     setExpandedId(next);
+    insights?.onFocus?.(next ? flight : null);
     if (next && resolvesBooking(flight) && !bookings[flight.id]) {
       setBookings((b) => ({ ...b, [flight.id]: { state: "loading" } }));
       try {
@@ -632,15 +635,11 @@ export default function FlightResults({
 
                   {insights && (
                     <OfferInsights
-                      flight={f}
                       verify={insights.verifyByOffer[f.id]}
                       markets={insights.marketsByOffer[f.id]}
                       structures={insights.structuresByOffer[f.id]}
                       priceContext={insights.contextByOffer[f.id]}
-                      onVerify={insights.onVerify}
-                      onCompareMarkets={insights.onCompareMarkets}
-                      onCompareStructures={insights.onCompareStructures}
-                      onAskPriceContext={insights.onAskPriceContext}
+                      onAskCopilot={insights.onAskCopilot}
                       onPickStructure={insights.onPickStructure}
                     />
                   )}

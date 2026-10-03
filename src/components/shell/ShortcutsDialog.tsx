@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { motion } from "motion/react";
 import { SHORTCUTS } from "@/lib/ui/shortcuts";
+import { fade } from "@/lib/ui/motion";
 
 interface Props {
   mac: boolean;
@@ -22,7 +24,9 @@ export default function ShortcutsDialog({ mac, onClose }: Props) {
   }, [onClose]);
 
   return (
-    <div className="kb-scrim" onClick={onClose}>
+    // El velo se va con un fundido corto en vez de cortarse en un frame. La entrada
+    // la sigue haciendo el CSS (`fade-in` / `pop`): acá sólo se define la salida.
+    <motion.div className="kb-scrim" onClick={onClose} exit={{ opacity: 0 }} transition={fade.out}>
       <div
         ref={ref}
         className="kb-dialog"
@@ -52,6 +56,6 @@ export default function ShortcutsDialog({ mac, onClose }: Props) {
         </dl>
         <p className="kb-foot">En el copiloto: Enter envía · Shift + Enter nueva línea.</p>
       </div>
-    </div>
+    </motion.div>
   );
 }

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { fade } from "@/lib/ui/motion";
 import type { SaveStatus } from "@/lib/quote/useAutosave";
 import SavedQuotes from "@/components/SavedQuotes";
 import {
@@ -167,8 +169,15 @@ export default function TopBar(props: Props) {
           </span>
         </button>
         <SaveIndicator status={props.saveStatus} />
+        <AnimatePresence>
         {menu === "quotes" && (
-          <div className="ws-popover ws-popover-quotes" role="dialog" aria-label="Cotizaciones">
+          <motion.div
+            className="ws-popover ws-popover-quotes"
+            role="dialog"
+            aria-label="Cotizaciones"
+            exit={{ opacity: 0, y: -4 }}
+            transition={fade.out}
+          >
             <button
               type="button"
               className="ws-btn ws-new-quote"
@@ -190,8 +199,9 @@ export default function TopBar(props: Props) {
             <Link href="/cotizaciones" className="ws-popover-link">
               Ver todas las cotizaciones
             </Link>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </div>
 
       <div className="ws-intent">
@@ -304,8 +314,14 @@ export default function TopBar(props: Props) {
         >
           <IconMore />
         </button>
+        <AnimatePresence>
         {menu === "more" && (
-          <div className="ws-popover ws-popover-menu" role="menu">
+          <motion.div
+            className="ws-popover ws-popover-menu"
+            role="menu"
+            exit={{ opacity: 0, y: -4 }}
+            transition={fade.out}
+          >
             <button
               type="button"
               role="menuitem"
@@ -343,8 +359,9 @@ export default function TopBar(props: Props) {
                 <kbd>{mac ? s.keys.mac : s.keys.win}</kbd>
               </div>
             ))}
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </div>
     </header>
   );

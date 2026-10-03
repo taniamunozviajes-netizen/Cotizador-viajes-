@@ -947,10 +947,10 @@ body:has(.ws-list-page) {
 .cp-proposal-state { font-size: 11px; color: var(--text-3); }
 .cp-proposal-detail { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
 .cp-proposal-actions { display: flex; gap: 6px; }
-.cp-typing { display: flex; gap: 4px; padding: 4px 2px; }
-.cp-typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: ws-pulse 0.9s ease-in-out infinite alternate; }
-.cp-typing span:nth-child(2) { animation-delay: 0.15s; }
-.cp-typing span:nth-child(3) { animation-delay: 0.3s; }
+/* El orbe ocupa el lugar que tenían los tres puntos: misma sangría. No lleva
+   color propio — la librería resuelve la tinta según el data-theme, y pinta un
+   cuadro fijo sola si el sistema pide menos movimiento. */
+.cp-thinking { display: flex; padding: 4px 2px; }
 .cp-stop { height: 26px; }
 .cp-composer {
   flex-shrink: 0;
@@ -2461,7 +2461,7 @@ body:has(.ws-list-page) {
 .rr-steps { display: flex; flex-direction: column; margin: 0; padding: 0 8px 8px; list-style: none; }
 .rr-step {
   display: grid;
-  grid-template-columns: 8px 1fr auto;
+  grid-template-columns: 20px 1fr auto;
   gap: 10px;
   align-items: start;
   padding: 8px 6px;
@@ -2469,8 +2469,9 @@ body:has(.ws-list-page) {
   font-size: 12.5px;
   opacity: 0.7;
 }
-.rr-step[data-ran] { opacity: 1; }
-.rr-step-dot { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--warn); }
+.rr-step[data-ran],
+.rr-step[data-active] { opacity: 1; }
+.rr-step-dot { width: 7px; height: 7px; margin: 6px auto 0; border-radius: 50%; background: var(--warn); }
 .rr-step[data-ran] .rr-step-dot { background: var(--text-2); }
 .rr-step-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rr-step-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -2479,13 +2480,15 @@ body:has(.ws-list-page) {
 .rr-note { font-size: var(--t-caption); color: var(--text-3); }
 .rr-rationale { font-size: var(--t-caption); color: var(--text-2); font-style: italic; }
 .rr-cost { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rr-live { padding: 6px; font-size: 12px; color: var(--text-3); }
+.rr-live { display: flex; align-items: center; gap: 8px; padding: 6px; font-size: 12px; color: var(--text-3); }
 .rr-metric { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-top: 1px solid var(--hairline); font-size: 12px; }
 .rr-metric-title { font-weight: 650; }
 .rr-verdict.is-good { color: var(--success); }
 .rr-verdict.is-warn { color: var(--warn); }
 
-/* ResearchResults — traza */
+/* ResearchResults — loading & traza */
+.rs-loading { display: flex; align-items: center; gap: 10px; }
+.rs-loading-orb { flex-shrink: 0; }
 .rs-empty { padding: 0 2px 8px; }
 .rs-trace { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hairline); }
 .rs-trace-title { font-size: 12px; font-weight: 650; color: var(--text-2); }
@@ -2999,6 +3002,9 @@ button.mx-cell:active:not(:disabled) {
   animation: sk-shimmer 1.4s ease-in-out infinite;
 }
 @keyframes sk-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+/* El orbe corona el esqueleto: dice en qué anda mientras las barras dicen dónde
+   van a caer los precios. Alineado a la izquierda, como el resto de la columna. */
+.sk-orb { display: flex; padding: 0 0 8px; }
 .sk-grid { padding: 8px 0; }
 .sk-grid-inner { display: grid; grid-template-columns: 64px repeat(3, 1fr); gap: 6px; }
 .sk-row { display: contents; }
@@ -3311,3 +3317,20 @@ button.mx-cell:active:not(:disabled) {
     animation: none;
   }
 }
+
+/* ── Copiloto: autonomía y preguntas contextuales ─────────────────────────── */
+.cp-autonomy {
+  width: auto;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-2);
+  background: transparent;
+  border: 0.5px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.cp-autonomy:hover { color: var(--text); background: var(--paper-3); }
+.cp-context { display: grid; gap: 6px; padding: 8px 12px 0; }
+.cp-context-title { font-size: 12px; color: var(--text-2); }
+.oi-ask { margin: 0; }
