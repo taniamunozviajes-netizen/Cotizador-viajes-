@@ -72,10 +72,15 @@ function normalizeSegment(s: Record<string, unknown>): FlightSegment {
 }
 
 /** Construye un FlightLeg desde los segmentos de una dirección. Null si no hay. */
-function buildLeg(segs: Array<Record<string, unknown>>): FlightLeg | null {
+function buildLeg(segs: Array<Record<string, unknown>>, legMinutes?: number): FlightLeg | null {
   if (!segs.length) return null;
   const segments = segs.map(normalizeSegment);
-  const totalDur = segs.reduce((sum, s) => sum + (num(obj(s.duration)?.minutes) ?? 0), 0);
+  // Duración del TRAMO: la que informa LiteAPI (`legDurations`, incluye el tiempo
+  // de escala). Sumar segmentos la subestimaba en los vuelos con conexión.
+  const totalDur =
+    legMinutes && legMinutes > 0
+      ? legMinutes
+      : segs.reduce((sum, s) => sum + (num(obj(s.duration)?.minutes) ?? 0), 0);
   const firstCarrier = obj(segs[0].carrier);
   return {
     carrier: String(firstCarrier?.marketingName ?? firstCarrier?.marketingCode ?? segments[0]?.carrier ?? "—"),
@@ -83,6 +88,16 @@ function buildLeg(segs: Array<Record<string, unknown>>): FlightLeg | null {
     stops: Math.max(0, segments.length - 1),
     segments,
   };
+}
+
+/** Minutos puerta a puerta de un tramo según `journey.legDurations` (o undefined). */
+function legMinutesOf(journey: Record<string, unknown>, direction: "OUTBOUND" | "INBOUND"): number | undefined {
+  const list = journey.legDurations;
+  if (!Array.isArray(list)) return undefined;
+  const hit = (list as Array<Record<string, unknown>>).find(
+    (l) => String(l.direction ?? "").toUpperCase() === direction,
+  );
+  return num(obj(hit?.duration)?.minutes);
 }
 
 function normalizeBags(offer: Record<string, unknown>): BaggageAllowance | undefined {
@@ -119,9 +134,9 @@ export function mapLiteApiItems(raw: unknown, params: FlightSearchParams): Fligh
       if (!Array.isArray(segs) || segs.length === 0) continue;
       const outSegs = segs.filter((s) => String(s.direction ?? "OUTBOUND").toUpperCase() !== "INBOUND");
       const inSegs = segs.filter((s) => String(s.direction).toUpperCase() === "INBOUND");
-      const outbound = buildLeg(outSegs.length ? outSegs : segs);
+      const outbound = buildLeg(outSegs.length ? outSegs : segs, legMinutesOf(jrn, "OUTBOUND"));
       if (!outbound) continue;
-      const inbound = inSegs.length ? buildLeg(inSegs) : null;
+      const inbound = inSegs.length ? buildLeg(inSegs, legMinutesOf(jrn, "INBOUND")) : null;
 
       const offerId = offer?.offerId ? String(offer.offerId) : "";
       results.push({

@@ -1,0 +1,2544 @@
+{
+ "data": [
+  {
+   "journeys": [
+    {
+     "cheapestOffer": {
+      "offerId": "AwJ2MQAAAABqxAmXA6WmImYevMOvLqck8gCBgpoH1v6wuH7AI3J2biZzJF14Fhn2El5MXSjsWlpvUPyYMgRb-oJRTY-NFnbyt6uKOuH412k_7zB0V3z41DZ4CVHYOIOQJDOUI7hSvroLWFnbaoo2_hcFUQ1dxDBGbdsDjrbFDoY2q9TTJ7Laag8GGTS46H_nAvtM_km6Pc73bWTW4yxEYlGipeHlxypS6pVym_ahRBYycOkzbRdJ",
+      "expiration": "2026-10-04T20:43:25.969Z",
+      "pricing": {
+       "display": {
+        "total": 972.83,
+        "currency": "USD",
+        "base": 680.11,
+        "fees": 0,
+        "taxes": 292.72,
+        "perPassenger": {
+         "adult": {
+          "base": 340.05,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 146.36,
+          "total": 486.41
+         },
+         "child": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         },
+         "infant": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         }
+        }
+       },
+       "converted": true
+      },
+      "baggage": {
+       "hasCarryOnBag": true,
+       "hasCheckedBag": false,
+       "included": [
+        {
+         "bagType": "cabin",
+         "description": "Cabin bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 0,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "size": "45 LI 115 LCM"
+        }
+       ],
+       "paid": [
+        {
+         "bagType": "checked",
+         "description": "Checked bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 86.41,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "unit": "kg",
+         "weightKg": 22.7
+        }
+       ]
+      },
+      "fare": {
+       "family": "Delta Main Basic",
+       "mixedCabin": false,
+       "mixedFareFamily": false,
+       "seatsRemaining": 7
+      },
+      "seats": {
+       "seatReservation": {
+        "description": "Seat selection not available",
+        "status": "not-offered"
+       }
+      },
+      "segmentAmenities": [
+       {
+        "aircraftType": "320",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "28\" pitch",
+          "name": "Below Average Legroom"
+         }
+        ],
+        "segmentKey": "7e899033"
+       },
+       {
+        "aircraftType": "763",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "31\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "9f80b3b8"
+       }
+      ],
+      "segmentFares": [
+       {
+        "bookingCode": "E",
+        "cabin": "Economy",
+        "fareBasisCode": "XLNA0NBI",
+        "fareFamily": "Delta Main Basic",
+        "seatsRemaining": 7,
+        "segmentKey": "7e899033"
+       },
+       {
+        "bookingCode": "E",
+        "cabin": "Economy",
+        "fareBasisCode": "XLNA0NBI",
+        "fareFamily": "Delta Main Basic",
+        "seatsRemaining": 7,
+        "segmentKey": "9f80b3b8"
+       }
+      ],
+      "terms": {
+       "changeable": true,
+       "refundable": false,
+       "summary": [
+        {
+         "level": "danger",
+         "message": "Non-refundable"
+        },
+        {
+         "level": "warning",
+         "message": "Changes allowed with penalty (fee varies)"
+        },
+        {
+         "level": "info",
+         "message": "Book by: 2026-10-05 23:59"
+        }
+       ],
+       "changeFee": {
+        "pricing": {
+         "display": {
+          "amount": 202.53,
+          "currency": "USD"
+         },
+         "converted": true
+        },
+        "applicability": "beforeDeparture",
+        "label": "Change fee"
+       },
+       "hasChangeFee": true
+      }
+     },
+     "connections": [
+      {
+       "arrivalAirportCode": "LIM",
+       "arrivalAirportName": "Jorge Chavez International Airport",
+       "arrivalTime": "2026-12-10T22:55:00",
+       "changeAirport": false,
+       "departureAirportCode": "LIM",
+       "departureAirportName": "Jorge Chavez International Airport",
+       "departureTime": "2026-12-11T00:15:00",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT1H20M",
+        "minutes": 80
+       },
+       "overnight": true
+      }
+     ],
+     "offers": [
+      {
+       "offerId": "AwJ2MQAAAABqxAmX8i2YBNcfNilupboIo0mDuGEKB1kbAUSGstKte-dojTkdE1bgvMqTnS-B_uxorhtp8G8NzOJdkJ2q76TfIb_HsoAzXjDfE2_Hce4YFemofY_ZCJD4Lrh4fF-xBNbqZirDxMROjQfz79RpRIz-6EfltmAJ7LS2B2jEzJjAP92iFBR_6dfegRaYrMCw-5j3Ju5SfeqnfvwxjrZ6FePWMz_D_OW2wP1zTeF_2TFm",
+       "expiration": "2026-10-04T20:43:25.969Z",
+       "pricing": {
+        "display": {
+         "total": 972.83,
+         "currency": "USD",
+         "base": 680.11,
+         "fees": 0,
+         "taxes": 292.72,
+         "perPassenger": {
+          "adult": {
+           "base": 340.05,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 146.36,
+           "total": 486.41
+          },
+          "child": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          },
+          "infant": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          }
+         }
+        },
+        "converted": true
+       },
+       "baggage": {
+        "hasCarryOnBag": true,
+        "hasCheckedBag": false,
+        "included": [
+         {
+          "bagType": "cabin",
+          "description": "Cabin bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 0,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "size": "45 LI 115 LCM"
+         }
+        ],
+        "paid": [
+         {
+          "bagType": "checked",
+          "description": "Checked bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 86.41,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "unit": "kg",
+          "weightKg": 22.7
+         }
+        ]
+       },
+       "fare": {
+        "family": "Delta Main Basic",
+        "mixedCabin": false,
+        "mixedFareFamily": false,
+        "seatsRemaining": 7
+       },
+       "seats": {
+        "seatReservation": {
+         "description": "Seat selection not available",
+         "status": "not-offered"
+        }
+       },
+       "segmentAmenities": [
+        {
+         "aircraftType": "320",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "28\" pitch",
+           "name": "Below Average Legroom"
+          }
+         ],
+         "segmentKey": "7e899033"
+        },
+        {
+         "aircraftType": "763",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "31\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "9f80b3b8"
+        }
+       ],
+       "segmentFares": [
+        {
+         "bookingCode": "E",
+         "cabin": "Economy",
+         "fareBasisCode": "XLNA0NBI",
+         "fareFamily": "Delta Main Basic",
+         "seatsRemaining": 7,
+         "segmentKey": "7e899033"
+        },
+        {
+         "bookingCode": "E",
+         "cabin": "Economy",
+         "fareBasisCode": "XLNA0NBI",
+         "fareFamily": "Delta Main Basic",
+         "seatsRemaining": 7,
+         "segmentKey": "9f80b3b8"
+        }
+       ],
+       "terms": {
+        "changeable": true,
+        "refundable": false,
+        "summary": [
+         {
+          "level": "danger",
+          "message": "Non-refundable"
+         },
+         {
+          "level": "warning",
+          "message": "Changes allowed with penalty (fee varies)"
+         },
+         {
+          "level": "info",
+          "message": "Book by: 2026-10-05 23:59"
+         }
+        ],
+        "changeFee": {
+         "pricing": {
+          "display": {
+           "amount": 202.53,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "applicability": "beforeDeparture",
+         "label": "Change fee"
+        },
+        "hasChangeFee": true
+       }
+      }
+     ],
+     "isCheapest": true,
+     "journeyKey": "bf31e323ad84806e",
+     "legDurations": [
+      {
+       "dayChange": 1,
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT12H5M",
+        "minutes": 725
+       },
+       "overnightFlight": true
+      }
+     ],
+     "parameters": {
+      "adults": 0,
+      "children": 0,
+      "infants": 0
+     },
+     "segments": [
+      {
+       "arrivalTime": "2026-12-10T22:55:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "LA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/LA.png",
+        "operatingName": "LATAM Airlines Group"
+       },
+       "departureTime": "2026-12-10T20:05:00",
+       "originCode": "EZE",
+       "destinationCode": "LIM",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT4H50M",
+        "minutes": 290
+       },
+       "flight": {
+        "marketingNumber": "6377",
+        "operatingNumber": "2996"
+       },
+       "segmentKey": "7e899033",
+       "originName": "Ezeiza International Airport - Ministro Pistarini",
+       "destinationName": "Jorge Chavez International Airport",
+       "stopCount": 0
+      },
+      {
+       "arrivalTime": "2026-12-11T06:10:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "LA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/LA.png",
+        "operatingName": "LATAM Airlines Group"
+       },
+       "departureTime": "2026-12-11T00:15:00",
+       "originCode": "LIM",
+       "destinationCode": "MIA",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT5H55M",
+        "minutes": 355
+       },
+       "flight": {
+        "marketingNumber": "6029",
+        "operatingNumber": "2480"
+       },
+       "segmentKey": "9f80b3b8",
+       "originName": "Jorge Chavez International Airport",
+       "destinationName": "Miami International Airport",
+       "stopCount": 0
+      }
+     ],
+     "timestamp": "2026-10-04T20:33:25.969Z",
+     "totalDuration": {
+      "iso8601": "PT12H5M",
+      "minutes": 725
+     }
+    },
+    {
+     "cheapestOffer": {
+      "offerId": "AwJ2MQAAAABqxAmXNOv3SiEbIXB4gZn34EU4_maZAgNdYjKtcqe-QIDWFbhoU0cY-TfsdyVxxrudsT6wcfgcmxBqM8TUJZUOhbxGGOMlWPynNrps3GmUqQDqm0v6w067o9dt4A_pCMSGvG0OuUZaO4A2A2X2KRfA9nZSW2HTlpgj-2Tnz_x_LoTzJL3kY0A5Pvl8zRso1dKxx1PFomLt7rerB388ISKks8b2dIAwZWnKMEUlY1Cu",
+      "expiration": "2026-10-04T20:43:25.973Z",
+      "pricing": {
+       "display": {
+        "total": 972.83,
+        "currency": "USD",
+        "base": 680.11,
+        "fees": 0,
+        "taxes": 292.72,
+        "perPassenger": {
+         "adult": {
+          "base": 340.05,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 146.36,
+          "total": 486.41
+         },
+         "child": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         },
+         "infant": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         }
+        }
+       },
+       "converted": true
+      },
+      "baggage": {
+       "hasCarryOnBag": true,
+       "hasCheckedBag": false,
+       "included": [
+        {
+         "bagType": "cabin",
+         "description": "Cabin bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 0,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "size": "45 LI 115 LCM"
+        }
+       ],
+       "paid": [
+        {
+         "bagType": "checked",
+         "description": "Checked bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 86.41,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "unit": "kg",
+         "weightKg": 22.7
+        }
+       ]
+      },
+      "fare": {
+       "family": "Delta Main Basic",
+       "mixedCabin": false,
+       "mixedFareFamily": false,
+       "seatsRemaining": 7
+      },
+      "seats": {
+       "seatReservation": {
+        "description": "Seat selection not available",
+        "status": "not-offered"
+       }
+      },
+      "segmentAmenities": [
+       {
+        "aircraftType": "320",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "28\" pitch",
+          "name": "Below Average Legroom"
+         }
+        ],
+        "segmentKey": "7e899033"
+       },
+       {
+        "aircraftType": "320",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "28\" pitch",
+          "name": "Below Average Legroom"
+         }
+        ],
+        "segmentKey": "ee2be15c"
+       }
+      ],
+      "segmentFares": [
+       {
+        "bookingCode": "E",
+        "cabin": "Economy",
+        "fareBasisCode": "XLNA0NBI",
+        "fareFamily": "Delta Main Basic",
+        "seatsRemaining": 7,
+        "segmentKey": "7e899033"
+       },
+       {
+        "bookingCode": "E",
+        "cabin": "Economy",
+        "fareBasisCode": "XLNA0NBI",
+        "fareFamily": "Delta Main Basic",
+        "seatsRemaining": 7,
+        "segmentKey": "ee2be15c"
+       }
+      ],
+      "terms": {
+       "changeable": true,
+       "refundable": false,
+       "summary": [
+        {
+         "level": "danger",
+         "message": "Non-refundable"
+        },
+        {
+         "level": "warning",
+         "message": "Changes allowed with penalty (fee varies)"
+        },
+        {
+         "level": "info",
+         "message": "Book by: 2026-10-05 23:59"
+        }
+       ],
+       "changeFee": {
+        "pricing": {
+         "display": {
+          "amount": 202.53,
+          "currency": "USD"
+         },
+         "converted": true
+        },
+        "applicability": "beforeDeparture",
+        "label": "Change fee"
+       },
+       "hasChangeFee": true
+      }
+     },
+     "connections": [
+      {
+       "arrivalAirportCode": "LIM",
+       "arrivalAirportName": "Jorge Chavez International Airport",
+       "arrivalTime": "2026-12-10T22:55:00",
+       "changeAirport": false,
+       "departureAirportCode": "LIM",
+       "departureAirportName": "Jorge Chavez International Airport",
+       "departureTime": "2026-12-11T01:15:00",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT2H20M",
+        "minutes": 140
+       },
+       "overnight": true
+      }
+     ],
+     "offers": [
+      {
+       "offerId": "AwJ2MQAAAABqxAmXv6aloF329rDCDu0tg7ZAkOkdWtgOCVvUc0Qi_Txe-kwzUGgov6UyK4SWqI8P0-ELN0vvp50J_8QALSnYEqU8wDPmj7VFd3UAexnhb6B2RdT3nx8Qna0dzWtqx7H47i9UtLg-vTQ_C1lAhc_6bTZMPecNUiIhPYIjta_icbdaoEus4_qisgTwH3A_fdzE5C00Fmz6ZNdgmgDWlsCzbjjgxbK3Wt0Ey9DWadtT",
+       "expiration": "2026-10-04T20:43:25.973Z",
+       "pricing": {
+        "display": {
+         "total": 972.83,
+         "currency": "USD",
+         "base": 680.11,
+         "fees": 0,
+         "taxes": 292.72,
+         "perPassenger": {
+          "adult": {
+           "base": 340.05,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 146.36,
+           "total": 486.41
+          },
+          "child": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          },
+          "infant": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          }
+         }
+        },
+        "converted": true
+       },
+       "baggage": {
+        "hasCarryOnBag": true,
+        "hasCheckedBag": false,
+        "included": [
+         {
+          "bagType": "cabin",
+          "description": "Cabin bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 0,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "size": "45 LI 115 LCM"
+         }
+        ],
+        "paid": [
+         {
+          "bagType": "checked",
+          "description": "Checked bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 86.41,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "unit": "kg",
+          "weightKg": 22.7
+         }
+        ]
+       },
+       "fare": {
+        "family": "Delta Main Basic",
+        "mixedCabin": false,
+        "mixedFareFamily": false,
+        "seatsRemaining": 7
+       },
+       "seats": {
+        "seatReservation": {
+         "description": "Seat selection not available",
+         "status": "not-offered"
+        }
+       },
+       "segmentAmenities": [
+        {
+         "aircraftType": "320",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "28\" pitch",
+           "name": "Below Average Legroom"
+          }
+         ],
+         "segmentKey": "7e899033"
+        },
+        {
+         "aircraftType": "320",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "28\" pitch",
+           "name": "Below Average Legroom"
+          }
+         ],
+         "segmentKey": "ee2be15c"
+        }
+       ],
+       "segmentFares": [
+        {
+         "bookingCode": "E",
+         "cabin": "Economy",
+         "fareBasisCode": "XLNA0NBI",
+         "fareFamily": "Delta Main Basic",
+         "seatsRemaining": 7,
+         "segmentKey": "7e899033"
+        },
+        {
+         "bookingCode": "E",
+         "cabin": "Economy",
+         "fareBasisCode": "XLNA0NBI",
+         "fareFamily": "Delta Main Basic",
+         "seatsRemaining": 7,
+         "segmentKey": "ee2be15c"
+        }
+       ],
+       "terms": {
+        "changeable": true,
+        "refundable": false,
+        "summary": [
+         {
+          "level": "danger",
+          "message": "Non-refundable"
+         },
+         {
+          "level": "warning",
+          "message": "Changes allowed with penalty (fee varies)"
+         },
+         {
+          "level": "info",
+          "message": "Book by: 2026-10-05 23:59"
+         }
+        ],
+        "changeFee": {
+         "pricing": {
+          "display": {
+           "amount": 202.53,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "applicability": "beforeDeparture",
+         "label": "Change fee"
+        },
+        "hasChangeFee": true
+       }
+      }
+     ],
+     "isCheapest": false,
+     "journeyKey": "a92a31faad8182ae",
+     "legDurations": [
+      {
+       "dayChange": 1,
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT13H5M",
+        "minutes": 785
+       },
+       "overnightFlight": true
+      }
+     ],
+     "parameters": {
+      "adults": 0,
+      "children": 0,
+      "infants": 0
+     },
+     "segments": [
+      {
+       "arrivalTime": "2026-12-10T22:55:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "LA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/LA.png",
+        "operatingName": "LATAM Airlines Group"
+       },
+       "departureTime": "2026-12-10T20:05:00",
+       "originCode": "EZE",
+       "destinationCode": "LIM",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT4H50M",
+        "minutes": 290
+       },
+       "flight": {
+        "marketingNumber": "6377",
+        "operatingNumber": "2996"
+       },
+       "segmentKey": "7e899033",
+       "originName": "Ezeiza International Airport - Ministro Pistarini",
+       "destinationName": "Jorge Chavez International Airport",
+       "stopCount": 0
+      },
+      {
+       "arrivalTime": "2026-12-11T07:10:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "LA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/LA.png",
+        "operatingName": "LATAM Airlines Group"
+       },
+       "departureTime": "2026-12-11T01:15:00",
+       "originCode": "LIM",
+       "destinationCode": "MIA",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT5H55M",
+        "minutes": 355
+       },
+       "flight": {
+        "marketingNumber": "6037",
+        "operatingNumber": "2992"
+       },
+       "segmentKey": "ee2be15c",
+       "originName": "Jorge Chavez International Airport",
+       "destinationName": "Miami International Airport",
+       "stopCount": 0
+      }
+     ],
+     "timestamp": "2026-10-04T20:33:25.973Z",
+     "totalDuration": {
+      "iso8601": "PT13H5M",
+      "minutes": 785
+     }
+    },
+    {
+     "cheapestOffer": {
+      "offerId": "AwJ2MQAAAABqxAmXWNb5ZTYws0fiQbR0_HKWezzC5Xl0e5i5xSmlXLsZ4j_27Hel7nrMkqrYZHKPZGxlmU_fzeviwior64fouCPFqzADPHqDxkMQmzwL-MJhvrcyTjJP7-gH_e7guTUd6U5DBIiflGcAvedQD3J-bayM_qSiJ7AJfwuSJHz_uOQ99jmROtuvNeDZAFqjC0jh3kk-lenDpI16Wznf2u2SwgfzyKZAb3MAUC4tmro5",
+      "expiration": "2026-10-04T20:43:26.065Z",
+      "pricing": {
+       "display": {
+        "total": 972.83,
+        "currency": "USD",
+        "base": 680.11,
+        "fees": 0,
+        "taxes": 292.72,
+        "perPassenger": {
+         "adult": {
+          "base": 340.05,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 146.36,
+          "total": 486.41
+         },
+         "child": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         },
+         "infant": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         }
+        }
+       },
+       "converted": true
+      },
+      "baggage": {
+       "hasCarryOnBag": true,
+       "hasCheckedBag": false,
+       "included": [
+        {
+         "bagType": "cabin",
+         "description": "Cabin bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 0,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "size": "45 LI 115 LCM"
+        }
+       ],
+       "paid": [
+        {
+         "bagType": "checked",
+         "description": "Checked bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 86.41,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "unit": "kg",
+         "weightKg": 22.7
+        }
+       ]
+      },
+      "fare": {
+       "family": "Delta Main Basic",
+       "mixedCabin": false,
+       "mixedFareFamily": false,
+       "seatsRemaining": 7
+      },
+      "seats": {
+       "seatReservation": {
+        "description": "Seat selection not available",
+        "status": "not-offered"
+       }
+      },
+      "segmentAmenities": [
+       {
+        "aircraftType": "788",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "31\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "649cd464"
+       }
+      ],
+      "segmentFares": [
+       {
+        "bookingCode": "E",
+        "cabin": "Economy",
+        "fareBasisCode": "XLNA0NBI",
+        "fareFamily": "Delta Main Basic",
+        "seatsRemaining": 7,
+        "segmentKey": "649cd464"
+       }
+      ],
+      "terms": {
+       "changeable": true,
+       "refundable": false,
+       "summary": [
+        {
+         "level": "danger",
+         "message": "Non-refundable"
+        },
+        {
+         "level": "warning",
+         "message": "Changes allowed with penalty (fee varies)"
+        },
+        {
+         "level": "info",
+         "message": "Book by: 2026-10-05 23:59"
+        }
+       ],
+       "changeFee": {
+        "pricing": {
+         "display": {
+          "amount": 202.53,
+          "currency": "USD"
+         },
+         "converted": true
+        },
+        "applicability": "beforeDeparture",
+        "label": "Change fee"
+       },
+       "hasChangeFee": true
+      }
+     },
+     "offers": [
+      {
+       "offerId": "AwJ2MQAAAABqxAmXsgPPsCYSlJXwtMWE01Lxs5LpK8DOclUxuAtYLmLmgci-zZyzOL7zvE8fKFnuQjCad-XPNYJhQHsrZWCEKVF4odSDrQcAnyuTnUkHTXMzZFazNbiA2IIs4O0oKXS1YTEUoKoEe3PDEJcTk9CVxua5zzV1kawhnPhS0Q-dJfH8g7OqAVf1EVhIibPdDDAETH0kvB40Ncryg5dTNt8Rn3w0-RPOF6sbX0VFdGFd",
+       "expiration": "2026-10-04T20:43:26.065Z",
+       "pricing": {
+        "display": {
+         "total": 972.83,
+         "currency": "USD",
+         "base": 680.11,
+         "fees": 0,
+         "taxes": 292.72,
+         "perPassenger": {
+          "adult": {
+           "base": 340.05,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 146.36,
+           "total": 486.41
+          },
+          "child": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          },
+          "infant": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          }
+         }
+        },
+        "converted": true
+       },
+       "baggage": {
+        "hasCarryOnBag": true,
+        "hasCheckedBag": false,
+        "included": [
+         {
+          "bagType": "cabin",
+          "description": "Cabin bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 0,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "size": "45 LI 115 LCM"
+         }
+        ],
+        "paid": [
+         {
+          "bagType": "checked",
+          "description": "Checked bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 86.41,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "unit": "kg",
+          "weightKg": 22.7
+         }
+        ]
+       },
+       "fare": {
+        "family": "Delta Main Basic",
+        "mixedCabin": false,
+        "mixedFareFamily": false,
+        "seatsRemaining": 7
+       },
+       "seats": {
+        "seatReservation": {
+         "description": "Seat selection not available",
+         "status": "not-offered"
+        }
+       },
+       "segmentAmenities": [
+        {
+         "aircraftType": "788",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "31\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "649cd464"
+        }
+       ],
+       "segmentFares": [
+        {
+         "bookingCode": "E",
+         "cabin": "Economy",
+         "fareBasisCode": "XLNA0NBI",
+         "fareFamily": "Delta Main Basic",
+         "seatsRemaining": 7,
+         "segmentKey": "649cd464"
+        }
+       ],
+       "terms": {
+        "changeable": true,
+        "refundable": false,
+        "summary": [
+         {
+          "level": "danger",
+          "message": "Non-refundable"
+         },
+         {
+          "level": "warning",
+          "message": "Changes allowed with penalty (fee varies)"
+         },
+         {
+          "level": "info",
+          "message": "Book by: 2026-10-05 23:59"
+         }
+        ],
+        "changeFee": {
+         "pricing": {
+          "display": {
+           "amount": 202.53,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "applicability": "beforeDeparture",
+         "label": "Change fee"
+        },
+        "hasChangeFee": true
+       }
+      }
+     ],
+     "isCheapest": false,
+     "journeyKey": "19f081b5d8783a39",
+     "legDurations": [
+      {
+       "dayChange": 0,
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT9H25M",
+        "minutes": 565
+       },
+       "overnightFlight": false
+      }
+     ],
+     "parameters": {
+      "adults": 0,
+      "children": 0,
+      "infants": 0
+     },
+     "segments": [
+      {
+       "arrivalTime": "2026-12-10T19:45:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "LA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/LA.png",
+        "operatingName": "LATAM Airlines Group"
+       },
+       "departureTime": "2026-12-10T12:20:00",
+       "originCode": "EZE",
+       "destinationCode": "MIA",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT9H25M",
+        "minutes": 565
+       },
+       "flight": {
+        "marketingNumber": "6020",
+        "operatingNumber": "542"
+       },
+       "segmentKey": "649cd464",
+       "originName": "Ezeiza International Airport - Ministro Pistarini",
+       "destinationName": "Miami International Airport",
+       "stopCount": 0
+      }
+     ],
+     "timestamp": "2026-10-04T20:33:26.065Z",
+     "totalDuration": {
+      "iso8601": "PT9H25M",
+      "minutes": 565
+     }
+    },
+    {
+     "cheapestOffer": {
+      "offerId": "AwJ2MQAAAABqxAmXpoyAEA48qlcDNMJOTEz29cfAnsCr_M-JFyze93bRF_37Ygc3kKWpiQGcXMGl-cpR4ywcB_pCmcZ8EQWZpTL-PWcc3SGU2W4h1trc8QM_7IDuV4DRNQs_739MpBBJe0rfIe9YNq7DNou2MdNEgTUmjK3a72QglupkFt6-4ejW_JAtHmZB0eiwwA3naXrZKRK-0B1aQ6VoMneVVMJBT8KMg3SgOs0ZAQyvfiF5",
+      "expiration": "2026-10-04T20:43:26.701Z",
+      "pricing": {
+       "display": {
+        "total": 972.98,
+        "currency": "USD",
+        "base": 666.4,
+        "fees": 0,
+        "taxes": 306.58,
+        "perPassenger": {
+         "adult": {
+          "base": 333.2,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 153.29,
+          "total": 486.49
+         },
+         "child": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         },
+         "infant": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         }
+        }
+       },
+       "converted": false
+      },
+      "baggage": {
+       "hasCarryOnBag": true,
+       "hasCheckedBag": false,
+       "included": [
+        {
+         "bagType": "cabin",
+         "description": "Cabin bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 0,
+           "currency": "USD"
+          },
+          "converted": false
+         },
+         "size": "45 LI"
+        }
+       ],
+       "paid": [
+        {
+         "bagType": "checked",
+         "description": "Checked bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 90,
+           "currency": "USD"
+          },
+          "converted": false
+         }
+        }
+       ]
+      },
+      "fare": {
+       "family": "Basic Economy",
+       "mixedCabin": false,
+       "mixedFareFamily": false,
+       "seatsRemaining": 9
+      },
+      "seats": {
+       "seatReservation": {
+        "description": "Seat selection available for purchase",
+        "status": "chargeable"
+       }
+      },
+      "segmentAmenities": [
+       {
+        "aircraftType": "777",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "31\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "16331aaa"
+       },
+       {
+        "aircraftType": "738",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "30\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "762abe6a"
+       }
+      ],
+      "segmentFares": [
+       {
+        "bookingCode": "L",
+        "cabin": "Economy",
+        "fareBasisCode": "LNA0A0BL",
+        "fareFamily": "Basic Economy",
+        "seatsRemaining": 9,
+        "segmentKey": "16331aaa"
+       },
+       {
+        "bookingCode": "L",
+        "cabin": "Economy",
+        "fareBasisCode": "LNA0A0BL",
+        "fareFamily": "Basic Economy",
+        "seatsRemaining": 9,
+        "segmentKey": "762abe6a"
+       }
+      ],
+      "terms": {
+       "changeable": true,
+       "refundable": false,
+       "summary": [
+        {
+         "level": "danger",
+         "message": "Non-refundable"
+        },
+        {
+         "level": "warning",
+         "message": "Changes allowed with penalty (fee varies)"
+        },
+        {
+         "level": "info",
+         "message": "Book by: 2026-10-07 23:59"
+        }
+       ],
+       "changeFee": {
+        "pricing": {
+         "display": {
+          "amount": 299,
+          "currency": "USD"
+         },
+         "converted": false
+        },
+        "applicability": "beforeDeparture",
+        "label": "Change fee"
+       },
+       "hasChangeFee": true
+      }
+     },
+     "connections": [
+      {
+       "arrivalAirportCode": "IAH",
+       "arrivalAirportName": "George Bush Intercontinental Airport",
+       "arrivalTime": "2026-12-11T05:20:00",
+       "changeAirport": false,
+       "departureAirportCode": "IAH",
+       "departureAirportName": "George Bush Intercontinental Airport",
+       "departureTime": "2026-12-11T07:35:00",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT2H15M",
+        "minutes": 135
+       },
+       "overnight": false
+      }
+     ],
+     "offers": [
+      {
+       "offerId": "AwJ2MQAAAABqxAmXqQiKjqz5N8sn-Rb9DgOZv0QqC-80r4g1SqWzAtZ3MUn4VR0Mtd-RoKMxvsWDAMDSWYDe6_3Fl8Etq5al2rhYvRAOqJfXqCXaUFj8MRY2WxAXPAo3Ida2vfGz5F4dAPjPpTJq9BD4jBZSpjcZ5pbk05szVgxWvur7YBGaX05dNSe95L_gM7BWnmuaANyx9K5IctP3_MRRbF3ELEGURaj60PF0LquwH8kfUMy7",
+       "expiration": "2026-10-04T20:43:26.701Z",
+       "pricing": {
+        "display": {
+         "total": 972.98,
+         "currency": "USD",
+         "base": 666.4,
+         "fees": 0,
+         "taxes": 306.58,
+         "perPassenger": {
+          "adult": {
+           "base": 333.2,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 153.29,
+           "total": 486.49
+          },
+          "child": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          },
+          "infant": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          }
+         }
+        },
+        "converted": false
+       },
+       "baggage": {
+        "hasCarryOnBag": true,
+        "hasCheckedBag": false,
+        "included": [
+         {
+          "bagType": "cabin",
+          "description": "Cabin bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 0,
+            "currency": "USD"
+           },
+           "converted": false
+          },
+          "size": "45 LI"
+         }
+        ],
+        "paid": [
+         {
+          "bagType": "checked",
+          "description": "Checked bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 90,
+            "currency": "USD"
+           },
+           "converted": false
+          }
+         }
+        ]
+       },
+       "fare": {
+        "family": "Basic Economy",
+        "mixedCabin": false,
+        "mixedFareFamily": false,
+        "seatsRemaining": 9
+       },
+       "seats": {
+        "seatReservation": {
+         "description": "Seat selection available for purchase",
+         "status": "chargeable"
+        }
+       },
+       "segmentAmenities": [
+        {
+         "aircraftType": "777",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "31\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "16331aaa"
+        },
+        {
+         "aircraftType": "738",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "30\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "762abe6a"
+        }
+       ],
+       "segmentFares": [
+        {
+         "bookingCode": "L",
+         "cabin": "Economy",
+         "fareBasisCode": "LNA0A0BL",
+         "fareFamily": "Basic Economy",
+         "seatsRemaining": 9,
+         "segmentKey": "16331aaa"
+        },
+        {
+         "bookingCode": "L",
+         "cabin": "Economy",
+         "fareBasisCode": "LNA0A0BL",
+         "fareFamily": "Basic Economy",
+         "seatsRemaining": 9,
+         "segmentKey": "762abe6a"
+        }
+       ],
+       "terms": {
+        "changeable": true,
+        "refundable": false,
+        "summary": [
+         {
+          "level": "danger",
+          "message": "Non-refundable"
+         },
+         {
+          "level": "warning",
+          "message": "Changes allowed with penalty (fee varies)"
+         },
+         {
+          "level": "info",
+          "message": "Book by: 2026-10-07 23:59"
+         }
+        ],
+        "changeFee": {
+         "pricing": {
+          "display": {
+           "amount": 299,
+           "currency": "USD"
+          },
+          "converted": false
+         },
+         "applicability": "beforeDeparture",
+         "label": "Change fee"
+        },
+        "hasChangeFee": true
+       }
+      }
+     ],
+     "isCheapest": false,
+     "journeyKey": "3f4fa92e0c70233d",
+     "legDurations": [
+      {
+       "dayChange": 1,
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT15H3M",
+        "minutes": 903
+       },
+       "overnightFlight": true
+      }
+     ],
+     "parameters": {
+      "adults": 0,
+      "children": 0,
+      "infants": 0
+     },
+     "segments": [
+      {
+       "arrivalTime": "2026-12-11T05:20:00",
+       "carrier": {
+        "marketingCode": "UA",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/UA.png",
+        "marketingName": "United Airlines",
+        "operatingCode": "UA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/UA.png",
+        "operatingName": "United Airlines"
+       },
+       "departureTime": "2026-12-10T22:05:00",
+       "originCode": "EZE",
+       "destinationCode": "IAH",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT10H15M",
+        "minutes": 615
+       },
+       "flight": {
+        "marketingNumber": "818",
+        "operatingNumber": "818"
+       },
+       "segmentKey": "16331aaa",
+       "originName": "Ezeiza International Airport - Ministro Pistarini",
+       "destinationName": "George Bush Intercontinental Airport",
+       "stopCount": 0
+      },
+      {
+       "arrivalTime": "2026-12-11T11:08:00",
+       "carrier": {
+        "marketingCode": "UA",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/UA.png",
+        "marketingName": "United Airlines",
+        "operatingCode": "UA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/UA.png",
+        "operatingName": "United Airlines"
+       },
+       "departureTime": "2026-12-11T07:35:00",
+       "originCode": "IAH",
+       "destinationCode": "MIA",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT2H33M",
+        "minutes": 153
+       },
+       "flight": {
+        "marketingNumber": "604",
+        "operatingNumber": "604"
+       },
+       "segmentKey": "762abe6a",
+       "originName": "George Bush Intercontinental Airport",
+       "destinationName": "Miami International Airport",
+       "stopCount": 0
+      }
+     ],
+     "timestamp": "2026-10-04T20:33:24.810Z",
+     "totalDuration": {
+      "iso8601": "PT15H3M",
+      "minutes": 903
+     }
+    },
+    {
+     "cheapestOffer": {
+      "offerId": "AwJ2MQAAAABqxAmXvcmARZh5eYpN-RcRY_i8QK9YigBNGyCMaBdwIQEAemID79cpXE2ylTLiI3Trk0kyy6Ja8q5JbByf439Fev3foBvNgEC78ZiPqf_plMqD0PPhkbkMv7nD7ylvU56ezNBOuXkZhU9w5hmTKlBF5mOObkP0qqQHp9i5s_0Ad05LOWdLPKwifAUAmtJXx_-VPs6aYafpRq3gjN_Nauso-XIlnj53rciUG78bC7HZ",
+      "expiration": "2026-10-04T20:43:26.556Z",
+      "pricing": {
+       "display": {
+        "total": 1124.28,
+        "currency": "USD",
+        "base": 774.2,
+        "fees": 0,
+        "taxes": 350.08,
+        "perPassenger": {
+         "adult": {
+          "base": 387.1,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 175.04,
+          "total": 562.14
+         },
+         "child": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         },
+         "infant": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         }
+        }
+       },
+       "converted": false
+      },
+      "baggage": {
+       "hasCarryOnBag": true,
+       "hasCheckedBag": false,
+       "included": [
+        {
+         "bagType": "cabin",
+         "description": "Carry On Hand Bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 0,
+           "currency": "USD"
+          },
+          "converted": false
+         }
+        }
+       ],
+       "paid": [
+        {
+         "bagType": "checked",
+         "description": "Checked bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 107,
+           "currency": "USD"
+          },
+          "converted": false
+         },
+         "unit": "kg",
+         "weightKg": 23
+        }
+       ]
+      },
+      "fare": {
+       "family": "Economy Basic",
+       "mixedCabin": false,
+       "mixedFareFamily": false,
+       "seatsRemaining": 9
+      },
+      "seats": {
+       "seatReservation": {
+        "description": "Seat selection available for purchase",
+        "status": "chargeable"
+       }
+      },
+      "segmentAmenities": [
+       {
+        "aircraftType": "7M9",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "30\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "068ab57c"
+       },
+       {
+        "aircraftType": "738",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "31\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "6f440834"
+       }
+      ],
+      "segmentFares": [
+       {
+        "bookingCode": "E",
+        "cabin": "Economy",
+        "fareBasisCode": "EAA7OZ2S",
+        "fareFamily": "Economy Basic",
+        "seatsRemaining": 9,
+        "segmentKey": "068ab57c"
+       },
+       {
+        "bookingCode": "E",
+        "cabin": "Economy",
+        "fareBasisCode": "EAA7OZ2S",
+        "fareFamily": "Economy Basic",
+        "seatsRemaining": 9,
+        "segmentKey": "6f440834"
+       }
+      ],
+      "terms": {
+       "changeable": true,
+       "refundable": false,
+       "summary": [
+        {
+         "level": "danger",
+         "message": "Non-refundable"
+        },
+        {
+         "level": "warning",
+         "message": "Changes allowed with penalty (fee varies)"
+        },
+        {
+         "level": "info",
+         "message": "Book by: 2026-10-05 16:33"
+        }
+       ],
+       "changeFee": {
+        "pricing": {
+         "display": {
+          "amount": 200,
+          "currency": "USD"
+         },
+         "converted": false
+        },
+        "applicability": "beforeDeparture",
+        "label": "Change fee"
+       },
+       "hasChangeFee": true
+      }
+     },
+     "connections": [
+      {
+       "arrivalAirportCode": "PTY",
+       "arrivalAirportName": "Tocumen International Airport",
+       "arrivalTime": "2026-12-10T07:27:00",
+       "changeAirport": false,
+       "departureAirportCode": "PTY",
+       "departureAirportName": "Tocumen International Airport",
+       "departureTime": "2026-12-10T10:25:00",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT2H58M",
+        "minutes": 178
+       },
+       "overnight": false
+      }
+     ],
+     "offers": [
+      {
+       "offerId": "AwJ2MQAAAABqxAmXcQTePy72k2oYATGgBS7QBsQ1b8MLJrvfPDsaWp2axWAKW9pAc0DAO6KfJfyCjk-yz16xGmgFx-YfoLr-PpryPDgGD3jPeQ5CUSQ9pKVcTjlJAjzR_HYLKupR74FdoPXUUQSyxsiOT0ErxltiZ_T-QFtD1_V-vqzG9ZVdljR5V4JhAGh035K5FaF4e_dOCZsFniSF1O5-dS_w06G_E0vjs0ciuDG6u0NpkfbH",
+       "expiration": "2026-10-04T20:43:26.556Z",
+       "pricing": {
+        "display": {
+         "total": 1124.28,
+         "currency": "USD",
+         "base": 774.2,
+         "fees": 0,
+         "taxes": 350.08,
+         "perPassenger": {
+          "adult": {
+           "base": 387.1,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 175.04,
+           "total": 562.14
+          },
+          "child": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          },
+          "infant": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          }
+         }
+        },
+        "converted": false
+       },
+       "baggage": {
+        "hasCarryOnBag": true,
+        "hasCheckedBag": false,
+        "included": [
+         {
+          "bagType": "cabin",
+          "description": "Carry On Hand Bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 0,
+            "currency": "USD"
+           },
+           "converted": false
+          }
+         }
+        ],
+        "paid": [
+         {
+          "bagType": "checked",
+          "description": "Checked bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 107,
+            "currency": "USD"
+           },
+           "converted": false
+          },
+          "unit": "kg",
+          "weightKg": 23
+         }
+        ]
+       },
+       "fare": {
+        "family": "Economy Basic",
+        "mixedCabin": false,
+        "mixedFareFamily": false,
+        "seatsRemaining": 9
+       },
+       "seats": {
+        "seatReservation": {
+         "description": "Seat selection available for purchase",
+         "status": "chargeable"
+        }
+       },
+       "segmentAmenities": [
+        {
+         "aircraftType": "7M9",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "30\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "068ab57c"
+        },
+        {
+         "aircraftType": "738",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "31\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "6f440834"
+        }
+       ],
+       "segmentFares": [
+        {
+         "bookingCode": "E",
+         "cabin": "Economy",
+         "fareBasisCode": "EAA7OZ2S",
+         "fareFamily": "Economy Basic",
+         "seatsRemaining": 9,
+         "segmentKey": "068ab57c"
+        },
+        {
+         "bookingCode": "E",
+         "cabin": "Economy",
+         "fareBasisCode": "EAA7OZ2S",
+         "fareFamily": "Economy Basic",
+         "seatsRemaining": 9,
+         "segmentKey": "6f440834"
+        }
+       ],
+       "terms": {
+        "changeable": true,
+        "refundable": false,
+        "summary": [
+         {
+          "level": "danger",
+          "message": "Non-refundable"
+         },
+         {
+          "level": "warning",
+          "message": "Changes allowed with penalty (fee varies)"
+         },
+         {
+          "level": "info",
+          "message": "Book by: 2026-10-05 16:33"
+         }
+        ],
+        "changeFee": {
+         "pricing": {
+          "display": {
+           "amount": 200,
+           "currency": "USD"
+          },
+          "converted": false
+         },
+         "applicability": "beforeDeparture",
+         "label": "Change fee"
+        },
+        "hasChangeFee": true
+       }
+      }
+     ],
+     "isCheapest": false,
+     "journeyKey": "70ef819ee41b0a69",
+     "legDurations": [
+      {
+       "dayChange": 0,
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT13H33M",
+        "minutes": 813
+       },
+       "overnightFlight": false
+      }
+     ],
+     "parameters": {
+      "adults": 0,
+      "children": 0,
+      "infants": 0
+     },
+     "segments": [
+      {
+       "arrivalTime": "2026-12-10T07:27:00",
+       "carrier": {
+        "marketingCode": "CM",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/CM.png",
+        "marketingName": "Copa Airlines",
+        "operatingCode": "CM",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/CM.png",
+        "operatingName": "Copa Airlines"
+       },
+       "departureTime": "2026-12-10T02:02:00",
+       "originCode": "EZE",
+       "destinationCode": "PTY",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT7H25M",
+        "minutes": 445
+       },
+       "flight": {
+        "marketingNumber": "168",
+        "operatingNumber": "168"
+       },
+       "segmentKey": "068ab57c",
+       "originName": "Ezeiza International Airport - Ministro Pistarini",
+       "destinationName": "Tocumen International Airport",
+       "stopCount": 0
+      },
+      {
+       "arrivalTime": "2026-12-10T13:35:00",
+       "carrier": {
+        "marketingCode": "CM",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/CM.png",
+        "marketingName": "Copa Airlines",
+        "operatingCode": "CM",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/CM.png",
+        "operatingName": "Copa Airlines"
+       },
+       "departureTime": "2026-12-10T10:25:00",
+       "originCode": "PTY",
+       "destinationCode": "MIA",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT3H10M",
+        "minutes": 190
+       },
+       "flight": {
+        "marketingNumber": "334",
+        "operatingNumber": "334"
+       },
+       "segmentKey": "6f440834",
+       "originName": "Tocumen International Airport",
+       "destinationName": "Miami International Airport",
+       "stopCount": 0
+      }
+     ],
+     "timestamp": "2026-10-04T20:33:26.554Z",
+     "totalDuration": {
+      "iso8601": "PT13H33M",
+      "minutes": 813
+     }
+    },
+    {
+     "cheapestOffer": {
+      "offerId": "AwJ2MQAAAABqxAmXhb5nSMpEWHFli2GCRjFW-G_h1FCWwhbLb-EBb7wq5P4JEzmG-U1pTnA57w8rTCJABEvMMTFlIVqcdlfFLRO0hnQV5r0byww0L8VRBx-uzhgBMpaTlb-G4XYaHY6xIVJfAeFEs_TbbYOy7LGe6OWH4PA9UmoFVJoSgspuiPbpWJz5pJZnEsYzR_3goNuCr5j9cctzEoW0rHbWaXnXkkKC_MtWQCW_zGx1aR6S",
+      "expiration": "2026-10-04T20:43:27.354Z",
+      "pricing": {
+       "display": {
+        "total": 2920.7,
+        "currency": "USD",
+        "base": 2487.56,
+        "fees": 0,
+        "taxes": 433.14,
+        "perPassenger": {
+         "adult": {
+          "base": 1243.78,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 216.57,
+          "total": 1460.35
+         },
+         "child": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         },
+         "infant": {
+          "base": 0,
+          "currency": "USD",
+          "fees": 0,
+          "taxes": 0,
+          "total": 0
+         }
+        }
+       },
+       "converted": true
+      },
+      "baggage": {
+       "hasCarryOnBag": true,
+       "hasCheckedBag": true,
+       "included": [
+        {
+         "bagType": "checked",
+         "description": "Checked bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 0,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "size": "62LI 158LCM",
+         "unit": "kg",
+         "weightKg": 23
+        },
+        {
+         "bagType": "cabin",
+         "description": "Cabin bag",
+         "passengerType": "ALL",
+         "pieces": 1,
+         "pricing": {
+          "display": {
+           "amount": 0,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "size": "45 LI 115 LCM"
+        }
+       ]
+      },
+      "fare": {
+       "family": "Delta Main Classic",
+       "mixedCabin": false,
+       "mixedFareFamily": false,
+       "seatsRemaining": 7
+      },
+      "seats": {
+       "seatReservation": {
+        "description": "Free seat selection included",
+        "status": "included"
+       }
+      },
+      "segmentAmenities": [
+       {
+        "aircraftType": "320",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "28\" pitch",
+          "name": "Below Average Legroom"
+         }
+        ],
+        "segmentKey": "deb45957"
+       },
+       {
+        "aircraftType": "333",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "31\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "469f8fa2"
+       },
+       {
+        "aircraftType": "757",
+        "amenities": [
+         {
+          "available": true,
+          "category": "seat_comfort",
+          "details": "31\" pitch",
+          "name": "Standard Legroom"
+         }
+        ],
+        "segmentKey": "7510a9a8"
+       }
+      ],
+      "segmentFares": [
+       {
+        "bookingCode": "B",
+        "cabin": "Economy",
+        "fareBasisCode": "BLNA0NMI",
+        "fareFamily": "Delta Main Classic",
+        "seatsRemaining": 7,
+        "segmentKey": "deb45957"
+       },
+       {
+        "bookingCode": "B",
+        "cabin": "Economy",
+        "fareBasisCode": "BLNA0NMI",
+        "fareFamily": "Delta Main Classic",
+        "seatsRemaining": 9,
+        "segmentKey": "469f8fa2"
+       },
+       {
+        "bookingCode": "B",
+        "cabin": "Economy",
+        "fareBasisCode": "BLNA0NMI",
+        "fareFamily": "Delta Main Classic",
+        "seatsRemaining": 9,
+        "segmentKey": "7510a9a8"
+       }
+      ],
+      "terms": {
+       "changeable": true,
+       "refundable": false,
+       "summary": [
+        {
+         "level": "danger",
+         "message": "Non-refundable"
+        },
+        {
+         "level": "warning",
+         "message": "Changes allowed with penalty (fee varies)"
+        },
+        {
+         "level": "info",
+         "message": "Book by: 2026-10-05 23:59"
+        }
+       ],
+       "changeFee": {
+        "pricing": {
+         "display": {
+          "amount": 337.54,
+          "currency": "USD"
+         },
+         "converted": true
+        },
+        "applicability": "beforeDeparture",
+        "label": "Change fee"
+       },
+       "hasChangeFee": true
+      }
+     },
+     "connections": [
+      {
+       "arrivalAirportCode": "GRU",
+       "arrivalAirportName": "São Paulo/Guarulhos–Governor André Franco Montoro International Airport",
+       "arrivalTime": "2026-12-10T19:50:00",
+       "changeAirport": false,
+       "departureAirportCode": "GRU",
+       "departureAirportName": "São Paulo/Guarulhos–Governor André Franco Montoro International Airport",
+       "departureTime": "2026-12-10T21:15:00",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT1H25M",
+        "minutes": 85
+       },
+       "overnight": false
+      },
+      {
+       "arrivalAirportCode": "ATL",
+       "arrivalAirportName": "Hartsfield Jackson Atlanta International Airport",
+       "arrivalTime": "2026-12-11T05:14:00",
+       "changeAirport": false,
+       "departureAirportCode": "ATL",
+       "departureAirportName": "Hartsfield Jackson Atlanta International Airport",
+       "departureTime": "2026-12-11T11:04:00",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT5H50M",
+        "minutes": 350
+       },
+       "overnight": false
+      }
+     ],
+     "offers": [
+      {
+       "offerId": "AwJ2MQAAAABqxAmXqnom5fK-yy27GBMbsXXjfGj8X-Yy0FjYFYGxNr9sSduTea92KrvTDvJMZWQ2MslMv_kSiF7x2fdD8kyRpwC6gVK0wk363Z2LzYiom0tENvOSxqh8VSqFT28utt-1R6M06KUoNp16tgjHYT2j2lz7O16I6bbgSzF1NDd1Vk13ROf_ZI8v-aKVvCNdUejRlULMAEZp6mmhmc7upxgrOSslmeDoxdeVI-WpI3EE",
+       "expiration": "2026-10-04T20:43:27.354Z",
+       "pricing": {
+        "display": {
+         "total": 2920.7,
+         "currency": "USD",
+         "base": 2487.56,
+         "fees": 0,
+         "taxes": 433.14,
+         "perPassenger": {
+          "adult": {
+           "base": 1243.78,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 216.57,
+           "total": 1460.35
+          },
+          "child": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          },
+          "infant": {
+           "base": 0,
+           "currency": "USD",
+           "fees": 0,
+           "taxes": 0,
+           "total": 0
+          }
+         }
+        },
+        "converted": true
+       },
+       "baggage": {
+        "hasCarryOnBag": true,
+        "hasCheckedBag": true,
+        "included": [
+         {
+          "bagType": "checked",
+          "description": "Checked bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 0,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "size": "62LI 158LCM",
+          "unit": "kg",
+          "weightKg": 23
+         },
+         {
+          "bagType": "cabin",
+          "description": "Cabin bag",
+          "passengerType": "ALL",
+          "pieces": 1,
+          "pricing": {
+           "display": {
+            "amount": 0,
+            "currency": "USD"
+           },
+           "converted": true
+          },
+          "size": "45 LI 115 LCM"
+         }
+        ]
+       },
+       "fare": {
+        "family": "Delta Main Classic",
+        "mixedCabin": false,
+        "mixedFareFamily": false,
+        "seatsRemaining": 7
+       },
+       "seats": {
+        "seatReservation": {
+         "description": "Free seat selection included",
+         "status": "included"
+        }
+       },
+       "segmentAmenities": [
+        {
+         "aircraftType": "320",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "28\" pitch",
+           "name": "Below Average Legroom"
+          }
+         ],
+         "segmentKey": "deb45957"
+        },
+        {
+         "aircraftType": "333",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "31\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "469f8fa2"
+        },
+        {
+         "aircraftType": "757",
+         "amenities": [
+          {
+           "available": true,
+           "category": "seat_comfort",
+           "details": "31\" pitch",
+           "name": "Standard Legroom"
+          }
+         ],
+         "segmentKey": "7510a9a8"
+        }
+       ],
+       "segmentFares": [
+        {
+         "bookingCode": "B",
+         "cabin": "Economy",
+         "fareBasisCode": "BLNA0NMI",
+         "fareFamily": "Delta Main Classic",
+         "seatsRemaining": 7,
+         "segmentKey": "deb45957"
+        },
+        {
+         "bookingCode": "B",
+         "cabin": "Economy",
+         "fareBasisCode": "BLNA0NMI",
+         "fareFamily": "Delta Main Classic",
+         "seatsRemaining": 9,
+         "segmentKey": "469f8fa2"
+        },
+        {
+         "bookingCode": "B",
+         "cabin": "Economy",
+         "fareBasisCode": "BLNA0NMI",
+         "fareFamily": "Delta Main Classic",
+         "seatsRemaining": 9,
+         "segmentKey": "7510a9a8"
+        }
+       ],
+       "terms": {
+        "changeable": true,
+        "refundable": false,
+        "summary": [
+         {
+          "level": "danger",
+          "message": "Non-refundable"
+         },
+         {
+          "level": "warning",
+          "message": "Changes allowed with penalty (fee varies)"
+         },
+         {
+          "level": "info",
+          "message": "Book by: 2026-10-05 23:59"
+         }
+        ],
+        "changeFee": {
+         "pricing": {
+          "display": {
+           "amount": 337.54,
+           "currency": "USD"
+          },
+          "converted": true
+         },
+         "applicability": "beforeDeparture",
+         "label": "Change fee"
+        },
+        "hasChangeFee": true
+       }
+      }
+     ],
+     "isCheapest": false,
+     "journeyKey": "a2ba4769eff211c5",
+     "legDurations": [
+      {
+       "dayChange": 1,
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT22H3M",
+        "minutes": 1323
+       },
+       "overnightFlight": true
+      }
+     ],
+     "parameters": {
+      "adults": 0,
+      "children": 0,
+      "infants": 0
+     },
+     "segments": [
+      {
+       "arrivalTime": "2026-12-10T19:50:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "LA",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/LA.png",
+        "operatingName": "LATAM Airlines Group"
+       },
+       "departureTime": "2026-12-10T17:00:00",
+       "originCode": "EZE",
+       "destinationCode": "GRU",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT2H50M",
+        "minutes": 170
+       },
+       "flight": {
+        "marketingNumber": "6349",
+        "operatingNumber": "8023"
+       },
+       "segmentKey": "deb45957",
+       "originName": "Ezeiza International Airport - Ministro Pistarini",
+       "destinationName": "São Paulo/Guarulhos–Governor André Franco Montoro International Airport",
+       "stopCount": 0
+      },
+      {
+       "arrivalTime": "2026-12-11T05:14:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "DL",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "operatingName": "Delta Air Lines"
+       },
+       "departureTime": "2026-12-10T21:15:00",
+       "originCode": "GRU",
+       "destinationCode": "ATL",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT9H59M",
+        "minutes": 599
+       },
+       "flight": {
+        "marketingNumber": "268",
+        "operatingNumber": "268"
+       },
+       "segmentKey": "469f8fa2",
+       "originName": "São Paulo/Guarulhos–Governor André Franco Montoro International Airport",
+       "destinationName": "Hartsfield Jackson Atlanta International Airport",
+       "stopCount": 0
+      },
+      {
+       "arrivalTime": "2026-12-11T13:03:00",
+       "carrier": {
+        "marketingCode": "DL",
+        "marketingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "marketingName": "Delta Air Lines",
+        "operatingCode": "DL",
+        "operatingLogo": "https://production.nuitee.flights/static/images/airlines/DL.png",
+        "operatingName": "Delta Air Lines"
+       },
+       "departureTime": "2026-12-11T11:04:00",
+       "originCode": "ATL",
+       "destinationCode": "MIA",
+       "direction": "OUTBOUND",
+       "duration": {
+        "iso8601": "PT1H59M",
+        "minutes": 119
+       },
+       "flight": {
+        "marketingNumber": "1332",
+        "operatingNumber": "1332"
+       },
+       "segmentKey": "7510a9a8",
+       "originName": "Hartsfield Jackson Atlanta International Airport",
+       "destinationName": "Miami International Airport",
+       "stopCount": 0
+      }
+     ],
+     "timestamp": "2026-10-04T20:33:27.354Z",
+     "totalDuration": {
+      "iso8601": "PT22H3M",
+      "minutes": 1323
+     }
+    }
+   ],
+   "sortMetadata": {
+    "best": {
+     "journeyKey": "19f081b5d8783a39",
+     "offerId": "AwJ2MQAAAABqxAmXWNb5ZTYws0fiQbR0_HKWezzC5Xl0e5i5xSmlXLsZ4j_27Hel7nrMkqrYZHKPZGxlmU_fzeviwior64fouCPFqzADPHqDxkMQmzwL-MJhvrcyTjJP7-gH_e7guTUd6U5DBIiflGcAvedQD3J-bayM_qSiJ7AJfwuSJHz_uOQ99jmROtuvNeDZAFqjC0jh3kk-lenDpI16Wznf2u2SwgfzyKZAb3MAUC4tmro5",
+     "price": 972.83,
+     "currency": "USD"
+    },
+    "duration": {
+     "journeyKey": "3b27e017e7a7c190",
+     "offerId": "AwJ2MQAAAABqxAmXrHcYW3hU1TbgDO4l4nVCVsUEebk7KFpg6Y-Iq_TWbDrFASciEIKpYmgsV_A8P1YD52t2KJBWFezfo_i6m9oVNgtBBAeb71Nw68NVCPVVKCTY-KHf17VG8dvF-iNM5ksk5LjgSp3uCOYti4VYNXcyzPzQalgGU3-d-UOr65zxlvdxtWHCDhjtXhfSWqnUB5w4hKfCK-_Nbb0nEDiwGWpmzaDmchvgbSDWcbGD",
+     "price": 985.79,
+     "currency": "USD"
+    },
+    "price": {
+     "journeyKey": "bf31e323ad84806e",
+     "offerId": "AwJ2MQAAAABqxAmXA6WmImYevMOvLqck8gCBgpoH1v6wuH7AI3J2biZzJF14Fhn2El5MXSjsWlpvUPyYMgRb-oJRTY-NFnbyt6uKOuH412k_7zB0V3z41DZ4CVHYOIOQJDOUI7hSvroLWFnbaoo2_hcFUQ1dxDBGbdsDjrbFDoY2q9TTJ7Laag8GGTS46H_nAvtM_km6Pc73bWTW4yxEYlGipeHlxypS6pVym_ahRBYycOkzbRdJ",
+     "price": 972.83,
+     "currency": "USD"
+    },
+    "stops": {
+     "journeyKey": "19f081b5d8783a39",
+     "offerId": "AwJ2MQAAAABqxAmXWNb5ZTYws0fiQbR0_HKWezzC5Xl0e5i5xSmlXLsZ4j_27Hel7nrMkqrYZHKPZGxlmU_fzeviwior64fouCPFqzADPHqDxkMQmzwL-MJhvrcyTjJP7-gH_e7guTUd6U5DBIiflGcAvedQD3J-bayM_qSiJ7AJfwuSJHz_uOQ99jmROtuvNeDZAFqjC0jh3kk-lenDpI16Wznf2u2SwgfzyKZAb3MAUC4tmro5",
+     "price": 972.83,
+     "currency": "USD"
+    }
+   }
+  }
+ ]
+}
