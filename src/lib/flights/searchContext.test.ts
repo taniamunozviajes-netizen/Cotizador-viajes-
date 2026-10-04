@@ -167,10 +167,12 @@ describe("Ignav respeta el signal", () => {
     const ac = new AbortController();
     const pending = ignavClient.search(params, { signal: ac.signal });
     expect(fn).toHaveBeenCalledTimes(1);
-    expect(calls[0].signal).toBe(ac.signal);
+    expect(calls[0].signal?.aborted).toBe(false);
 
     ac.abort();
     await expect(pending).rejects.toMatchObject({ code: "aborted" });
+    // El signal que recibió el fetch (el del timeout, encadenado al del llamador) quedó abortado.
+    expect(calls[0].signal?.aborted).toBe(true);
   });
 
   it("con el signal ya abortado no llega a llamar a la red", async () => {

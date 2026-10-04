@@ -136,6 +136,34 @@ describe("ignavClient.search — comportamiento del transporte", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  it("un 5xx se reintenta UNA vez (un reintento es otra búsqueda paga)", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("boom", { status: 503 }))
+      .mockResolvedValueOnce(json(oneWay));
+    vi.stubGlobal("fetch", fetchFn);
+    expect(await ignavClient.search(base)).toEqual(parseIgnavResponse(oneWay, base));
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("dos 5xx seguidos: falla con server_error, sin un tercer intento", async () => {
+    const fetchFn = vi.fn(async () => new Response("boom", { status: 502 }));
+    vi.stubGlobal("fetch", fetchFn);
+    await expect(ignavClient.search(base)).rejects.toMatchObject({
+      code: "server_error",
+      providerId: "ignav",
+      retryable: true,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("un 4xx no se reintenta", async () => {
+    const fetchFn = vi.fn(async () => json({ error: { code: "bad_request" } }, 400));
+    vi.stubGlobal("fetch", fetchFn);
+    await expect(ignavClient.search(base)).rejects.toMatchObject({ code: "bad_request" });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it("respuesta sin itinerarios = lista vacía (no error)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ itineraries: [] })));
     expect(await ignavClient.search(base)).toEqual([]);

@@ -19,6 +19,7 @@
 
 import { ignavConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { httpJson } from "./providers/kit/httpJson";
 import { throwIfAborted } from "./searchContext";
 import type { SearchContext } from "./types";
 import { mockBookingLinks, mockFlightSearch } from "./mock";
@@ -32,8 +33,21 @@ import type {
   FlightsClient,
 } from "./types";
 
-function authHeaders(apiKey: string): HeadersInit {
-  return { "Content-Type": "application/json", "X-Api-Key": apiKey };
+/** Ignav tarda 4-21 s en responder; el agregador corta a los 30 s. */
+const IGNAV_SEARCH_TIMEOUT_MS = 28_000;
+const IGNAV_LINKS_TIMEOUT_MS = 20_000;
+/** Un reintento es otra búsqueda paga: uno solo, y solo ante red / 5xx / 429. */
+const IGNAV_MAX_RETRIES = 1;
+
+/** Opciones comunes de transporte para Ignav. */
+function ignavHttp(apiKey: string) {
+  return {
+    method: "POST" as const,
+    headers: { "X-Api-Key": apiKey },
+    maxRetries: IGNAV_MAX_RETRIES,
+    provider: "ignav",
+    errorCode: ignavErrorCode,
+  };
 }
 
 function num(v: unknown): number | undefined {
@@ -123,14 +137,25 @@ export function parseIgnavResponse(
   return results.sort((a, b) => a.price - b.price);
 }
 
-async function extractErrorCode(res: Response): Promise<string> {
+/**
+ * Código de error propio de Ignav (`{error:{code}}` o `{code}`). Si el cuerpo no
+ * lo trae, `httpJson` usa el genérico por status (rate_limit, unauthorized, …).
+ */
+function ignavErrorCode(_status: number, bodyText: string): string | undefined {
   try {
-    const body = (await res.json()) as Record<string, unknown>;
+    const body = JSON.parse(bodyText) as Record<string, unknown>;
     const err = body.error as Record<string, unknown> | undefined;
-    return String(err?.code ?? body.code ?? (res.status === 429 ? "rate_limit" : "unknown"));
+    const code = err?.code ?? body.code;
+    return code != null ? String(code) : undefined;
   } catch {
-    return res.status === 429 ? "rate_limit" : "unknown";
+    return undefined;
   }
+}
+
+function missingKey(): ApiError {
+  return new ApiError("invalid_api_key", "Falta configurar IGNAV_API_KEY en el server.", undefined, {
+    providerId: "ignav",
+  });
 }
 
 /** Arma el cuerpo del request con todos los parámetros soportados por Ignav. */
@@ -159,51 +184,28 @@ export const ignavClient: FlightsClient = {
     throwIfAborted(ctx?.signal);
     const cfg = ignavConfig();
     if (cfg.useMock) return mockFlightSearch(params);
-    if (!cfg.apiKey)
-      throw new ApiError("invalid_api_key", "Falta configurar IGNAV_API_KEY en el server.");
+    if (!cfg.apiKey) throw missingKey();
 
     const path = params.returnDate ? "/fares/round-trip" : "/fares/one-way";
-
-    let res: Response;
-    try {
-      res = await fetch(`${cfg.baseUrl}${path}`, {
-        method: "POST",
-        headers: authHeaders(cfg.apiKey),
-        body: JSON.stringify(buildRequestBody(params)),
-        cache: "no-store",
-        signal: ctx?.signal,
-      });
-    } catch {
-      throwIfAborted(ctx?.signal);
-      throw new ApiError("network_error", "No se pudo conectar con Ignav.");
-    }
-    if (!res.ok)
-      throw new ApiError(await extractErrorCode(res), `Ignav respondió ${res.status}`, res.status);
-
-    return parseIgnavResponse(await res.json(), params);
+    const raw = await httpJson<unknown>(`${cfg.baseUrl}${path}`, {
+      ...ignavHttp(cfg.apiKey),
+      body: buildRequestBody(params),
+      timeoutMs: IGNAV_SEARCH_TIMEOUT_MS,
+      signal: ctx?.signal,
+    });
+    return parseIgnavResponse(raw, params);
   },
 
   async getBookingLinks(ignavId: string): Promise<BookingOption[]> {
     const cfg = ignavConfig();
     if (cfg.useMock) return mockBookingLinks(ignavId);
-    if (!cfg.apiKey)
-      throw new ApiError("invalid_api_key", "Falta configurar IGNAV_API_KEY en el server.");
+    if (!cfg.apiKey) throw missingKey();
 
-    let res: Response;
-    try {
-      res = await fetch(`${cfg.baseUrl}/fares/booking-links`, {
-        method: "POST",
-        headers: authHeaders(cfg.apiKey),
-        body: JSON.stringify({ ignav_id: ignavId }),
-        cache: "no-store",
-      });
-    } catch {
-      throw new ApiError("network_error", "No se pudo conectar con Ignav.");
-    }
-    if (!res.ok)
-      throw new ApiError(await extractErrorCode(res), `Ignav respondió ${res.status}`, res.status);
-
-    const data = (await res.json()) as Record<string, unknown>;
+    const data = await httpJson<Record<string, unknown>>(`${cfg.baseUrl}/fares/booking-links`, {
+      ...ignavHttp(cfg.apiKey),
+      body: { ignav_id: ignavId },
+      timeoutMs: IGNAV_LINKS_TIMEOUT_MS,
+    });
     const options = (data.booking_options ?? []) as Array<Record<string, unknown>>;
     const links: BookingOption[] = [];
     for (const opt of Array.isArray(options) ? options : []) {
