@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { cacheGet, cacheSet, cacheClear } from "./cache";
+import { dataPath } from "@/lib/dataDir";
 
 interface DiskEntry<T> {
   key: string;
@@ -21,7 +22,7 @@ interface DiskEntry<T> {
   expiresAt: number;
 }
 
-const DEFAULT_DIR = path.join(process.cwd(), ".cache", "flights");
+const DEFAULT_DIR = dataPath(".cache", "flights");
 
 function fileFor(dir: string, key: string): string {
   const hash = crypto.createHash("sha1").update(key).digest("hex");

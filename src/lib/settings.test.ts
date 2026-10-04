@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
-import path from "node:path";
 import { getSettings, saveSettings } from "./settings";
+import { dataPath } from "./dataDir";
 
-const FILE = path.join(process.cwd(), ".runtime-settings.json");
+// Mismo archivo que usa settings.ts: en tests vive en el DATA_DIR temporal.
+const FILE = dataPath(".runtime-settings.json");
 
 function cleanup() {
   try {

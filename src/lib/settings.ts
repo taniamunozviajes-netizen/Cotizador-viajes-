@@ -11,7 +11,7 @@
 
 import fs from "node:fs";
 import { writeFileAtomic } from "@/lib/fsAtomic";
-import path from "node:path";
+import { dataPath } from "@/lib/dataDir";
 
 export interface RuntimeSettings {
   /** Override de FLIGHTS_PROVIDERS (ids en orden). */
@@ -38,7 +38,7 @@ export interface RuntimeSettings {
   scoringPremiumUplift?: number;
 }
 
-const FILE = path.join(process.cwd(), ".runtime-settings.json");
+const FILE = dataPath(".runtime-settings.json");
 
 let cache: RuntimeSettings | null = null;
 let cacheMtimeMs = -1;

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { FlightResult } from "./types";
 import { flightItineraryKey } from "./identity";
+import { dataPath } from "@/lib/dataDir";
 
 export interface PriceObservation {
   itineraryKey: string;
@@ -19,7 +20,7 @@ export interface PriceObservation {
   confidence: "estimated" | "confirmed";
 }
 
-const DEFAULT_FILE = path.join(process.cwd(), ".metrics", "price-history.jsonl");
+const DEFAULT_FILE = dataPath(".metrics", "price-history.jsonl");
 
 export function createPriceHistoryStore(file: string = DEFAULT_FILE) {
   return {

@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { DirectorMetric } from "./researchDirector";
+import { dataPath } from "@/lib/dataDir";
 
 export interface MetricRecord extends DirectorMetric {
   /** ISO del momento del research. */
@@ -26,7 +27,7 @@ export interface MetricsSummary {
   deterministic: { runs: number; avgMovesToBest: number | null; avgCalls: number | null };
 }
 
-const DEFAULT_FILE = path.join(process.cwd(), ".metrics", "research.jsonl");
+const DEFAULT_FILE = dataPath(".metrics", "research.jsonl");
 
 /** Fábrica sobre un archivo (para testear en temp). */
 export function createMetricsStore(file: string = DEFAULT_FILE) {

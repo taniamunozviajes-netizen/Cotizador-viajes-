@@ -23,6 +23,7 @@ import type { QuoteSessionV2 } from "./v2/types";
 import { todayInAgencyTz } from "@/lib/dates";
 import { writeFileAtomic } from "@/lib/fsAtomic";
 
+import { dataPath } from "@/lib/dataDir";
 /** Una cotización guardada: la sesión + metadatos de negocio. */
 export interface SavedQuote {
   id: string;
@@ -62,7 +63,7 @@ export interface QuoteStore {
   delete(id: string): Promise<boolean>;
 }
 
-const DEFAULT_DIR = path.join(process.cwd(), ".quotes");
+const DEFAULT_DIR = dataPath(".quotes");
 
 /** Slug corto y seguro para el filename (letras/números/guiones). */
 function slugify(s: string): string {

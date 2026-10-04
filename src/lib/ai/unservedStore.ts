@@ -18,6 +18,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { dataPath } from "@/lib/dataDir";
 
 /** Qué capacidad faltó. Hoy una sola; el tipo deja lugar sin rediseñar. */
 export type UnservedKind = "multi-city";
@@ -31,7 +32,7 @@ export interface UnservedRequest {
   at: string;
 }
 
-const DEFAULT_FILE = path.join(process.cwd(), ".metrics", "unserved.jsonl");
+const DEFAULT_FILE = dataPath(".metrics", "unserved.jsonl");
 
 export function createUnservedStore(file: string = DEFAULT_FILE) {
   return {
