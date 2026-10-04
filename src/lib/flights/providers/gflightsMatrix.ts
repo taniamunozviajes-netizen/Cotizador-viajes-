@@ -18,11 +18,7 @@ import {
 } from "../matrix";
 import type { DiscoveryPriceRow } from "../discovery";
 import type { FlightSearchParams } from "../types";
-
-/** Hoy en YYYY-MM-DD (UTC), para no ofrecer fechas de ida pasadas. */
-function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { todayInAgencyTz } from "@/lib/dates";
 
 /** Precio mock determinista para un par (ida, vuelta), en el rango de referencia. */
 function mockPrice(params: FlightSearchParams, out: string, ret: string): number {
@@ -112,7 +108,7 @@ export async function gflightsMatrix(
   if (!params.returnDate) {
     throw new ApiError("bad_request", "La matriz ida×vuelta requiere fecha de vuelta.");
   }
-  const outboundDates = buildDateWindow(params.departureDate, outFlex, todayUtc());
+  const outboundDates = buildDateWindow(params.departureDate, outFlex, todayInAgencyTz());
   const returnDates = buildDateWindow(params.returnDate, retFlex, params.departureDate);
   const rows = await fetchRows(params, outboundDates, returnDates);
   return assembleMatrix(
@@ -143,7 +139,7 @@ function mockSweep(
   windowDays: number,
   nights: number[],
 ): DiscoveryPriceRow[] {
-  const floor = todayUtc();
+  const floor = todayInAgencyTz();
   const rows: DiscoveryPriceRow[] = [];
   for (let i = 0; i < Math.max(1, windowDays); i++) {
     const dep = shiftDate(startDate, i);

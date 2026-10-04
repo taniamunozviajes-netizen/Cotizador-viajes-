@@ -81,6 +81,7 @@ import { legEndpoints } from "@/lib/flights/format";
 import { flightDates } from "@/lib/quote/package";
 import type { AsyncState } from "@/lib/ui/offerInsights";
 import type { HotelRate } from "@/lib/hotels/types";
+import { todayInAgencyTz } from "@/lib/dates";
 
 /** Default de margen de agencia (base del QuoteSession y del panel de hoteles). */
 export const DEFAULT_MARKUP = 25;
@@ -1200,7 +1201,7 @@ export function useSearchController() {
   /** Propuesta de búsqueda para el pedido actual, con su costo antes de gastar. */
   function proposeSearch(intent: QuoteIntent) {
     const dests = intent.route?.destinations?.length ?? 0;
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayInAgencyTz();
     if (intent.dateWindow?.start && intent.dateWindow.start < todayIso) {
       say("assistant", "La fecha de salida ya pasó: corregila en el pedido antes de buscar.", "rules");
       return;

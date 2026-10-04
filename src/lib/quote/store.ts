@@ -20,6 +20,7 @@ import { migrateSession } from "./v2/migrate";
 import { shortDay } from "./v2/items";
 import { activeOption, optionTotals } from "./v2/selectors";
 import type { QuoteSessionV2 } from "./v2/types";
+import { todayInAgencyTz } from "@/lib/dates";
 
 /** Una cotización guardada: la sesión + metadatos de negocio. */
 export interface SavedQuote {
@@ -114,7 +115,7 @@ function defaultLabel(session: QuoteSessionV2): string {
     activeOption(session).items.find((i) => i.startDate)?.startDate ??
     session.hotelSearch?.checkIn ??
     session.intent.dateWindow?.start ??
-    new Date().toISOString().slice(0, 10);
+    todayInAgencyTz();
   return `${session.clientName?.trim() ? `${session.clientName.trim()} · ` : ""}${dest} · ${shortDay(date)}`;
 }
 

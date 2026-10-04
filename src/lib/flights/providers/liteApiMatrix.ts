@@ -25,11 +25,7 @@ import {
   type MatrixPriceRow,
 } from "../matrix";
 import type { FlightSearchParams } from "../types";
-
-/** Hoy en YYYY-MM-DD (UTC), para no ofrecer fechas de ida pasadas. */
-function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { todayInAgencyTz } from "@/lib/dates";
 
 /** Cabina del dominio → enum de LiteAPI (por si el matrix lo acepta en el futuro). */
 const CABIN_MAP: Record<string, string> = {
@@ -110,7 +106,7 @@ export async function liteApiMatrix(
     throw new ApiError("bad_request", "La matriz ida×vuelta requiere fecha de vuelta.");
   }
   const flex = Math.max(1, Math.min(3, flexDays));
-  const outboundDates = buildDateWindow(params.departureDate, flex, todayUtc());
+  const outboundDates = buildDateWindow(params.departureDate, flex, todayInAgencyTz());
   const returnDates = buildDateWindow(params.returnDate, flex, params.departureDate);
 
   const cfg = liteApiFlightsConfig();

@@ -18,6 +18,7 @@ import type { FlightMatrixResult } from "./matrix";
 import { DEFAULT_SCORE_WEIGHTS, flightQualityOf, scoreCell } from "./cellQuality";
 import type { FlightSearchParams } from "./types";
 import { opportunitySignals } from "@/lib/scoring/opportunity";
+import { todayInAgencyTz } from "@/lib/dates";
 
 /**
  * Estado de una celda (Fase 3). Distingue "no hay vuelos" de "todavía no lo
@@ -136,11 +137,6 @@ function usdValueOf(c: { price: number | null; priceUsd?: number | null; currenc
   return cur === "" || cur === "USD" ? c.price : null;
 }
 
-/** Hoy en YYYY-MM-DD (UTC). */
-function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 /** Índice de día (entero) de una fecha YYYY-MM-DD, para medir distancias. */
 function dayIndex(dateStr: string): number {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -152,7 +148,7 @@ function dayIndex(dateStr: string): number {
  * Descarta fechas anteriores a hoy (no se ofrece salir en el pasado).
  */
 export function buildDepartureWindow(base: string, flex: number): string[] {
-  const notBefore = todayUtc();
+  const notBefore = todayInAgencyTz();
   const out: string[] = [];
   for (let i = -flex; i <= flex; i++) {
     const d = shiftDate(base, i);
@@ -185,7 +181,7 @@ export function buildDepartureRange(
   days: number,
   notBefore?: string,
 ): string[] {
-  const floor = notBefore ?? todayUtc();
+  const floor = notBefore ?? todayInAgencyTz();
   const n = Math.max(1, Math.floor(days));
   const out: string[] = [];
   for (let i = 0; i < n; i++) {

@@ -24,6 +24,7 @@ import { planSearch, type SearchPlan } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import { nextClarification, type Clarification } from "@/lib/ai/clarify";
+import { todayInAgencyTz } from "@/lib/dates";
 
 interface Props {
   loading: boolean;
@@ -97,7 +98,7 @@ export default function TripBrief({
   // Fecha de salida en el PASADO: el motor descarta las fechas anteriores a hoy
   // (buildDepartureRange), así que una salida ya pasada devuelve una grilla VACÍA
   // ("0×N") sin explicación. La detectamos acá y avisamos antes de buscar.
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayInAgencyTz();
   const startPast = !!intent.dateWindow?.start && intent.dateWindow.start < todayIso;
   const prettyToday = (() => {
     const [y, m, d] = todayIso.split("-");

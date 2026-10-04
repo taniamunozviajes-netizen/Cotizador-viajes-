@@ -34,6 +34,7 @@ import {
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { PreferenceProfile } from "@/lib/scoring/types";
 import { extractRouteFromCities } from "./cityIata";
+import { todayInAgencyTz } from "@/lib/dates";
 
 export type IntentSource = "ai" | "heuristic";
 
@@ -234,7 +235,7 @@ function intentFromLlm(
   parsed: z.infer<typeof llmIntentSchema>,
   profile: PreferenceProfile,
   brief: string,
-  today: string = new Date().toISOString().slice(0, 10),
+  today: string = todayInAgencyTz(),
 ): QuoteIntent {
   const intent: QuoteIntent = { preferences: profile };
 
@@ -279,7 +280,7 @@ export async function parseIntent(brief: string, callLLM?: LLMCaller): Promise<P
     // heurística sin darle una segunda chance. Recién si TODOS fallan, heurística.
     for (let attempt = 0; attempt < LLM_ATTEMPTS; attempt++) {
       try {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = todayInAgencyTz();
         const raw = await callLLM(
           `${SYSTEM_PROMPT}
 

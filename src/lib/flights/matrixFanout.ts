@@ -19,14 +19,10 @@ import {
   type MatrixPriceRow,
 } from "./matrix";
 import type { FlightSearchParams } from "./types";
+import { todayInAgencyTz } from "@/lib/dates";
 
 /** Tope de pares a buscar (cada uno es un request pago a Ignav). */
 export const DEFAULT_MATRIX_FANOUT_CAP = 30;
-
-/** Hoy en YYYY-MM-DD (UTC). */
-function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 /** Índice de día (entero) de una fecha YYYY-MM-DD, para medir distancias. */
 function dayIndex(dateStr: string): number {
@@ -77,7 +73,7 @@ export async function fanoutMatrix(
   retFlex: number,
   cap = DEFAULT_MATRIX_FANOUT_CAP,
 ): Promise<FlightMatrixResult> {
-  const outboundDates = buildDateWindow(params.departureDate, outFlex, todayUtc());
+  const outboundDates = buildDateWindow(params.departureDate, outFlex, todayInAgencyTz());
   if (!params.returnDate) {
     // Sin vuelta no hay matriz: grilla coherente vacía (la ruta exige returnDate).
     return assembleMatrix(params.departureDate, params.departureDate, outboundDates, [], []);
