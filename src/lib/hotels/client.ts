@@ -19,6 +19,7 @@
 import { agencyConfig, liteApiConfig } from "@/lib/config";
 import { cached } from "@/lib/cache";
 import { ApiError } from "@/lib/errors";
+import { httpJson } from "@/lib/flights/providers/kit/httpJson";
 import { applyMarkup, resolveMarkupPercent } from "./markup";
 import { mockHotelRates } from "./mock";
 import type { HotelRate, HotelSearchParams, HotelsClient } from "./types";
@@ -26,18 +27,19 @@ import type { HotelRate, HotelSearchParams, HotelsClient } from "./types";
 /** Timeout defensivo por request a LiteAPI (un endpoint colgado no bloquea). */
 const HOTEL_FETCH_TIMEOUT_MS = 15_000;
 
-/**
- * fetch con AbortController (timeout). Igual patrón que las fuentes de vuelos:
- * evita que una llamada colgada a LiteAPI quede esperando indefinidamente.
- */
-async function fetchWithTimeout(input: string | URL, init: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), HOTEL_FETCH_TIMEOUT_MS);
-  try {
-    return await fetch(input, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+/** Id del proveedor de hoteles en logs, errores y métricas. */
+const HOTELS_PROVIDER = "liteapi-hotels";
+
+/** Opciones comunes de transporte para LiteAPI hoteles (un reintento ante red / 5xx / 429). */
+function liteHttp(privateKey: string) {
+  return {
+    headers: { "X-API-Key": privateKey },
+    timeoutMs: HOTEL_FETCH_TIMEOUT_MS,
+    maxRetries: 1,
+    provider: HOTELS_PROVIDER,
+    errorCode: (status: number) =>
+      status === 401 ? "unauthorized" : status === 429 ? "rate_limit" : undefined,
+  };
 }
 
 /** Clave de cache estable para una búsqueda de hoteles (sin el markup, que se aplica aparte). */
@@ -51,14 +53,6 @@ function hotelCacheKey(params: HotelSearchParams): string {
     params.currency,
     params.market,
   ].join("|");
-}
-
-function authHeaders(privateKey: string): HeadersInit {
-  return {
-    "Content-Type": "application/json",
-    accept: "application/json",
-    "X-API-Key": privateKey,
-  };
 }
 
 interface HotelMeta {
@@ -78,21 +72,10 @@ async function fetchHotelsByCity(
   url.searchParams.set("cityName", params.destination);
   url.searchParams.set("limit", String(limit));
 
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(url, { headers: authHeaders(cfg.privateKey), cache: "no-store" });
-  } catch {
-    throw new ApiError("network_error", "No se pudo conectar con LiteAPI.");
-  }
-  if (!res.ok) {
-    throw new ApiError(
-      res.status === 401 ? "unauthorized" : "unknown",
-      `LiteAPI /data/hotels respondió ${res.status}`,
-      res.status,
-    );
-  }
-
-  const body = (await res.json()) as Record<string, unknown>;
+  const body = await httpJson<Record<string, unknown>>(url.toString(), {
+    ...liteHttp(cfg.privateKey),
+    method: "GET",
+  });
   const hotels = (body.data ?? body.hotels ?? []) as Array<Record<string, unknown>>;
   const map = new Map<string, HotelMeta>();
   for (const h of Array.isArray(hotels) ? hotels : []) {
@@ -218,26 +201,12 @@ export const liteApiClient: HotelsClient = {
         occupancies: [{ adults: params.guests }],
       };
 
-      let res: Response;
-      try {
-        res = await fetchWithTimeout(`${cfg.baseUrl}/hotels/rates`, {
-          method: "POST",
-          headers: authHeaders(cfg.privateKey),
-          body: JSON.stringify(body),
-          cache: "no-store",
-        });
-      } catch {
-        throw new ApiError("network_error", "No se pudo conectar con LiteAPI.");
-      }
-      if (!res.ok) {
-        throw new ApiError(
-          res.status === 401 ? "unauthorized" : "unknown",
-          `LiteAPI /hotels/rates respondió ${res.status}`,
-          res.status,
-        );
-      }
-
-      return parseLiteApiRates(await res.json(), meta, params, markupPercent);
+      const raw = await httpJson<unknown>(`${cfg.baseUrl}/hotels/rates`, {
+        ...liteHttp(cfg.privateKey),
+        method: "POST",
+        body,
+      });
+      return parseLiteApiRates(raw, meta, params, markupPercent);
     });
   },
 };
