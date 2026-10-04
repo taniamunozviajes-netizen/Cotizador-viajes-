@@ -13,7 +13,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig, flightsProviders } from "@/lib/config";
 import { cached } from "@/lib/cache";
-import { mapIgnavError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { ignavProvider } from "@/lib/flights/providers/ignav";
 import { liteApiFlightsProvider } from "@/lib/flights/providers/liteapi";
 import { itamxCalendar } from "@/lib/flights/providers/itamxCalendar";
@@ -195,7 +195,7 @@ export const POST = withRequest("flights/calendar", async (req) => {
     if (ignavResult) return calendarJson({ ...ignavResult }, providerIds);
     return calendarJson({ ...emptyCalendar(params.departureDate, days) }, providerIds);
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });

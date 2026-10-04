@@ -16,7 +16,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
 import { buildEnvelope } from "@/lib/flights/envelope";
-import { mapIgnavError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import { runMonthDiscovery } from "@/lib/flights/monthDiscovery";
 import type { CabinClass, FlightSearchParams } from "@/lib/flights/types";
@@ -349,7 +349,7 @@ export const POST = withRequest("quote/research", async (req, rc) => {
       envelope: buildEnvelope("discovery", providers.map((p) => p.id)),
     });
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });
@@ -412,7 +412,7 @@ function streamResearch(
         return;
       }
       rc.log.error("research.stream", { status: "error", error: err });
-      const friendly = toFriendlyError(err, mapIgnavError);
+      const friendly = providerFriendlyError(err, "ignav");
       send("error", { error: friendly });
     }
   });

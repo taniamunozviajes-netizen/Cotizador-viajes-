@@ -16,7 +16,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
-import { mapIgnavError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { ignavProvider } from "@/lib/flights/providers/ignav";
 import { gflightsMatrix } from "@/lib/flights/providers/gflightsMatrix";
 import { fanoutMatrix } from "@/lib/flights/matrixFanout";
@@ -144,7 +144,7 @@ export const POST = withRequest("flights/matrix", async (req) => {
     if (ignavResult) return matrixJson({ ...ignavResult }, providerIds);
     return matrixJson({ ...emptyMatrix(params.departureDate, parsed.data.returnDate) }, providerIds);
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });

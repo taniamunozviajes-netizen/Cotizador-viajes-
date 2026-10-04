@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
 import { cached } from "@/lib/cache";
-import { mapIgnavError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { ignavProvider } from "@/lib/flights/providers/ignav";
 import { findCheapestDates, type FlightSearcher } from "@/lib/flights/cheapest";
 import {
@@ -72,7 +72,7 @@ export const POST = withRequest("flights/cheapest", async (req) => {
     const result = await findCheapestDates(client, params, parsed.data.rangeDays);
     return NextResponse.json(result);
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });

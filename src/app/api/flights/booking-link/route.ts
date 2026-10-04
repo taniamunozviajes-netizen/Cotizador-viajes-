@@ -10,7 +10,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
-import { mapIgnavError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { flightProviderById } from "@/lib/flights/providers/registry";
 import { flightSearchSchema, paramsFromInput } from "@/lib/flights/request";
 import { withRequest } from "@/lib/requestContext";
@@ -58,7 +58,7 @@ export const POST = withRequest("flights/booking-link", async (req) => {
     const options = await provider.getBookingLinks(ref, ctx);
     return NextResponse.json({ options });
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });

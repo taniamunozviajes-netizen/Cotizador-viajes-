@@ -6,7 +6,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
-import { mapLiteApiError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { liteApiClient } from "@/lib/hotels/client";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
 import type { HotelRate, HotelSearchParams } from "@/lib/hotels/types";
@@ -97,7 +97,7 @@ export const POST = withRequest("hotels", async (req) => {
     const ratesUsd = annotateHotelsUsd(rates);
     return NextResponse.json({ rates: ratesUsd });
   } catch (err) {
-    const friendly = toFriendlyError(err, mapLiteApiError);
+    const friendly = providerFriendlyError(err, "liteapi-hotels");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });

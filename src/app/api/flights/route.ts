@@ -16,7 +16,7 @@
 
 import { NextResponse } from "next/server";
 import { agencyConfig, flightsProviders } from "@/lib/config";
-import { mapIgnavError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { aggregateSearcher } from "@/lib/flights/aggregate";
 import { buildEnvelope } from "@/lib/flights/envelope";
 import {
@@ -113,7 +113,7 @@ export const POST = withRequest("flights", async (req, rc) => {
     const envelope = buildEnvelope("search", providers.map((p) => p.id));
     return NextResponse.json({ ...result, envelope });
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });

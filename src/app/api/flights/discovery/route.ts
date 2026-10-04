@@ -21,7 +21,7 @@ import { agencyConfig } from "@/lib/config";
 import { buildEnvelope } from "@/lib/flights/envelope";
 import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
 import { cached } from "@/lib/cache";
-import { mapIgnavError, toFriendlyError } from "@/lib/errors";
+import { providerFriendlyError } from "@/lib/errors";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import { liteApiMatrix } from "@/lib/flights/providers/liteApiMatrix";
 import { gflightsMatrix } from "@/lib/flights/providers/gflightsMatrix";
@@ -125,7 +125,7 @@ async function monthDiscovery(
     );
     return discoveryJson({ ...markGridOpportunities(grid), source }, providers);
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 }
@@ -171,7 +171,7 @@ function streamMonthDiscovery(
         rc.log.info("discovery.cancelled", { op: "month" });
         return;
       }
-      send("error", { error: toFriendlyError(err, mapIgnavError) });
+      send("error", { error: providerFriendlyError(err, "ignav") });
     }
   });
 }
@@ -261,7 +261,7 @@ export const POST = withRequest("flights/discovery", async (req, rc) => {
     );
     return discoveryJson({ ...grid, source: sourceIds.join("+") || "ignav" }, providers);
   } catch (err) {
-    const friendly = toFriendlyError(err, mapIgnavError);
+    const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
 });
