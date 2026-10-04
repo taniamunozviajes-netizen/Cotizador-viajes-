@@ -19,6 +19,7 @@ import { unservedStore } from "@/lib/ai/unservedStore";
 import { callOpenRouter } from "@/lib/ai/openrouter";
 import type { LLMCaller } from "@/lib/ai/explain";
 import { openRouterConfig } from "@/lib/config";
+import { withRequest } from "@/lib/requestContext";
 
 /**
  * Caller de IA para la INTENCIÓN: JSON estructurado, no una frase. Necesita más
@@ -32,7 +33,7 @@ const bodySchema = z.object({
   brief: z.string().min(1).max(1000),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("ai/parse-intent", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -89,4 +90,4 @@ export async function POST(req: Request) {
       ? { kind: "multi-city" as const, message: unsupportedMessage(shape), stops: shape.stops }
       : undefined,
   });
-}
+});

@@ -9,8 +9,9 @@
 import { NextResponse } from "next/server";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import { providerMetric } from "@/lib/flights/metrics";
+import { withRequest } from "@/lib/requestContext";
 
-export async function GET() {
+export const GET = withRequest("flights/providers", async () => {
   const providers = enabledFlightProviders().map((p) => ({
     id: p.id,
     label: p.label,
@@ -20,4 +21,4 @@ export async function GET() {
     metrics: providerMetric(p.id),
   }));
   return NextResponse.json({ providers });
-}
+});

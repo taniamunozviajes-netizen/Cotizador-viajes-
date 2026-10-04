@@ -12,6 +12,7 @@ import { agencyConfig } from "@/lib/config";
 import { flightProviderById } from "@/lib/flights/providers/registry";
 import { recordProviderCall } from "@/lib/flights/metrics";
 import type { FlightSearchParams } from "@/lib/flights/types";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({ provider: z.string().min(1) });
 
@@ -34,7 +35,7 @@ function testParams(): FlightSearchParams {
   };
 }
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/providers/test", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -81,4 +82,4 @@ export async function POST(req: Request) {
     recordProviderCall(provider.id, "error", latencyMs, msg);
     return NextResponse.json({ ok: false, provider: provider.id, latencyMs, error: msg });
   }
-}
+});

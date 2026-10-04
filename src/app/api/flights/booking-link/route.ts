@@ -13,6 +13,7 @@ import { agencyConfig } from "@/lib/config";
 import { mapIgnavError, toFriendlyError } from "@/lib/errors";
 import { flightProviderById } from "@/lib/flights/providers/registry";
 import { flightSearchSchema, paramsFromInput } from "@/lib/flights/request";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({
   // Compat: `ignavId` sigue aceptándose; `ref` es el genérico multi-proveedor.
@@ -24,7 +25,7 @@ const bodySchema = z.object({
   search: flightSearchSchema.optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/booking-link", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -60,4 +61,4 @@ export async function POST(req: Request) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
-}
+});

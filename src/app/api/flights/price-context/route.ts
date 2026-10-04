@@ -12,6 +12,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ownHistoryPort } from "@/lib/flights/priceIntelligence/ownHistory";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({
   origin: z.string().length(3),
@@ -22,7 +23,7 @@ const bodySchema = z.object({
   minPoints: z.number().int().min(1).max(100).optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/price-context", async (req) => {
   let body: unknown;
   try {
     body = await req.json();
@@ -68,4 +69,4 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
-}
+});

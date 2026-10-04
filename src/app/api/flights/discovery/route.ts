@@ -45,6 +45,7 @@ import {
   withDateChecks,
 } from "@/lib/flights/request";
 import type { FlightProvider, FlightSearchParams } from "@/lib/flights/types";
+import { withRequest } from "@/lib/requestContext";
 
 const baseBodySchema = flightSearchSchema
   .extend({
@@ -176,7 +177,7 @@ function streamMonthDiscovery(
   });
 }
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/discovery", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -263,4 +264,4 @@ export async function POST(req: Request) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
-}
+});

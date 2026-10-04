@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { explainGrid, type GridOption } from "@/lib/ai/explainGrid";
 import { callOpenRouter } from "@/lib/ai/openrouter";
+import { withRequest } from "@/lib/requestContext";
 
 const optionSchema = z.object({
   departureDate: z.string().min(1).max(10),
@@ -27,7 +28,7 @@ const bodySchema = z.object({
   question: z.string().max(500).optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("ai/explain-grid", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -59,4 +60,4 @@ export async function POST(req: Request) {
     parsed.data.question,
   );
   return NextResponse.json({ text: result.text, source: result.source });
-}
+});

@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig, flightsProviders, itamxConfig } from "@/lib/config";
 import { getSettings, saveSettings } from "@/lib/settings";
+import { withRequest } from "@/lib/requestContext";
 
 function effective() {
   const agency = agencyConfig();
@@ -26,9 +27,9 @@ function effective() {
   };
 }
 
-export async function GET() {
+export const GET = withRequest("settings", async () => {
   return NextResponse.json({ effective: effective(), overrides: getSettings() });
-}
+});
 
 const patchSchema = z.object({
   flightsProviders: z.array(z.string().trim().min(1)).optional(),
@@ -40,7 +41,7 @@ const patchSchema = z.object({
   itamxSalesCity: z.string().trim().max(4).optional(),
 });
 
-export async function PUT(req: Request) {
+export const PUT = withRequest("settings", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -65,4 +66,4 @@ export async function PUT(req: Request) {
   }
   saveSettings(parsed.data);
   return NextResponse.json({ effective: effective(), overrides: getSettings() });
-}
+});

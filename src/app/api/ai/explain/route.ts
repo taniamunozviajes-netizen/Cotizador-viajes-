@@ -15,6 +15,7 @@ import { resolveWeights } from "@/lib/scoring/weights";
 import { explain } from "@/lib/ai/explain";
 import { callOpenRouter } from "@/lib/ai/openrouter";
 import type { ScoreCandidate } from "@/lib/scoring/types";
+import { withRequest } from "@/lib/requestContext";
 
 const candidateSchema = z.object({
   id: z.string(),
@@ -34,7 +35,7 @@ const bodySchema = z.object({
   question: z.string().max(500).optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("ai/explain", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -67,4 +68,4 @@ export async function POST(req: Request) {
 
   const result = await explain(ranking, callOpenRouter, parsed.data.question);
   return NextResponse.json({ text: result.text, source: result.source });
-}
+});

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { routeGridChat } from "@/lib/ai/gridChat";
 import type { GridOption } from "@/lib/ai/explainGrid";
 import { callOpenRouter } from "@/lib/ai/openrouter";
+import { withRequest } from "@/lib/requestContext";
 
 const optionSchema = z.object({
   departureDate: z.string().min(1).max(10),
@@ -30,7 +31,7 @@ const bodySchema = z.object({
   message: z.string().min(1).max(500),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("ai/grid-chat", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -62,4 +63,4 @@ export async function POST(req: Request) {
     callOpenRouter,
   );
   return NextResponse.json(result);
-}
+});

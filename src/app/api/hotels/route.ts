@@ -10,6 +10,7 @@ import { mapLiteApiError, toFriendlyError } from "@/lib/errors";
 import { liteApiClient } from "@/lib/hotels/client";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
 import type { HotelRate, HotelSearchParams } from "@/lib/hotels/types";
+import { withRequest } from "@/lib/requestContext";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)");
 
@@ -40,7 +41,7 @@ function annotateHotelsUsd(rates: HotelRate[]): HotelRate[] {
   });
 }
 
-export async function POST(req: Request) {
+export const POST = withRequest("hotels", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -99,4 +100,4 @@ export async function POST(req: Request) {
     const friendly = toFriendlyError(err, mapLiteApiError);
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
-}
+});

@@ -38,6 +38,7 @@ import type { ResearchStep } from "@/lib/quote/researchDirector";
 import { researchMetricsStore } from "@/lib/quote/researchMetrics";
 import type { QuoteIntent } from "@/lib/quote/session";
 import { log } from "@/lib/log";
+import { withRequest } from "@/lib/requestContext";
 
 const weightsSchema = z
   .object({
@@ -155,7 +156,7 @@ interface TraceStep {
   confirmedFound?: number;
 }
 
-export async function POST(req: Request) {
+export const POST = withRequest("quote/research", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -347,7 +348,7 @@ export async function POST(req: Request) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
-}
+});
 
 /**
  * Fase 2 (streaming): corre el director y emite pasos por SSE. Cada movida llega como

@@ -9,6 +9,7 @@
 
 import { NextResponse } from "next/server";
 import { fsQuoteStore } from "@/lib/quote/store";
+import { withRequest } from "@/lib/requestContext";
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -16,7 +17,7 @@ function isValidId(id: unknown): id is string {
   return typeof id === "string" && ID_PATTERN.test(id);
 }
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export const GET = withRequest<{ params: Promise<{ id: string }> }>("quote/[id]", async (_req, _rc, ctx) => {
   const { id } = await ctx.params;
   if (!isValidId(id)) {
     return NextResponse.json(
@@ -32,9 +33,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     );
   }
   return NextResponse.json({ quote });
-}
+});
 
-export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export const DELETE = withRequest<{ params: Promise<{ id: string }> }>("quote/[id]", async (_req, _rc, ctx) => {
   const { id } = await ctx.params;
   if (!isValidId(id)) {
     return NextResponse.json(
@@ -50,4 +51,4 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     );
   }
   return NextResponse.json({ ok: true });
-}
+});

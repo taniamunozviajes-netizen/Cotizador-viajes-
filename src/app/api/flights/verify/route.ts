@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyFlightOffer } from "@/lib/flights/verify";
 import type { FlightResult } from "@/lib/flights/types";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({
   offer: z.object({
@@ -22,7 +23,7 @@ const bodySchema = z.object({
   requestId: z.string().optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/verify", async (req) => {
   let body: unknown;
   try {
     body = await req.json();
@@ -68,4 +69,4 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
-}
+});

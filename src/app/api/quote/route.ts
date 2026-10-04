@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fsQuoteStore } from "@/lib/quote/store";
+import { withRequest } from "@/lib/requestContext";
 
 /**
  * Validación del body. La `session` es un objeto de dominio complejo (FlightResult /
@@ -66,7 +67,7 @@ const saveSchema = z.object({
   session: sessionSchema,
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("quote", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -110,13 +111,13 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
-}
+});
 
-export async function GET() {
+export const GET = withRequest("quote", async () => {
   try {
     const quotes = await fsQuoteStore.list();
     return NextResponse.json({ quotes });
   } catch {
     return NextResponse.json({ quotes: [] });
   }
-}
+});

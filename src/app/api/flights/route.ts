@@ -31,6 +31,7 @@ import {
   withDateChecks,
   multiParamsFromInput,
 } from "@/lib/flights/request";
+import { withRequest } from "@/lib/requestContext";
 
 /**
  * Máximo de combinaciones para las que se consultan también las fuentes de
@@ -38,7 +39,7 @@ import {
  */
 const REFERENCE_COMBO_CAP = 4;
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -112,4 +113,4 @@ export async function POST(req: Request) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
-}
+});

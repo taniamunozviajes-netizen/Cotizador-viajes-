@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { MAX_MARKETS, compareMarkets } from "@/lib/flights/compareMarkets";
 import type { FlightResult } from "@/lib/flights/types";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({
   offer: z
@@ -36,7 +37,7 @@ const bodySchema = z.object({
   requestId: z.string().optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/compare-markets", async (req) => {
   let body: unknown;
   try {
     body = await req.json();
@@ -83,4 +84,4 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
-}
+});

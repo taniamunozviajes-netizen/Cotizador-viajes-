@@ -18,6 +18,7 @@ import {
   flightCacheKey,
 } from "@/lib/flights/request";
 import type { FlightSearchParams } from "@/lib/flights/types";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = withDateChecks(
   flightSearchSchema.extend({
@@ -36,7 +37,7 @@ function cachedClient(ttlMs: number): FlightSearcher {
   };
 }
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/cheapest", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -74,4 +75,4 @@ export async function POST(req: Request) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
-}
+});

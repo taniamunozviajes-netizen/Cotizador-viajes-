@@ -13,6 +13,7 @@ import { score } from "@/lib/scoring/engine";
 import { resolveScoreDefaults } from "@/lib/scoring/config";
 import { resolveWeights } from "@/lib/scoring/weights";
 import type { ScoreCandidate } from "@/lib/scoring/types";
+import { withRequest } from "@/lib/requestContext";
 
 const candidateSchema = z.object({
   id: z.string(),
@@ -42,7 +43,7 @@ const bodySchema = z.object({
   constraints: constraintsSchema.optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/score", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -75,4 +76,4 @@ export async function POST(req: Request) {
   }, { premiumUplift: defaults.premiumUplift });
 
   return NextResponse.json(ranking);
-}
+});

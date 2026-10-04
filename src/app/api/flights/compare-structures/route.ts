@@ -14,6 +14,7 @@ import { z } from "zod";
 import { buildComparableStructures } from "@/lib/quote/strategies/oneWayCombo";
 import { detectHiddenCity, hiddenCityEnabled } from "@/lib/quote/strategies/hiddenCity";
 import type { FlightResult } from "@/lib/flights/types";
+import { withRequest } from "@/lib/requestContext";
 
 const offerSchema = z
   .object({
@@ -39,7 +40,7 @@ const bodySchema = z.object({
   hiddenCandidates: z.array(offerSchema).max(50).default([]),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/compare-structures", async (req) => {
   let body: unknown;
   try {
     body = await req.json();
@@ -107,4 +108,4 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
-}
+});

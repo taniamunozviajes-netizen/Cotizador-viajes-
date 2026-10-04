@@ -11,12 +11,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseBrief } from "@/lib/ai/parseBrief";
 import { callOpenRouter } from "@/lib/ai/openrouter";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({
   brief: z.string().min(1).max(1000),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("ai/parse-brief", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -47,4 +48,4 @@ export async function POST(req: Request) {
     constraints: profile.constraints ?? {},
     source,
   });
-}
+});

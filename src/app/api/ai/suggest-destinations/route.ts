@@ -12,13 +12,14 @@ import { z } from "zod";
 import { suggestDestinations } from "@/lib/ai/suggestDestinations";
 import { callOpenRouter } from "@/lib/ai/openrouter";
 import { openRouterConfig } from "@/lib/config";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({
   brief: z.string().min(1).max(1000),
   max: z.number().int().min(1).max(10).optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = withRequest("ai/suggest-destinations", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -52,4 +53,4 @@ export async function POST(req: Request) {
 
   const result = await suggestDestinations(parsed.data.brief, caller, parsed.data.max);
   return NextResponse.json({ ...result, aiConfigured });
-}
+});

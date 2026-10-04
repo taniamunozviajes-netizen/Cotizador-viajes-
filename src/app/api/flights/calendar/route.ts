@@ -31,6 +31,7 @@ import {
   flightCacheKey,
   withDateChecks,
 } from "@/lib/flights/request";
+import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = withDateChecks(
   flightSearchSchema.extend({
@@ -66,7 +67,7 @@ function emptyCalendar(baseDate: string, days: number): FlightCalendarResult {
   };
 }
 
-export async function POST(req: Request) {
+export const POST = withRequest("flights/calendar", async (req) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -197,4 +198,4 @@ export async function POST(req: Request) {
     const friendly = toFriendlyError(err, mapIgnavError);
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
-}
+});
