@@ -14,6 +14,7 @@ import { searchApiProvider } from "./searchapi";
 import { liteApiFlightsProvider } from "./liteapi";
 import { travelpayoutsProvider } from "./travelpayouts";
 import { skiplaggedProvider } from "./skiplagged";
+import { log } from "@/lib/log";
 
 const ALL: Record<string, FlightProvider> = {
   ignav: ignavProvider,
@@ -50,12 +51,12 @@ export function withReferenceFallback(
         const res = await primary.search(params);
         if (res.length > 0) return res;
       } catch (err) {
-        console.warn(`[withReferenceFallback] Falló proveedor primario ${primary.id}:`, err);
+        log.warn("provider.fallback", { provider: primary.id, op: "search", status: "primary_failed", error: err });
       }
       try {
         return await fallback.search(params);
       } catch (err) {
-        console.warn(`[withReferenceFallback] Falló fallback ${fallback.id}:`, err);
+        log.warn("provider.fallback", { provider: fallback.id, op: "search", status: "fallback_failed", error: err });
         return [];
       }
     },

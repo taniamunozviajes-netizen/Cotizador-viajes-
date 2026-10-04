@@ -37,6 +37,7 @@ import { runResearchWithDirector, PER_MOVE_TIMEOUT_MS, withTimeout } from "@/lib
 import type { ResearchStep } from "@/lib/quote/researchDirector";
 import { researchMetricsStore } from "@/lib/quote/researchMetrics";
 import type { QuoteIntent } from "@/lib/quote/session";
+import { log } from "@/lib/log";
 
 const weightsSchema = z
   .object({
@@ -401,7 +402,7 @@ function streamResearch(
           envelope: buildEnvelope("discovery", providers.map((p) => p.id)),
         });
       } catch (err) {
-        console.error("[research/stream]", err);
+        log.error("research.stream", { status: "error", error: err });
         const friendly = toFriendlyError(err, mapIgnavError);
         send("error", { error: friendly });
       } finally {
