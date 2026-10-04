@@ -16,7 +16,8 @@
 
 import { travelpayoutsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
-import { linkAbort, throwIfAborted } from "../searchContext";
+import { httpJson } from "./kit/httpJson";
+import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { shiftDate } from "../cheapest";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
@@ -91,31 +92,18 @@ async function fetchMonth(
     calendar_type: "departure_date",
     token: cfg.token,
   });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
-  const unlink = linkAbort(controller, signal);
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/v1/prices/calendar?${q.toString()}`, {
+  const raw = await httpJson<{ data?: Record<string, TpEntry>; success?: boolean }>(
+    `${cfg.baseUrl}/v1/prices/calendar?${q.toString()}`,
+    {
       method: "GET",
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } catch {
-    throwIfAborted(signal);
-    throw new ApiError("network_error", "No se pudo conectar con Travelpayouts.");
-  } finally {
-    clearTimeout(timer);
-    unlink();
-  }
-  if (!res.ok) {
-    throw new ApiError(
-      res.status === 401 ? "invalid_api_key" : "travelpayouts_error",
-      `Travelpayouts respondió ${res.status}`,
-      res.status,
-    );
-  }
-  const data = (await res.json()) as { data?: Record<string, TpEntry>; success?: boolean };
+      timeoutMs: 15_000,
+      signal,
+      maxRetries: 1,
+      provider: "travelpayouts",
+      errorCode: (status) => (status === 401 ? "invalid_api_key" : "travelpayouts_error"),
+    },
+  );
+  const data = raw as { data?: Record<string, TpEntry>; success?: boolean };
   return data.data ?? {};
 }
 

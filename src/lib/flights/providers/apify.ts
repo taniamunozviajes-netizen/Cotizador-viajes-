@@ -13,6 +13,7 @@
 
 import { apifyConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { httpJson } from "./kit/httpJson";
 import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
@@ -235,23 +236,17 @@ export const apifyGoogleFlightsProvider: FlightProvider = {
         throw new ApiError("invalid_api_key", "Falta configurar APIFY_TOKEN en el server.");
       }
       const url = `https://api.apify.com/v2/acts/${encodeURIComponent(cfg.actor)}/run-sync-get-dataset-items?token=${encodeURIComponent(cfg.token)}`;
-      let res: Response;
-      try {
-        res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildInput(params)),
-          cache: "no-store",
-          signal: ctx?.signal,
-        });
-      } catch {
-        throwIfAborted(ctx?.signal);
-        throw new ApiError("network_error", "No se pudo conectar con Apify.");
-      }
-      if (!res.ok) {
-        throw new ApiError(res.status === 402 ? "insufficient_credit" : "apify_error", `Apify respondió ${res.status}`, res.status);
-      }
-      mapped = mapApifyItems(await res.json(), params);
+      // Apify corre el actor de forma síncrona: puede tardar. Sin reintentos (se paga por corrida).
+      const raw = await httpJson<unknown>(url, {
+        method: "POST",
+        body: buildInput(params),
+        timeoutMs: 120_000,
+        signal: ctx?.signal,
+        maxRetries: 0,
+        provider: "apify-gflights",
+        errorCode: (status) => (status === 402 ? "insufficient_credit" : "apify_error"),
+      });
+      mapped = mapApifyItems(raw, params);
     }
     return applyFlightPricing(mapped, false, 0);
   },

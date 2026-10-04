@@ -18,7 +18,8 @@
 
 import { liteApiFlightsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
-import { linkAbort, throwIfAborted } from "../searchContext";
+import { httpJson } from "./kit/httpJson";
+import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { resolveFlightMarkupPercent } from "@/lib/pricing/markup";
 import { applyFlightPricing } from "../pricing";
@@ -196,33 +197,17 @@ export const liteApiFlightsProvider: FlightProvider = {
         throw new ApiError("invalid_api_key", "Falta configurar LITEAPI_PRIVATE_KEY en el server.");
       }
       // La búsqueda de vuelos puede tardar varios segundos; timeout defensivo.
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 60_000);
-      const unlink = linkAbort(controller, ctx?.signal);
-      let res: Response;
-      try {
-        res = await fetch(`${cfg.baseUrl}/flights/rates`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", accept: "application/json", "X-API-Key": cfg.privateKey },
-          body: JSON.stringify(buildBody(params)),
-          cache: "no-store",
-          signal: controller.signal,
-        });
-      } catch {
-        throwIfAborted(ctx?.signal);
-        throw new ApiError("network_error", "No se pudo conectar con LiteAPI.");
-      } finally {
-        clearTimeout(timer);
-        unlink();
-      }
-      if (!res.ok) {
-        throw new ApiError(
-          res.status === 401 ? "unauthorized" : res.status === 429 ? "rate_limit" : "liteapi_error",
-          `LiteAPI /flights/rates respondió ${res.status}`,
-          res.status,
-        );
-      }
-      mapped = mapLiteApiItems(await res.json(), params);
+      const raw = await httpJson<unknown>(`${cfg.baseUrl}/flights/rates`, {
+        method: "POST",
+        headers: { "X-API-Key": cfg.privateKey },
+        body: buildBody(params),
+        timeoutMs: 60_000,
+        signal: ctx?.signal,
+        maxRetries: 1,
+        provider: "liteapi",
+        errorCode: (status) => (status === 401 ? "unauthorized" : status === 429 ? "rate_limit" : "liteapi_error"),
+      });
+      mapped = mapLiteApiItems(raw, params);
     }
     // Capea a las N más baratas (la API devuelve cientos de journeys).
     const capped = mapped.slice(0, cfg.maxResults);

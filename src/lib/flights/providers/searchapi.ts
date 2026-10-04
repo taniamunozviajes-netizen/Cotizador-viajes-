@@ -18,7 +18,8 @@
 
 import { searchApiConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
-import { linkAbort, throwIfAborted } from "../searchContext";
+import { httpJson } from "./kit/httpJson";
+import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import type {
@@ -215,31 +216,15 @@ export const searchApiProvider: FlightProvider = {
       if (!cfg.key) {
         throw new ApiError("invalid_api_key", "Falta configurar SEARCHAPI_KEY en el server.");
       }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 20_000);
-      const unlink = linkAbort(controller, ctx?.signal);
-      let res: Response;
-      try {
-        res = await fetch(buildSearchApiUrl(params, cfg.baseUrl, cfg.key), {
-          method: "GET",
-          cache: "no-store",
-          signal: controller.signal,
-        });
-      } catch {
-        throwIfAborted(ctx?.signal);
-        throw new ApiError("network_error", "No se pudo conectar con SearchApi.");
-      } finally {
-        clearTimeout(timer);
-        unlink();
-      }
-      if (!res.ok) {
-        throw new ApiError(
-          res.status === 401 ? "invalid_api_key" : res.status === 429 ? "rate_limit" : "searchapi_error",
-          `SearchApi respondió ${res.status}`,
-          res.status,
-        );
-      }
-      mapped = mapSearchApiItems(await res.json(), params);
+      const raw = await httpJson<unknown>(buildSearchApiUrl(params, cfg.baseUrl, cfg.key), {
+        method: "GET",
+        timeoutMs: 20_000,
+        signal: ctx?.signal,
+        maxRetries: 1,
+        provider: "searchapi",
+        errorCode: (status) => (status === 401 ? "invalid_api_key" : status === 429 ? "rate_limit" : "searchapi_error"),
+      });
+      mapped = mapSearchApiItems(raw, params);
     }
     return applyFlightPricing(mapped, false, 0);
   },

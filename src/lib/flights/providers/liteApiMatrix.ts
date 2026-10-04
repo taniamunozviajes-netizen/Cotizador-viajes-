@@ -18,6 +18,7 @@
 
 import { liteApiFlightsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { httpJson } from "./kit/httpJson";
 import {
   assembleMatrix,
   buildDateWindow,
@@ -117,51 +118,36 @@ export async function liteApiMatrix(
     if (!cfg.privateKey) {
       throw new ApiError("invalid_api_key", "Falta configurar LITEAPI_PRIVATE_KEY en el server.");
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45_000);
-    let res: Response;
-    try {
-      res = await fetch(`${cfg.baseUrl}/flights/rates/matrix`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          accept: "application/json",
-          "X-API-Key": cfg.privateKey,
-        },
-        body: JSON.stringify({
-          legs: [
-            { origin: params.origin, destination: params.destination, date: params.departureDate, direction: "OUTBOUND" },
-            { origin: params.destination, destination: params.origin, date: params.returnDate, direction: "INBOUND" },
-          ],
-          adults: params.adults,
-          children: params.children,
-          infants: params.infantsInSeat + params.infantsOnLap,
-          currency: params.currency,
-          country: params.market,
-          cabinClass: CABIN_MAP[params.cabinClass] ?? "ECONOMY",
-          flexDays: flex,
-        }),
-        cache: "no-store",
-        signal: controller.signal,
-      });
-    } catch {
-      throw new ApiError("network_error", "No se pudo conectar con LiteAPI (matrix).");
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!res.ok) {
+    const raw = await httpJson<unknown>(`${cfg.baseUrl}/flights/rates/matrix`, {
+      method: "POST",
+      headers: { "X-API-Key": cfg.privateKey },
+      body: {
+        legs: [
+          { origin: params.origin, destination: params.destination, date: params.departureDate, direction: "OUTBOUND" },
+          { origin: params.destination, destination: params.origin, date: params.returnDate, direction: "INBOUND" },
+        ],
+        adults: params.adults,
+        children: params.children,
+        infants: params.infantsInSeat + params.infantsOnLap,
+        currency: params.currency,
+        country: params.market,
+        cabinClass: CABIN_MAP[params.cabinClass] ?? "ECONOMY",
+        flexDays: flex,
+      },
+      timeoutMs: 45_000,
+      maxRetries: 1,
+      provider: "liteapi",
       // 403 = la cuenta no tiene "matrix enablement" habilitado (add-on aparte).
-      const code =
-        res.status === 401
+      errorCode: (status) =>
+        status === 401
           ? "unauthorized"
-          : res.status === 403
+          : status === 403
             ? "matrix_not_enabled"
-            : res.status === 429
+            : status === 429
               ? "rate_limit"
-              : "liteapi_error";
-      throw new ApiError(code, `LiteAPI /flights/rates/matrix respondió ${res.status}`, res.status);
-    }
-    rows = mapLiteApiMatrixRows(await res.json(), params);
+              : "liteapi_error",
+    });
+    rows = mapLiteApiMatrixRows(raw, params);
   }
 
   return assembleMatrix(
