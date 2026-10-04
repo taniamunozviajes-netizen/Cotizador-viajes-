@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   flightItineraryKey,
-  flightKey,
   isSameItinerary,
   isSameProduct,
-  itineraryKey,
   normalizeCarrier,
   normalizeFlightNumber,
   offerKey,
-  productKey,
 } from "./identity";
 import type { FlightLeg, FlightResult } from "./types";
 

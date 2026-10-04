@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { aggregateSearcher, AggregateTimeout, withTimeout } from "./aggregate";
 import { resetMetrics } from "./metrics";
 import type { FlightProvider, FlightResult, FlightSearchParams } from "./types";

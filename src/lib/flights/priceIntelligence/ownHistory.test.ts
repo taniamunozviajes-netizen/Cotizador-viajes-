@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_LOOKBACK_DAYS,
-  DEFAULT_MIN_POINTS,
   contextFromObservations,
   createOwnHistoryPort,
   trendOf,

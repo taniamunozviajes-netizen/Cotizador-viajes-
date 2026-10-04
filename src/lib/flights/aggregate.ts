@@ -14,7 +14,7 @@
  */
 
 import { cached } from "@/lib/cache";
-import { createPool, type PoolExecutor } from "@/lib/concurrency";
+import { createPool } from "@/lib/concurrency";
 import { ApiError } from "@/lib/errors";
 import type { FlightSearcher } from "./cheapest";
 import {

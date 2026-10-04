@@ -202,7 +202,7 @@ describe("runResearchDirector — orquestación adaptativa (chooseNext, Fase 3)"
   it("baranda: si la IA elige algo inválido, sigue con el orden determinista", async () => {
     const runMove = async (m: DirectorMove): Promise<PooledItinerary[]> => [confirmed(`${m.destination}-${m.lever}`, m.destination, 800)];
     // Elige una palanca inexistente → el director cae a la primera disponible.
-    const chooseNext = async (ctx: { availableLevers: string[] }) => ({ lever: "no-existe" as never, source: "ai" });
+    const chooseNext = async (_ctx: { availableLevers: string[] }) => ({ lever: "no-existe" as never, source: "ai" });
     const r = await runResearchDirector(
       monthIntent,
       profile,

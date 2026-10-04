@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildComparableStructures,
   buildOneWayCombo,
-  MIN_SAVING_USD,
 } from "./oneWayCombo";
 import type { FlightLeg, FlightResult, FlightSegment } from "@/lib/flights/types";
 

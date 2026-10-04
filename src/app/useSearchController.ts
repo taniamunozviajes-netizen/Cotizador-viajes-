@@ -54,9 +54,7 @@ import { candidatesFromFlights } from "@/lib/scoring/adapt";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import {
   canReprice,
-  flightRepriceBody,
   hotelRepriceBody,
-  matchFlight,
   matchHotel,
   repriceOutcome,
 } from "@/lib/quote/v2/reprice";

@@ -71,7 +71,7 @@ export async function verifyFlightOffer(
     } else {
       candidates = [];
     }
-  } catch (err) {
+  } catch {
     return {
       status: "unverifiable",
       offer: null,

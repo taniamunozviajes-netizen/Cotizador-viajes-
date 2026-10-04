@@ -9,9 +9,8 @@
  * (con su precio viejo a la vista) y el vendedor decide.
  */
 
-import type { FlightLeg, FlightResult } from "@/lib/flights/types";
+import type { FlightResult } from "@/lib/flights/types";
 import type { HotelRate } from "@/lib/hotels/types";
-import { legEndpoints } from "@/lib/flights/format";
 import { flightItineraryKey, isSameItinerary, isSameProduct } from "@/lib/flights/identity";
 import { itemFromFlight, itemFromHotel } from "./items";
 import type { Pax, QuoteActionV2, QuoteItem } from "./types";

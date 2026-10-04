@@ -5,7 +5,7 @@ import {
   providersWith,
   withReferenceFallback,
 } from "./registry";
-import type { FlightProvider, FlightResult, FlightSearchParams } from "../types";
+import type { FlightProvider, FlightSearchParams } from "../types";
 
 const dummyParams: FlightSearchParams = {
   origin: "EZE",
