@@ -15,15 +15,11 @@
  */
 
 import { NextResponse } from "next/server";
-import { agencyConfig, flightsProviders } from "@/lib/config";
+import { agencyConfig } from "@/lib/config";
 import { providerFriendlyError } from "@/lib/errors";
 import { aggregateSearcher } from "@/lib/flights/aggregate";
 import { buildEnvelope } from "@/lib/flights/envelope";
-import {
-  enabledFlightProviders,
-  flightProviderById,
-} from "@/lib/flights/providers/registry";
-import type { FlightProvider } from "@/lib/flights/types";
+import { resolveRequestedProviders } from "@/lib/flights/providers/registry";
 import { buildSearchCombos, runMultiSearch } from "@/lib/flights/multiSearch";
 import {
   dateIssueMessage,
@@ -69,19 +65,11 @@ export const POST = withRequest("flights", async (req, rc) => {
   const agency = agencyConfig();
   const params = multiParamsFromInput(parsed.data, agency);
 
-  // Proveedores solicitados (UI) o, si no vienen, la config del server. Se
-  // respeta EXACTAMENTE lo pedido: así la UI puede pedir solo Ignav (rápido) o
-  // solo las fuentes de referencia (lentas) en llamadas separadas, sin que una
-  // bloquee a la otra. Se ignoran ids desconocidos.
-  const requestedIds =
-    parsed.data.providers && parsed.data.providers.length
-      ? parsed.data.providers
-      : flightsProviders();
-  const idSet = new Set(requestedIds.map((s) => s.toLowerCase()));
-  let allProviders = [...idSet]
-    .map((id) => flightProviderById(id))
-    .filter((p): p is FlightProvider => Boolean(p));
-  if (allProviders.length === 0) allProviders = enabledFlightProviders();
+  // Proveedores solicitados (UI) o, si no vienen, la config del server. Se corren
+  // SOLO los que estén habilitados: así la UI puede pedir solo Ignav (rápido) o solo
+  // las fuentes de referencia (lentas) en llamadas separadas, pero el body no puede
+  // forzar una fuente apagada (ni una paga que el panel deshabilitó).
+  const allProviders = resolveRequestedProviders(parsed.data.providers);
 
   // Cuántas combinaciones se van a disparar: decide si incluir fuentes de referencia.
   const { planned } = buildSearchCombos(params);

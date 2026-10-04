@@ -600,12 +600,15 @@ export function useSearchController() {
   // Proveedores RESERVABLES habilitados (Ignav + LiteAPI si está activo). Se
   // resuelve del server (respeta el panel de configuración). Default: Ignav.
   const bookableProvidersRef = useRef<string[]>(["ignav"]);
+  // Ids habilitados en el server (null = todavía no se sabe: no se filtra).
+  const enabledProvidersRef = useRef<Set<string> | null>(null);
   useEffect(() => {
     fetch("/api/flights/providers", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { providers?: Array<{ id: string; bookable: boolean }> }) => {
         const ids = (d.providers ?? []).filter((p) => p.bookable).map((p) => p.id);
         if (ids.length) bookableProvidersRef.current = ids;
+        if (d.providers) enabledProvidersRef.current = new Set(d.providers.map((p) => p.id));
       })
       .catch(() => {});
   }, []);
@@ -805,7 +808,8 @@ export function useSearchController() {
           ...(v.useGflights ? ["gflights"] : []),
           ...(v.useItamx ? ["itamx"] : []),
           ...(v.useApify ? ["apify-gflights"] : []),
-        ];
+          // Una fuente tildada en el formulario pero apagada en /configuracion no se pide.
+        ].filter((id) => enabledProvidersRef.current?.has(id) ?? true);
         if (refProviders.length) {
           setRefLoading(true);
           postJson<MultiSearchResult>("/api/flights", { ...baseBody, providers: refProviders }, signal)

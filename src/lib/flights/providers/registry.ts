@@ -104,6 +104,22 @@ export function enabledFlightProviders(): FlightProvider[] {
   return applyGoogleFlightsHybrid(base).map(withAnnotations);
 }
 
+/**
+ * Proveedores que corre una búsqueda: los PEDIDOS que además estén HABILITADOS.
+ * - Sin pedido explícito: todos los habilitados.
+ * - Con pedido explícito: solo la intersección, aunque quede vacía. Un id apagado
+ *   o desconocido se ignora; no se cae a "todos" (eso re-correría fuentes pagas
+ *   que el llamador no pidió).
+ */
+export function resolveRequestedProviders(
+  requested: readonly string[] | undefined,
+  enabled: FlightProvider[] = enabledFlightProviders(),
+): FlightProvider[] {
+  if (!requested || requested.length === 0) return enabled;
+  const wanted = new Set(requested.map((s) => s.trim().toLowerCase()).filter(Boolean));
+  return enabled.filter((p) => wanted.has(p.id.toLowerCase()));
+}
+
 /** Solo los proveedores reservables habilitados (para cheapest/calendar). */
 export function bookableProviders(): FlightProvider[] {
   return enabledFlightProviders().filter((p) => p.bookable);

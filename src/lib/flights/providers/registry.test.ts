@@ -3,6 +3,7 @@ import {
   enabledFlightProviders,
   flightProviderById,
   providersWith,
+  resolveRequestedProviders,
   withReferenceFallback,
 } from "./registry";
 import type { FlightProvider, FlightSearchParams } from "../types";
@@ -96,5 +97,26 @@ describe("registry", () => {
     const results = await hybrid.search(dummyParams);
     expect(results).toHaveLength(1);
     expect(results[0].id).toBe("f-fb");
+  });
+});
+
+describe("resolveRequestedProviders (P4: el body no fuerza fuentes apagadas)", () => {
+  const p = (id: string, bookable = false) =>
+    ({ id, label: id, bookable, capabilities: {}, search: async () => [] }) as unknown as FlightProvider;
+  const enabled = [p("ignav", true), p("skiplagged"), p("travelpayouts")];
+
+  it("sin pedido explícito corre todos los habilitados", () => {
+    expect(resolveRequestedProviders(undefined, enabled).map((x) => x.id)).toEqual(["ignav", "skiplagged", "travelpayouts"]);
+    expect(resolveRequestedProviders([], enabled)).toHaveLength(3);
+  });
+
+  it("con pedido explícito corre solo la intersección con los habilitados", () => {
+    expect(resolveRequestedProviders(["ignav", "gflights"], enabled).map((x) => x.id)).toEqual(["ignav"]);
+    expect(resolveRequestedProviders([" SKIPLAGGED "], enabled).map((x) => x.id)).toEqual(["skiplagged"]);
+  });
+
+  it("si lo pedido está todo apagado, no corre nada (no cae a 'todos': re-correría fuentes pagas)", () => {
+    expect(resolveRequestedProviders(["gflights", "itamx"], enabled)).toEqual([]);
+    expect(resolveRequestedProviders(["no-existe"], enabled)).toEqual([]);
   });
 });
