@@ -18,6 +18,8 @@
 
 import { liteApiFlightsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { linkAbort, throwIfAborted } from "../searchContext";
+import type { SearchContext } from "../types";
 import { resolveFlightMarkupPercent } from "@/lib/pricing/markup";
 import { applyFlightPricing } from "../pricing";
 import type {
@@ -183,7 +185,8 @@ export const liteApiFlightsProvider: FlightProvider = {
     supportedNotEnabled: { nativeMatrix: true },
   },
 
-  async search(params: FlightSearchParams): Promise<FlightResult[]> {
+  async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+    throwIfAborted(ctx?.signal);
     const cfg = liteApiFlightsConfig();
     let mapped: FlightResult[];
     if (cfg.useMock) {
@@ -195,6 +198,7 @@ export const liteApiFlightsProvider: FlightProvider = {
       // La búsqueda de vuelos puede tardar varios segundos; timeout defensivo.
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 60_000);
+      const unlink = linkAbort(controller, ctx?.signal);
       let res: Response;
       try {
         res = await fetch(`${cfg.baseUrl}/flights/rates`, {
@@ -205,9 +209,11 @@ export const liteApiFlightsProvider: FlightProvider = {
           signal: controller.signal,
         });
       } catch {
+        throwIfAborted(ctx?.signal);
         throw new ApiError("network_error", "No se pudo conectar con LiteAPI.");
       } finally {
         clearTimeout(timer);
+        unlink();
       }
       if (!res.ok) {
         throw new ApiError(

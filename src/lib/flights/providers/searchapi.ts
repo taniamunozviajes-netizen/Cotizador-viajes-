@@ -18,6 +18,8 @@
 
 import { searchApiConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { linkAbort, throwIfAborted } from "../searchContext";
+import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import type {
   FlightLeg,
@@ -203,7 +205,8 @@ export const searchApiProvider: FlightProvider = {
     costPerCallUsd: 0.001,
   },
 
-  async search(params: FlightSearchParams): Promise<FlightResult[]> {
+  async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+    throwIfAborted(ctx?.signal);
     const cfg = searchApiConfig();
     let mapped: FlightResult[];
     if (cfg.useMock) {
@@ -214,6 +217,7 @@ export const searchApiProvider: FlightProvider = {
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 20_000);
+      const unlink = linkAbort(controller, ctx?.signal);
       let res: Response;
       try {
         res = await fetch(buildSearchApiUrl(params, cfg.baseUrl, cfg.key), {
@@ -222,9 +226,11 @@ export const searchApiProvider: FlightProvider = {
           signal: controller.signal,
         });
       } catch {
+        throwIfAborted(ctx?.signal);
         throw new ApiError("network_error", "No se pudo conectar con SearchApi.");
       } finally {
         clearTimeout(timer);
+        unlink();
       }
       if (!res.ok) {
         throw new ApiError(

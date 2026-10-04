@@ -8,7 +8,7 @@
 import { resolveFlightMarkupPercent } from "@/lib/pricing/markup";
 import { ignavClient } from "../client";
 import { applyFlightPricing } from "../pricing";
-import type { BookingOption, FlightProvider, FlightSearchParams } from "../types";
+import type { BookingOption, FlightProvider, FlightSearchParams, SearchContext } from "../types";
 
 export const ignavProvider: FlightProvider = {
   id: "ignav",
@@ -23,8 +23,8 @@ export const ignavProvider: FlightProvider = {
     verifyPrice: true,
   },
 
-  async search(params: FlightSearchParams) {
-    const results = await ignavClient.search(params);
+  async search(params: FlightSearchParams, ctx?: SearchContext) {
+    const results = await ignavClient.search(params, ctx);
     return applyFlightPricing(results, true, resolveFlightMarkupPercent());
   },
 

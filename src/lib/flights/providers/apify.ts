@@ -13,6 +13,8 @@
 
 import { apifyConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { throwIfAborted } from "../searchContext";
+import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import type {
   FlightLeg,
@@ -222,7 +224,8 @@ export const apifyGoogleFlightsProvider: FlightProvider = {
     costPerCallUsd: 0.001,
   },
 
-  async search(params: FlightSearchParams): Promise<FlightResult[]> {
+  async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+    throwIfAborted(ctx?.signal);
     const cfg = apifyConfig();
     let mapped: FlightResult[];
     if (cfg.useMock) {
@@ -239,8 +242,10 @@ export const apifyGoogleFlightsProvider: FlightProvider = {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(buildInput(params)),
           cache: "no-store",
+          signal: ctx?.signal,
         });
       } catch {
+        throwIfAborted(ctx?.signal);
         throw new ApiError("network_error", "No se pudo conectar con Apify.");
       }
       if (!res.ok) {

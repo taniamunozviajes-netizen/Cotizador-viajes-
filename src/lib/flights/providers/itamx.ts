@@ -17,6 +17,8 @@
 
 import { itamxConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { linkAbort, throwIfAborted } from "../searchContext";
+import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import { resolveSalesCity } from "../pos";
 import type {
@@ -143,7 +145,8 @@ export const itamxProvider: FlightProvider = {
     costPerCallUsd: 0,
   },
 
-  async search(params: FlightSearchParams): Promise<FlightResult[]> {
+  async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+    throwIfAborted(ctx?.signal);
     const cfg = itamxConfig();
     let mapped: FlightResult[];
     if (cfg.useMock) {
@@ -153,6 +156,7 @@ export const itamxProvider: FlightProvider = {
       // colgado no bloquee la búsqueda combinada (el agregador tolera el fallo).
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 80_000);
+      const unlink = linkAbort(controller, ctx?.signal);
       // POS unificado: override manual (env/panel) o, si no, derivado del market
       // del selector de región. Sin esto ITA cotizaba en POS local (más caro).
       const salesCity = resolveSalesCity(cfg.salesCity, params.market);
@@ -166,9 +170,11 @@ export const itamxProvider: FlightProvider = {
           signal: controller.signal,
         });
       } catch {
+        throwIfAborted(ctx?.signal);
         throw new ApiError("sidecar_unreachable", "No se pudo conectar con el sidecar de itamx.");
       } finally {
         clearTimeout(timer);
+        unlink();
       }
       if (!res.ok) {
         throw new ApiError("itamx_error", `El sidecar de itamx respondió ${res.status}`, res.status);

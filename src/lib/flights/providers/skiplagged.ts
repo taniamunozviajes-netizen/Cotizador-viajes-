@@ -34,6 +34,8 @@
 
 import { skiplaggedConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { throwIfAborted } from "../searchContext";
+import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import { httpJson } from "./kit/httpJson";
 import type {
@@ -239,7 +241,8 @@ export const skiplaggedProvider: FlightProvider = {
     costPerCallUsd: 0,
   },
 
-  async search(params: FlightSearchParams): Promise<FlightResult[]> {
+  async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+    throwIfAborted(ctx?.signal);
     const cfg = skiplaggedConfig();
     if (cfg.useMock) return applyFlightPricing(mockSkiplagged(params), false, 0);
 
@@ -248,6 +251,7 @@ export const skiplaggedProvider: FlightProvider = {
       raw = await httpJson<unknown>(buildSkiplaggedUrl(params, cfg.baseUrl), {
         method: "GET",
         timeoutMs: cfg.timeoutMs,
+        signal: ctx?.signal,
         // Sin este UA la API responde 403: es un endpoint pensado para su web.
         headers: { "User-Agent": BROWSER_UA, Accept: "application/json" },
       });

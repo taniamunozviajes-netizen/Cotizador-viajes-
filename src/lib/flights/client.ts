@@ -19,6 +19,8 @@
 
 import { ignavConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { throwIfAborted } from "./searchContext";
+import type { SearchContext } from "./types";
 import { mockBookingLinks, mockFlightSearch } from "./mock";
 import type {
   BaggageAllowance,
@@ -153,7 +155,8 @@ function buildRequestBody(params: FlightSearchParams): Record<string, unknown> {
 }
 
 export const ignavClient: FlightsClient = {
-  async search(params: FlightSearchParams): Promise<FlightResult[]> {
+  async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+    throwIfAborted(ctx?.signal);
     const cfg = ignavConfig();
     if (cfg.useMock) return mockFlightSearch(params);
     if (!cfg.apiKey)
@@ -168,8 +171,10 @@ export const ignavClient: FlightsClient = {
         headers: authHeaders(cfg.apiKey),
         body: JSON.stringify(buildRequestBody(params)),
         cache: "no-store",
+        signal: ctx?.signal,
       });
     } catch {
+      throwIfAborted(ctx?.signal);
       throw new ApiError("network_error", "No se pudo conectar con Ignav.");
     }
     if (!res.ok)

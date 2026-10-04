@@ -5,7 +5,13 @@
 
 import { flightsProviders, searchApiConfig } from "@/lib/config";
 import { withAnnotations } from "../annotate";
-import type { FlightCapabilities, FlightProvider, FlightResult, FlightSearchParams } from "../types";
+import type {
+  FlightCapabilities,
+  FlightProvider,
+  FlightResult,
+  FlightSearchParams,
+  SearchContext,
+} from "../types";
 import { ignavProvider } from "./ignav";
 import { itamxProvider } from "./itamx";
 import { apifyGoogleFlightsProvider } from "./apify";
@@ -15,16 +21,18 @@ import { liteApiFlightsProvider } from "./liteapi";
 import { travelpayoutsProvider } from "./travelpayouts";
 import { skiplaggedProvider } from "./skiplagged";
 import { log } from "@/lib/log";
+import { isCallerAbort, withCallLog } from "../searchContext";
 
+// Cada hoja se envuelve UNA vez con el log por llamada (provider.call).
 const ALL: Record<string, FlightProvider> = {
-  ignav: ignavProvider,
-  liteapi: liteApiFlightsProvider,
-  itamx: itamxProvider,
-  gflights: gflightsProvider,
-  searchapi: searchApiProvider,
-  "apify-gflights": apifyGoogleFlightsProvider,
-  travelpayouts: travelpayoutsProvider,
-  skiplagged: skiplaggedProvider,
+  ignav: withCallLog(ignavProvider),
+  liteapi: withCallLog(liteApiFlightsProvider),
+  itamx: withCallLog(itamxProvider),
+  gflights: withCallLog(gflightsProvider),
+  searchapi: withCallLog(searchApiProvider),
+  "apify-gflights": withCallLog(apifyGoogleFlightsProvider),
+  travelpayouts: withCallLog(travelpayoutsProvider),
+  skiplagged: withCallLog(skiplaggedProvider),
 };
 
 /** Devuelve un proveedor por id (o undefined si no existe), con anotación central. */
@@ -46,16 +54,19 @@ export function withReferenceFallback(
 ): FlightProvider {
   return {
     ...primary,
-    async search(params: FlightSearchParams): Promise<FlightResult[]> {
+    async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
       try {
-        const res = await primary.search(params);
+        const res = await primary.search(params, ctx);
         if (res.length > 0) return res;
       } catch (err) {
+        // Cancelado por el llamador: no se consulta el fallback.
+        if (isCallerAbort(err, ctx?.signal)) throw err;
         log.warn("provider.fallback", { provider: primary.id, op: "search", status: "primary_failed", error: err });
       }
       try {
-        return await fallback.search(params);
+        return await fallback.search(params, ctx);
       } catch (err) {
+        if (isCallerAbort(err, ctx?.signal)) throw err;
         log.warn("provider.fallback", { provider: fallback.id, op: "search", status: "fallback_failed", error: err });
         return [];
       }
@@ -80,7 +91,7 @@ function searchApiUsable(): boolean {
 function applyGoogleFlightsHybrid(providers: FlightProvider[]): FlightProvider[] {
   if (!searchApiUsable()) return providers;
   return providers.map((p) =>
-    p.id === "gflights" ? withReferenceFallback(p, searchApiProvider) : p,
+    p.id === "gflights" ? withReferenceFallback(p, ALL.searchapi) : p,
   );
 }
 

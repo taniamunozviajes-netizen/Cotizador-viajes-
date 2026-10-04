@@ -15,7 +15,7 @@
 import { getFxTable, convertToUsd, type FxTable } from "@/lib/pricing/fx";
 import { createProvenance, type PriceProvenance } from "./provenance";
 import { priceHistoryStore } from "./priceHistory";
-import type { FlightProvider, FlightResult, FlightSearchParams } from "./types";
+import type { FlightProvider, FlightResult, FlightSearchParams, SearchContext } from "./types";
 
 /**
  * Anota UN resultado con procedencia + USD. PURO (recibe `bookable`, `table`,
@@ -74,10 +74,10 @@ export function annotateResult(
 export function withAnnotations(provider: FlightProvider): FlightProvider {
   return {
     ...provider,
-    async search(params: FlightSearchParams): Promise<FlightResult[]> {
+    async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
       const table = getFxTable();
       const now = Date.now();
-      const results = await provider.search(params);
+      const results = await provider.search(params, ctx);
       const annotated = results.map((r) =>
         annotateResult(r, provider.bookable, table, now, params),
       );

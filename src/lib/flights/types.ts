@@ -154,8 +154,19 @@ export interface BookingOption {
 }
 
 /** Interfaz del cliente de vuelos, para poder mockearlo en tests. */
+/**
+ * Contexto opcional de una búsqueda: cancelación y correlación de logs. No forma
+ * parte de la clave de cache.
+ */
+export interface SearchContext {
+  /** Se aborta cuando el cliente cancela o se desconecta. */
+  signal?: AbortSignal;
+  /** Id de la request HTTP que originó la búsqueda. */
+  requestId?: string;
+}
+
 export interface FlightsClient {
-  search(params: FlightSearchParams): Promise<FlightResult[]>;
+  search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]>;
   /** Devuelve las opciones de reserva (links) para un itinerario, por ignavId. */
   getBookingLinks(ignavId: string): Promise<BookingOption[]>;
 }
@@ -221,7 +232,7 @@ export interface FlightProvider {
   bookable: boolean;
   /** Qué sabe hacer para el descubrimiento de fechas (contrato de capacidades). */
   capabilities: FlightCapabilities;
-  search(params: FlightSearchParams): Promise<FlightResult[]>;
+  search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]>;
   /**
    * Opcional: resuelve las opciones de reserva de un itinerario.
    * - Ignav (reservable): usa solo `ref` (ignavId).

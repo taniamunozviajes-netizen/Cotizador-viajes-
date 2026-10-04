@@ -16,6 +16,8 @@
 
 import { travelpayoutsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { linkAbort, throwIfAborted } from "../searchContext";
+import type { SearchContext } from "../types";
 import { shiftDate } from "../cheapest";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
 import type { FlightProvider, FlightResult, FlightSearchParams } from "../types";
@@ -79,6 +81,7 @@ async function fetchMonth(
   params: FlightSearchParams,
   month: string,
   cfg: ReturnType<typeof travelpayoutsConfig>,
+  signal?: AbortSignal,
 ): Promise<Record<string, TpEntry>> {
   const q = new URLSearchParams({
     origin: params.origin,
@@ -90,6 +93,7 @@ async function fetchMonth(
   });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
+  const unlink = linkAbort(controller, signal);
   let res: Response;
   try {
     res = await fetch(`${cfg.baseUrl}/v1/prices/calendar?${q.toString()}`, {
@@ -98,9 +102,11 @@ async function fetchMonth(
       signal: controller.signal,
     });
   } catch {
+    throwIfAborted(signal);
     throw new ApiError("network_error", "No se pudo conectar con Travelpayouts.");
   } finally {
     clearTimeout(timer);
+    unlink();
   }
   if (!res.ok) {
     throw new ApiError(
@@ -121,7 +127,9 @@ async function fetchMonth(
 export async function travelpayoutsCalendar(
   params: FlightSearchParams,
   days: number,
+  signal?: AbortSignal,
 ): Promise<FlightCalendarResult> {
+  throwIfAborted(signal);
   const cfg = travelpayoutsConfig();
   if (!cfg.useMock && !cfg.token) {
     throw new ApiError("invalid_api_key", "Falta configurar TRAVELPAYOUTS_TOKEN en el server.");
@@ -191,8 +199,8 @@ export const travelpayoutsProvider: FlightProvider = {
     separatesCurrencyFromMarket: true,
     preferenceOrder: 6,
   },
-  async search(params: FlightSearchParams): Promise<FlightResult[]> {
-    const cal = await travelpayoutsCalendar(params, 1);
+  async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+    const cal = await travelpayoutsCalendar(params, 1, ctx?.signal);
     const first = cal.days[0]?.result;
     return first ? [first] : [];
   },

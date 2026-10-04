@@ -18,7 +18,7 @@ import type { FlightSearcher } from "./cheapest";
 import type { FlightCalendarResult } from "./calendar";
 import type { FlightMatrixResult } from "./matrix";
 import type { DiscoveryGrid } from "./discovery";
-import type { FlightProvider, FlightSearchParams } from "./types";
+import type { FlightProvider, FlightSearchParams, SearchContext } from "./types";
 
 /**
  * Envuelve un provider como searcher cacheado con anotaciones centrales garantizadas.
@@ -32,9 +32,9 @@ import type { FlightProvider, FlightSearchParams } from "./types";
 export function cachedSearcher(provider: FlightProvider, ttlMs: number): FlightSearcher {
   const annotated = withAnnotations(provider);
   return {
-    search(params: FlightSearchParams) {
+    search(params: FlightSearchParams, ctx?: SearchContext) {
       return cachedPersistent(`${provider.id}|${flightCacheKey(params)}`, ttlMs, () =>
-        annotated.search(params),
+        annotated.search(params, ctx),
       );
     },
   };
