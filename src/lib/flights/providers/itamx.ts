@@ -17,58 +17,19 @@
 
 import { itamxConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { normalizeLeg } from "./kit/normalize";
 import { sidecarJson } from "./kit/sidecarJson";
 import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import { resolveSalesCity } from "../pos";
 import type {
-  FlightLeg,
   FlightProvider,
   FlightResult,
   FlightSearchParams,
-  FlightSegment,
 } from "../types";
 import { mockItamxSearch } from "./itamxMock";
 import { buildGoogleFlightsUrl } from "./gflights";
-
-function num(v: unknown): number | undefined {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
-}
-
-function normalizeSegment(s: Record<string, unknown>): FlightSegment {
-  return {
-    from: String(s.from ?? s.origin ?? s.departure_airport ?? ""),
-    to: String(s.to ?? s.destination ?? s.arrival_airport ?? ""),
-    departsAt: String(s.departsAt ?? s.departure ?? s.departure_time ?? ""),
-    arrivesAt: String(s.arrivesAt ?? s.arrival ?? s.arrival_time ?? ""),
-    carrier: String(s.carrier ?? s.marketing_carrier ?? s.airline ?? ""),
-    operatingCarrier: s.operatingCarrier
-      ? String(s.operatingCarrier)
-      : s.operating_carrier
-        ? String(s.operating_carrier)
-        : undefined,
-    flightNumber: s.flightNumber != null ? String(s.flightNumber) : s.flight_number != null ? String(s.flight_number) : undefined,
-    aircraft: s.aircraft ? String(s.aircraft) : undefined,
-    durationMinutes: num(s.durationMinutes ?? s.duration_minutes ?? s.duration),
-  };
-}
-
-function normalizeLeg(raw: unknown): FlightLeg | null {
-  const leg = raw as Record<string, unknown> | null | undefined;
-  if (!leg || !Array.isArray(leg.segments)) return null;
-  const segments = (leg.segments as Array<Record<string, unknown>>).map(normalizeSegment);
-  if (segments.length === 0) return null;
-  return {
-    carrier: String(leg.carrier ?? segments[0]?.carrier ?? "—"),
-    durationMinutes: num(leg.durationMinutes ?? leg.duration_minutes) ?? null,
-    // itamx entrega un solo segmento por tramo con el nº de escalas a nivel tramo;
-    // si no viene, se deriva de la cantidad de segmentos.
-    stops: typeof leg.stops === "number" ? leg.stops : Math.max(0, segments.length - 1),
-    segments,
-  };
-}
 
 /**
  * Normaliza la respuesta del sidecar de itamx a FlightResult[] (provider="itamx",

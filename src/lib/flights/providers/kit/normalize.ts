@@ -49,7 +49,8 @@ export function normalizeLeg(raw: unknown): FlightLeg | null {
   if (!leg || !Array.isArray(leg.segments)) return null;
   const segments = (leg.segments as Array<Record<string, unknown>>)
     .map(normalizeSegment)
-    .filter((s) => s.from && s.to && s.departsAt);
+    // Un segmento sin aeropuertos no sirve; el horario puede faltar en fuentes pobres.
+    .filter((s) => s.from && s.to);
 
   if (segments.length === 0) return null;
 
