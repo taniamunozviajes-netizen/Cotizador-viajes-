@@ -89,7 +89,9 @@ export async function tryDateSource<T>(a: SourceAttempt<T>): Promise<T | null> {
   try {
     const v = await withTimeout(a.run, timeout);
     const ok = a.hasData(v);
-    recordProviderCall(a.id, ok ? "ok" : "empty", Date.now() - started);
+    recordProviderCall(a.id, ok ? "ok" : "empty", Date.now() - started, null, undefined, {
+      emptyOpensCircuit: !a.bookable,
+    });
     return ok ? v : null;
   } catch (err) {
     recordProviderCall(a.id, statusFromError(err), Date.now() - started, errorMessage(err));

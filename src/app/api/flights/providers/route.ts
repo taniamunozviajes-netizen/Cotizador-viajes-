@@ -12,13 +12,20 @@ import { providerMetric } from "@/lib/flights/metrics";
 import { withRequest } from "@/lib/requestContext";
 
 export const GET = withRequest("flights/providers", async () => {
-  const providers = enabledFlightProviders().map((p) => ({
-    id: p.id,
-    label: p.label,
-    bookable: p.bookable,
-    capabilities: p.capabilities,
-    resolvesBookingLinks: typeof p.getBookingLinks === "function",
-    metrics: providerMetric(p.id),
-  }));
+  const providers = enabledFlightProviders().map((p) => {
+    const metrics = providerMetric(p.id);
+    const cost = p.capabilities.costPerCallUsd;
+    return {
+      id: p.id,
+      label: p.label,
+      bookable: p.bookable,
+      capabilities: p.capabilities,
+      resolvesBookingLinks: typeof p.getBookingLinks === "function",
+      metrics,
+      // Gasto estimado desde que arrancó el server: llamadas reales × costo declarado.
+      // null = la fuente no declara costo (no se inventa).
+      estimatedSpendUsd: cost == null ? null : Math.round(metrics.calls * cost * 1000) / 1000,
+    };
+  });
   return NextResponse.json({ providers });
 });

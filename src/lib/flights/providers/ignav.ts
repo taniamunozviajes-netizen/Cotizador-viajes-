@@ -21,6 +21,7 @@ export const ignavProvider: FlightProvider = {
     reservableSearch: true,
     bookingLinks: true,
     verifyPrice: true,
+    costPerCallUsd: 0.002,
   },
 
   async search(params: FlightSearchParams, ctx?: SearchContext) {

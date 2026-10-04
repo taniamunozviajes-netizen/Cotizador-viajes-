@@ -36,6 +36,24 @@ interface ProviderMetric {
   consecutiveFailures: number;
   consecutiveEmpty: number;
   circuitOpenUntil: number | null;
+  /** Última falla REAL (no se borra con el siguiente ok): para diagnosticar. */
+  lastFailure: ProviderFailure | null;
+}
+
+export interface ProviderFailure {
+  status: ProviderStatus;
+  error: string | null;
+  /** Epoch ms. */
+  at: number;
+}
+
+export interface RecordOptions {
+  /**
+   * ¿Una racha de respuestas vacías abre el circuito? Default true (fuentes de
+   * referencia: vacío suele ser bloqueo anti-bot). En una fuente RESERVABLE se pasa
+   * false: una ruta que de verdad no tiene vuelos no debe apagar a Ignav 60 s.
+   */
+  emptyOpensCircuit?: boolean;
 }
 
 /** Fallos consecutivos antes de abrir el circuito. */
@@ -67,6 +85,7 @@ function blank(): ProviderMetric {
     consecutiveFailures: 0,
     consecutiveEmpty: 0,
     circuitOpenUntil: null,
+    lastFailure: null,
   };
 }
 
@@ -89,6 +108,7 @@ export function recordProviderCall(
   latencyMs: number | null,
   error?: string | null,
   now: number = Date.now(),
+  options: RecordOptions = {},
 ): void {
   const m = entry(id);
   m.lastStatus = status;
@@ -107,7 +127,7 @@ export function recordProviderCall(
     m.ok += 1;
     m.consecutiveFailures = 0;
     m.consecutiveEmpty += 1;
-    if (m.consecutiveEmpty >= EMPTY_THRESHOLD) {
+    if (options.emptyOpensCircuit !== false && m.consecutiveEmpty >= EMPTY_THRESHOLD) {
       m.circuitOpenUntil = now + CIRCUIT_COOLDOWN_MS;
     }
   } else if (status === "ok") {
@@ -117,6 +137,7 @@ export function recordProviderCall(
     m.circuitOpenUntil = null;
   } else {
     m.failed += 1;
+    m.lastFailure = { status, error: error ?? null, at: now };
     m.consecutiveEmpty = 0;
     m.consecutiveFailures += 1;
     if (m.consecutiveFailures >= FAILURE_THRESHOLD) {
@@ -143,6 +164,8 @@ export interface ProviderMetricView {
   lastStatus: ProviderStatus | null;
   lastError: string | null;
   lastUsedAt: number | null;
+  /** Última falla real, aunque después haya habido llamadas exitosas. */
+  lastFailure: ProviderFailure | null;
   circuitOpen: boolean;
   /** ms hasta que el circuito se cierre (0 si está cerrado). */
   circuitCooldownMs: number;
@@ -172,6 +195,7 @@ export function providerMetric(id: string, now: number = Date.now()): ProviderMe
     lastStatus: m.lastStatus,
     lastError: m.lastError,
     lastUsedAt: m.lastUsedAt,
+    lastFailure: m.lastFailure,
     circuitOpen,
     circuitCooldownMs: circuitOpen ? (m.circuitOpenUntil as number) - now : 0,
     health: healthOf(m, circuitOpen),

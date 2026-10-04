@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CIRCUIT_COOLDOWN_MS,
+  EMPTY_THRESHOLD,
   FAILURE_THRESHOLD,
   isCircuitOpen,
   providerMetric,
@@ -79,5 +80,42 @@ describe("metrics — circuit breaker", () => {
     const m = providerMetric("gflights", t + 5);
     expect(m.health).toBe("red");
     expect(m.circuitCooldownMs).toBeGreaterThan(0);
+  });
+});
+
+describe("breaker — vacíos y última falla (F2)", () => {
+  beforeEach(() => resetMetrics());
+
+  it("en un reservable, una racha de vacíos NO abre el circuito", () => {
+    for (let i = 0; i < EMPTY_THRESHOLD + 3; i++) {
+      recordProviderCall("ignav", "empty", 100, null, 1000 + i, { emptyOpensCircuit: false });
+    }
+    expect(isCircuitOpen("ignav", 2000)).toBe(false);
+    expect(providerMetric("ignav", 2000).health).toBe("green");
+  });
+
+  it("en una fuente de referencia, los vacíos siguen abriendo el circuito (default)", () => {
+    for (let i = 0; i < EMPTY_THRESHOLD; i++) recordProviderCall("gflights", "empty", 100, null, 1000 + i);
+    expect(isCircuitOpen("gflights", 2000)).toBe(true);
+  });
+
+  it("los fallos reales abren el circuito de un reservable igual que antes", () => {
+    for (let i = 0; i < FAILURE_THRESHOLD; i++) {
+      recordProviderCall("ignav", "error", 100, "boom", 1000 + i, { emptyOpensCircuit: false });
+    }
+    expect(isCircuitOpen("ignav", 2000)).toBe(true);
+  });
+
+  it("la última falla real queda visible aunque después haya llamadas exitosas", () => {
+    recordProviderCall("ignav", "timeout", 28_000, "timeout", 5000);
+    recordProviderCall("ignav", "ok", 900, null, 6000);
+    const view = providerMetric("ignav", 7000);
+    expect(view.lastError).toBeNull(); // el campo viejo se limpia con el ok
+    expect(view.lastFailure).toEqual({ status: "timeout", error: "timeout", at: 5000 });
+  });
+
+  it("sin fallas, lastFailure es null", () => {
+    recordProviderCall("ignav", "ok", 900, null, 6000);
+    expect(providerMetric("ignav", 7000).lastFailure).toBeNull();
   });
 });

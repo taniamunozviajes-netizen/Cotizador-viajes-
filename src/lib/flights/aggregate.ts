@@ -144,6 +144,10 @@ export function aggregateSearcher(
                 p.id,
                 results.length > 0 ? "ok" : "empty",
                 Date.now() - started,
+                null,
+                undefined,
+                // Reservable: "sin vuelos" es una respuesta válida, no un síntoma de bloqueo.
+                { emptyOpensCircuit: !p.bookable },
               );
               return results;
             } catch (err) {

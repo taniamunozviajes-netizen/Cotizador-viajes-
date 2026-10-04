@@ -26,6 +26,7 @@ interface Metrics {
   successRate: number | null;
   lastStatus: string | null;
   lastError: string | null;
+  lastFailure: { status: string; error: string | null; at: number } | null;
   calls: number;
   circuitOpen: boolean;
 }
@@ -35,6 +36,7 @@ interface ProviderInfo {
   bookable: boolean;
   resolvesBookingLinks: boolean;
   metrics: Metrics;
+  estimatedSpendUsd: number | null;
 }
 interface Effective {
   flightsProviders: string[];
@@ -44,6 +46,21 @@ interface Effective {
   defaultCurrency: string;
   cacheTtlMinutes: number;
   itamxSalesCity: string;
+}
+
+const FAILURE_LABEL: Record<string, string> = {
+  timeout: "tardó demasiado",
+  rate_limited: "límite de consultas",
+  error: "error",
+};
+
+/** "hace 3 min" a partir de un epoch ms. */
+function agoLabel(at: number): string {
+  const min = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  if (min < 1) return "recién";
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} d`;
 }
 
 async function getJson<T>(url: string): Promise<T> {
@@ -255,7 +272,17 @@ export default function ConfiguracionPage() {
                       <span className="metric">
                         Llamadas: <strong>{m?.calls ?? 0}</strong>
                       </span>
-                      {m?.lastError && <span className="metric warn">Últ. error: {m.lastError}</span>}
+                      {p?.estimatedSpendUsd != null && (
+                        <span className="metric" title="Llamadas reales × costo estimado por llamada, desde que arrancó el server">
+                          Gasto estimado: <strong>US$ {p.estimatedSpendUsd.toFixed(3)}</strong>
+                        </span>
+                      )}
+                      {m?.lastFailure && (
+                        <span className="metric warn">
+                          Últ. falla ({agoLabel(m.lastFailure.at)}): {FAILURE_LABEL[m.lastFailure.status] ?? m.lastFailure.status}
+                          {m.lastFailure.error ? ` — ${m.lastFailure.error}` : ""}
+                        </span>
+                      )}
                     </div>
                   )}
 
