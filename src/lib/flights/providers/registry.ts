@@ -22,6 +22,11 @@ import { travelpayoutsProvider } from "./travelpayouts";
 import { skiplaggedProvider } from "./skiplagged";
 import { log } from "@/lib/log";
 import { isCallerAbort, withCallLog } from "../searchContext";
+import { moduleFromProvider, type FlightOps, type ProviderModule } from "./kit/module";
+import { itamxCalendar, itamxDurationSweep } from "./itamxCalendar";
+import { gflightsCalendar } from "./gflightsCalendar";
+import { gflightsDurationSweep } from "./gflightsMatrix";
+import { travelpayoutsCalendar } from "./travelpayouts";
 
 // Cada hoja se envuelve UNA vez con el log por llamada (provider.call).
 const ALL: Record<string, FlightProvider> = {
@@ -118,6 +123,32 @@ export function resolveRequestedProviders(
   if (!requested || requested.length === 0) return enabled;
   const wanted = new Set(requested.map((s) => s.trim().toLowerCase()).filter(Boolean));
   return enabled.filter((p) => wanted.has(p.id.toLowerCase()));
+}
+
+/**
+ * Operaciones de fecha que hoy viven en funciones sueltas, por proveedor. Es el
+ * único lugar que sabe "quién sabe hacer qué" además de buscar: el motor de fechas
+ * las pide por operación (`providersWith(flightModules(), "durationGrid")`).
+ */
+const EXTRA_OPS: Record<string, Partial<Omit<FlightOps, "search">>> = {
+  itamx: {
+    durationGrid: (params, axes, ctx) =>
+      itamxDurationSweep(params, axes.startDate, axes.windowDays, axes.nights, ctx?.signal),
+    priceCalendar: (params, days) => itamxCalendar(params, days),
+  },
+  gflights: {
+    durationGrid: (params, axes) =>
+      gflightsDurationSweep(params, axes.startDate, axes.windowDays, axes.nights),
+    priceCalendar: (params, days) => gflightsCalendar(params, days),
+  },
+  travelpayouts: {
+    priceCalendar: (params, days, ctx) => travelpayoutsCalendar(params, days, ctx?.signal),
+  },
+};
+
+/** Proveedores habilitados como `ProviderModule` (contrato por operaciones). */
+export function flightModules(): ProviderModule[] {
+  return enabledFlightProviders().map((p) => moduleFromProvider(p, EXTRA_OPS[p.id]));
 }
 
 /** Solo los proveedores reservables habilitados (para cheapest/calendar). */
