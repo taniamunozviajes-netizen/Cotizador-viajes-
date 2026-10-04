@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { annotateResult } from "./annotate";
+import { describe, expect, it, vi } from "vitest";
+import { annotateResult, isAnnotated, withAnnotations } from "./annotate";
+import { cachedSearcher } from "./dateSources";
+import { priceHistoryStore } from "./priceHistory";
 import type { FxTable } from "@/lib/pricing/fx";
-import type { FlightResult } from "./types";
+import type { FlightProvider, FlightResult, FlightSearchParams } from "./types";
 
 const NOW = Date.parse("2026-08-30T00:00:00.000Z");
 const table: FxTable = {
@@ -70,5 +72,74 @@ describe("annotateResult", () => {
     expect(r.provenance?.usd.amount).toBe(1200);
     expect(r.provenance?.kind).toBe("sellable");
     expect(r.provenance?.confidence).toBe("confirmed");
+  });
+});
+
+describe("withAnnotations — idempotente", () => {
+  const params = {
+    origin: "EZE",
+    destination: "MAD",
+    departureDate: "2030-01-10",
+    adults: 1,
+    children: 0,
+    infantsInSeat: 0,
+    infantsOnLap: 0,
+    cabinClass: "economy",
+    maxStops: null,
+    maxPrice: null,
+    market: "US",
+    currency: "USD",
+  } as FlightSearchParams;
+
+  const leaf = (): FlightProvider =>
+    ({
+      id: "idem",
+      label: "Idem",
+      bookable: true,
+      capabilities: { priceCalendar: false, nativeMatrix: false, reservableSearch: true },
+      search: async () => [
+        {
+          id: "x1",
+          provider: "idem",
+          price: 500,
+          currency: "USD",
+          outbound: {
+            carrier: "AA",
+            durationMinutes: 600,
+            stops: 0,
+            segments: [{ from: "EZE", to: "MAD", departsAt: "2030-01-10T10:00:00", arrivesAt: "2030-01-10T22:00:00", carrier: "AA" }],
+          },
+        } as unknown as FlightResult,
+      ],
+    }) as unknown as FlightProvider;
+
+  it("anotar dos veces devuelve el mismo provider", () => {
+    const once = withAnnotations(leaf());
+    expect(isAnnotated(once)).toBe(true);
+    expect(withAnnotations(once)).toBe(once);
+    expect(isAnnotated(leaf())).toBe(false);
+  });
+
+  it("una búsqueda registra sus observaciones UNA sola vez aunque se anote dos veces", async () => {
+    const spy = vi.spyOn(priceHistoryStore, "recordFlights").mockImplementation(() => {});
+    try {
+      const twice = withAnnotations(withAnnotations(leaf()));
+      const out = await twice.search(params);
+      expect(out).toHaveLength(1);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("cachedSearcher sobre un provider ya anotado no vuelve a anotar", async () => {
+    const spy = vi.spyOn(priceHistoryStore, "recordFlights").mockImplementation(() => {});
+    try {
+      const searcher = cachedSearcher(withAnnotations({ ...leaf(), id: `idem-${Date.now()}` }), 1000);
+      await searcher.search(params);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

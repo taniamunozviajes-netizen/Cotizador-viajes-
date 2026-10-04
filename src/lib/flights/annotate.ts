@@ -67,12 +67,23 @@ export function annotateResult(
   };
 }
 
+/** Marca de "este provider ya anota sus resultados". */
+const ANNOTATED = Symbol.for("cotizador.flights.annotated");
+
+/** true si el provider ya está envuelto con `withAnnotations`. */
+export function isAnnotated(provider: FlightProvider): boolean {
+  return (provider as unknown as Record<symbol, unknown>)[ANNOTATED] === true;
+}
+
 /**
  * Decora un proveedor para que anote TODOS sus resultados. Preserva
  * id/label/bookable/capabilities/getBookingLinks; solo envuelve `search`.
  */
 export function withAnnotations(provider: FlightProvider): FlightProvider {
-  return {
+  // Idempotente: anotar dos veces registraba cada observación dos veces en el
+  // histórico de precios (y sesgaba los percentiles de "¿es buen precio?").
+  if (isAnnotated(provider)) return provider;
+  const wrapped: FlightProvider = {
     ...provider,
     async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
       const table = getFxTable();
@@ -89,4 +100,5 @@ export function withAnnotations(provider: FlightProvider): FlightProvider {
       ? (ref: string, ctx?: FlightSearchParams) => provider.getBookingLinks!(ref, ctx)
       : undefined,
   };
+  return Object.assign(wrapped, { [ANNOTATED]: true });
 }
