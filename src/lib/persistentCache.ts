@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { cacheGet, cacheSet, cacheClear } from "./cache";
+import { cachedEntry, cacheClear, effectiveTtl } from "./cache";
 import { dataPath } from "@/lib/dataDir";
 
 interface DiskEntry<T> {
@@ -57,6 +57,49 @@ function writeDisk<T>(dir: string, key: string, value: T, expiresAt: number): vo
   }
 }
 
+/** Antigüedad máxima de un archivo de cache (los TTL reales son de minutos u horas). */
+export const SWEEP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Borra del disco los archivos de cache viejos. Antes solo se borraban al leerlos,
+ * así que una búsqueda que nunca se repetía quedaba en disco para siempre.
+ * Usa la fecha de modificación (no abre los archivos). Devuelve cuántos borró.
+ */
+export function sweepPersistentCache(
+  dir: string = DEFAULT_DIR,
+  maxAgeMs: number = SWEEP_MAX_AGE_MS,
+  now: number = Date.now(),
+): number {
+  let removed = 0;
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith(".json")) continue;
+      const file = path.join(dir, name);
+      try {
+        if (now - fs.statSync(file).mtimeMs > maxAgeMs) {
+          fs.unlinkSync(file);
+          removed++;
+        }
+      } catch {
+        /* lo borró otro / sin permisos: da igual */
+      }
+    }
+  } catch {
+    /* el directorio no existe todavía */
+  }
+  return removed;
+}
+
+const swept = new Set<string>();
+
+/** Barrido único por proceso y por directorio, fuera del camino de la request. */
+function maybeSweep(dir: string): void {
+  if (swept.has(dir) || process.env.VITEST) return;
+  swept.add(dir);
+  const t = setTimeout(() => sweepPersistentCache(dir), 0);
+  (t as { unref?: () => void }).unref?.();
+}
+
 /**
  * Fábrica del cache persistente sobre un `dir` (para testear en temp). Devuelve una
  * función con la MISMA firma que `cached` (drop-in): `(key, ttlMs, producer) => T`.
@@ -67,21 +110,20 @@ export function createPersistentCache(dir: string = DEFAULT_DIR) {
     ttlMs: number,
     producer: () => Promise<T>,
   ): Promise<T> {
-    // 1) memoria
-    const mem = cacheGet<T>(key);
-    if (mem !== undefined) return mem;
-    // 2) disco (rehidrata memoria con el TTL restante)
-    const disk = readDisk<T>(dir, key);
-    if (disk !== undefined) {
-      cacheSet(key, disk.value, Math.max(0, disk.expiresAt - Date.now()));
-      return disk.value;
-    }
-    // 3) producer (los errores NO se cachean)
-    const value = await producer();
-    const expiresAt = Date.now() + ttlMs;
-    cacheSet(key, value, ttlMs);
-    writeDisk(dir, key, value, expiresAt);
-    return value;
+    maybeSweep(dir);
+    // Memoria + dedupe en vuelo los resuelve `cachedEntry`; acá se agrega el disco.
+    return cachedEntry<T>(key, async () => {
+      // disco (rehidrata memoria con el TTL restante)
+      const disk = readDisk<T>(dir, key);
+      if (disk !== undefined) {
+        return { value: disk.value, ttlMs: Math.max(0, disk.expiresAt - Date.now()) };
+      }
+      // producer (los errores NO se cachean; un vacío se guarda con TTL corto)
+      const value = await producer();
+      const ttl = effectiveTtl(value, ttlMs);
+      writeDisk(dir, key, value, Date.now() + ttl);
+      return { value, ttlMs: ttl };
+    });
   };
 }
 
