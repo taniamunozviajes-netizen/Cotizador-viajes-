@@ -13,12 +13,23 @@ export class ApiError extends Error {
   code: string;
   /** Código HTTP original, si aplica. */
   status?: number;
+  /** Proveedor que falló ("ignav", "itamx", …), para culpar a la fuente correcta. */
+  providerId?: string;
+  /** true si reintentar más tarde puede andar (red, 5xx, 429, timeout). */
+  retryable?: boolean;
 
-  constructor(code: string, message: string, status?: number) {
+  constructor(
+    code: string,
+    message: string,
+    status?: number,
+    extra?: { providerId?: string; retryable?: boolean },
+  ) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
+    this.providerId = extra?.providerId;
+    this.retryable = extra?.retryable;
   }
 }
 
@@ -170,6 +181,90 @@ export function mapLiteApiError(code: string, status?: number): FriendlyError {
             : "Hubo un problema al buscar hoteles. Intentá de nuevo.",
       };
   }
+}
+
+/** Nombre visible de cada proveedor en los mensajes. */
+const PROVIDER_LABEL: Record<string, string> = {
+  ignav: "Ignav",
+  itamx: "ITA Matrix",
+  gflights: "Google Flights",
+  searchapi: "SearchApi",
+  "apify-gflights": "Apify",
+  liteapi: "LiteAPI",
+  "liteapi-hotels": "LiteAPI",
+  travelpayouts: "Travelpayouts",
+  skiplagged: "Skiplagged",
+};
+
+const PROVIDER_MAPPER: Record<string, (code: string, status?: number) => FriendlyError> = {
+  ignav: mapIgnavError,
+  itamx: mapItamxError,
+  gflights: mapGflightsError,
+  "apify-gflights": mapApifyError,
+  liteapi: mapLiteApiError,
+  "liteapi-hotels": mapLiteApiError,
+};
+
+/** Mensaje genérico para proveedores sin mapper propio, nombrando a la fuente. */
+function mapGenericProviderError(label: string, code: string, status?: number): FriendlyError {
+  switch (code) {
+    case "timeout":
+      return { code, message: `${label} tardó demasiado en responder. Intentá de nuevo.` };
+    case "rate_limit":
+    case "too_many_requests":
+      return { code, message: `${label} está recibiendo demasiadas búsquedas. Esperá unos segundos y volvé a intentar.` };
+    case "unauthorized":
+    case "invalid_api_key":
+      return { code, message: `La credencial de ${label} es inválida o falta. Revisá la configuración con el administrador.` };
+    case "network_error":
+    case "sidecar_unreachable":
+      return { code, message: `No se pudo conectar con ${label}. Intentá de nuevo en unos minutos.` };
+    case "bad_response":
+      return { code, message: `${label} devolvió una respuesta que no se pudo leer. Intentá de nuevo.` };
+    default:
+      return {
+        code: code || "unknown",
+        message:
+          status && status >= 500
+            ? `${label} tuvo un problema temporal. Intentá de nuevo en unos minutos.`
+            : `Hubo un problema con ${label}. Intentá de nuevo.`,
+      };
+  }
+}
+
+/**
+ * Mapeador ÚNICO de errores de proveedores: elige el mensaje según QUIÉN falló.
+ * Los códigos transversales (timeout, respuesta ilegible) se nombran con la
+ * fuente; el resto va al mapper propio del proveedor si lo tiene.
+ */
+export function mapProviderError(
+  providerId: string | undefined,
+  code: string,
+  status?: number,
+): FriendlyError {
+  const id = providerId ?? "";
+  const label = PROVIDER_LABEL[id];
+  const own = PROVIDER_MAPPER[id];
+  if (label && (code === "timeout" || code === "bad_response" || code === "network_error")) {
+    return mapGenericProviderError(label, code, status);
+  }
+  if (own) return own(code, status);
+  if (label) return mapGenericProviderError(label, code, status);
+  return {
+    code: code || "unknown",
+    message: "Hubo un problema al consultar los proveedores. Intentá de nuevo.",
+  };
+}
+
+/**
+ * FriendlyError de cualquier error de un proveedor. Usa el `providerId` del
+ * `ApiError`; si no lo trae, `fallbackProviderId` (el principal de la ruta).
+ */
+export function providerFriendlyError(err: unknown, fallbackProviderId?: string): FriendlyError {
+  if (err instanceof ApiError) {
+    return mapProviderError(err.providerId ?? fallbackProviderId, err.code, err.status);
+  }
+  return mapProviderError(fallbackProviderId, "unknown");
 }
 
 /**
