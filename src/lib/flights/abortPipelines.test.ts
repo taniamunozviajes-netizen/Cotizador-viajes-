@@ -163,7 +163,8 @@ describe("runMonthDiscovery (grilla mes × noches)", () => {
     ac.abort();
 
     await expect(pending).rejects.toMatchObject({ code: "aborted" });
-    expect(calls.every((c) => c.ctx?.signal?.aborted)).toBe(true);
+    // Las que seguían en vuelo quedaron cortadas (la que ya había vuelto, no).
+    expect(calls.slice(1).every((c) => c.ctx?.signal?.aborted)).toBe(true);
     await tick();
     expect(calls.length).toBe(started);
   });

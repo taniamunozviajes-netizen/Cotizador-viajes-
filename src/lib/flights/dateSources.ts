@@ -10,15 +10,13 @@
  * finos que arman la lista de fuentes y delegan la cascada acá.
  */
 
-import { cachedPersistent } from "@/lib/persistentCache";
-import { flightCacheKey } from "./request";
-import { withAnnotations } from "./annotate";
+import { guardedSearcher } from "./providerRuntime";
 import { tryDateSource, type SourceAttempt } from "./dateSearchOrchestrator";
 import type { FlightSearcher } from "./cheapest";
 import type { FlightCalendarResult } from "./calendar";
 import type { FlightMatrixResult } from "./matrix";
 import type { DiscoveryGrid } from "./discovery";
-import type { FlightProvider, FlightSearchParams, SearchContext } from "./types";
+import type { FlightProvider } from "./types";
 
 /**
  * Envuelve un provider como searcher cacheado con anotaciones centrales garantizadas.
@@ -30,14 +28,10 @@ import type { FlightProvider, FlightSearchParams, SearchContext } from "./types"
  * siendo el de la agencia; a nivel de proceso el comportamiento es idéntico.
  */
 export function cachedSearcher(provider: FlightProvider, ttlMs: number): FlightSearcher {
-  const annotated = withAnnotations(provider);
-  return {
-    search(params: FlightSearchParams, ctx?: SearchContext) {
-      return cachedPersistent(`${provider.id}|${flightCacheKey(params)}`, ttlMs, () =>
-        annotated.search(params, ctx),
-      );
-    },
-  };
+  // Cadena común (anotación + cache persistente + dedupe + métricas + timeout). No
+  // saltea por circuito abierto: un fan-out de fechas prefiere intentar a dejar
+  // celdas vacías; igual deja huella en el semáforo.
+  return guardedSearcher(provider, { ttlMs, persistent: true, honorCircuit: false });
 }
 
 /** true si el CALENDARIO (1-D) tiene al menos un día con precio. */
