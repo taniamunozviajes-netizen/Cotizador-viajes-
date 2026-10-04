@@ -44,8 +44,10 @@ import {
   flightCacheKey,
   withDateChecks,
 } from "@/lib/flights/request";
-import type { FlightProvider, FlightSearchParams } from "@/lib/flights/types";
-import { withRequest } from "@/lib/requestContext";
+import type { FlightProvider, FlightSearchParams, SearchContext } from "@/lib/flights/types";
+import { isCallerAbort } from "@/lib/flights/searchContext";
+import { sseResponse } from "@/lib/sse";
+import { withRequest, type RequestContext } from "@/lib/requestContext";
 
 const baseBodySchema = flightSearchSchema
   .extend({
@@ -104,6 +106,7 @@ async function monthDiscovery(
   params: FlightSearchParams,
   providers: FlightProvider[],
   agency: ReturnType<typeof agencyConfig>,
+  ctx: SearchContext,
 ): Promise<NextResponse> {
   try {
     const { grid, source } = await runMonthDiscovery(
@@ -116,6 +119,9 @@ async function monthDiscovery(
       },
       providers,
       agency,
+      undefined,
+      undefined,
+      ctx,
     );
     return discoveryJson({ ...markGridOpportunities(grid), source }, providers);
   } catch (err) {
@@ -135,49 +141,42 @@ function streamMonthDiscovery(
   params: FlightSearchParams,
   providers: FlightProvider[],
   agency: ReturnType<typeof agencyConfig>,
+  rc: RequestContext,
 ): Response {
-  const encoder = new TextEncoder();
   const envelope = buildEnvelope("discovery", providers.map((p) => p.id));
-  const rs = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: string, payload: unknown) => {
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`));
-      };
-      try {
-        const { grid, source } = await runMonthDiscovery(
-          params,
-          {
-            startDate: data.startDate ?? params.departureDate,
-            windowDays: data.windowDays as number,
-            nightsMin: data.nightsMin as number,
-            nightsMax: data.nightsMax as number,
-          },
-          providers,
-          agency,
-          undefined,
-          {
-            onGrid: (g, src) => send("grid", { ...g, source: src, envelope }),
-            onCell: (cell) => send("cell", cell),
-          },
-        );
-        send("result", { ...markGridOpportunities(grid), source, envelope });
-      } catch (err) {
-        send("error", { error: toFriendlyError(err, mapIgnavError) });
-      } finally {
-        controller.close();
+  // `signal` se aborta si el cliente cancela o cierra la pestaña: el pipeline deja
+  // de verificar celdas (pagas) que nadie va a leer.
+  return sseResponse(rc.signal, async (send, signal) => {
+    try {
+      const { grid, source } = await runMonthDiscovery(
+        params,
+        {
+          startDate: data.startDate ?? params.departureDate,
+          windowDays: data.windowDays as number,
+          nightsMin: data.nightsMin as number,
+          nightsMax: data.nightsMax as number,
+        },
+        providers,
+        agency,
+        undefined,
+        {
+          onGrid: (g, src) => send("grid", { ...g, source: src, envelope }),
+          onCell: (cell) => send("cell", cell),
+        },
+        { signal, requestId: rc.requestId },
+      );
+      send("result", { ...markGridOpportunities(grid), source, envelope });
+    } catch (err) {
+      if (isCallerAbort(err, signal)) {
+        rc.log.info("discovery.cancelled", { op: "month" });
+        return;
       }
-    },
-  });
-  return new Response(rs, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-    },
+      send("error", { error: toFriendlyError(err, mapIgnavError) });
+    }
   });
 }
 
-export const POST = withRequest("flights/discovery", async (req) => {
+export const POST = withRequest("flights/discovery", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -207,14 +206,15 @@ export const POST = withRequest("flights/discovery", async (req) => {
   const agency = agencyConfig();
   const params = paramsFromInput(parsed.data, agency);
   const providers = enabledFlightProviders();
+  const ctx: SearchContext = { signal: rc.signal, requestId: rc.requestId };
 
   // === Forma "Mes × noches" (estilo ITA): barre el mes con el motor nativo ===
   if (isMonthMode(parsed.data)) {
     // `?stream=true` → SSE progresivo: grilla estimada primero, celdas confirmadas
     // a medida que se verifican. Evita el spinner que timeoutea de la versión síncrona.
     const stream = new URL(req.url).searchParams.get("stream") === "true";
-    if (stream) return streamMonthDiscovery(parsed.data, params, providers, agency);
-    return monthDiscovery(parsed.data, params, providers, agency);
+    if (stream) return streamMonthDiscovery(parsed.data, params, providers, agency, rc);
+    return monthDiscovery(parsed.data, params, providers, agency, ctx);
   }
 
   const { depFlex, nightsFlex } = parsed.data;
@@ -257,7 +257,7 @@ export const POST = withRequest("flights/discovery", async (req) => {
     const grid = await cached(
       `discovery|${flightCacheKey(params)}|w${depFlex}n${nightsFlex}|${sourceIds.join(",")}`,
       agency.cacheTtlMs,
-      () => fillDiscoveryGrid(searchers, params, depFlex, nightsFlex),
+      () => fillDiscoveryGrid(searchers, params, depFlex, nightsFlex, undefined, ctx),
     );
     return discoveryJson({ ...grid, source: sourceIds.join("+") || "ignav" }, providers);
   } catch (err) {

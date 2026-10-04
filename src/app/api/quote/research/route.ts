@@ -37,8 +37,9 @@ import { runResearchWithDirector, PER_MOVE_TIMEOUT_MS, withTimeout } from "@/lib
 import type { ResearchStep } from "@/lib/quote/researchDirector";
 import { researchMetricsStore } from "@/lib/quote/researchMetrics";
 import type { QuoteIntent } from "@/lib/quote/session";
-import { log } from "@/lib/log";
-import { withRequest } from "@/lib/requestContext";
+import { isCallerAbort, throwIfAborted } from "@/lib/flights/searchContext";
+import { sseResponse } from "@/lib/sse";
+import { withRequest, type RequestContext } from "@/lib/requestContext";
 
 const weightsSchema = z
   .object({
@@ -156,7 +157,7 @@ interface TraceStep {
   confirmedFound?: number;
 }
 
-export const POST = withRequest("quote/research", async (req) => {
+export const POST = withRequest("quote/research", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -201,7 +202,7 @@ export const POST = withRequest("quote/research", async (req) => {
   const hybrid = url.searchParams.get("hybrid") === "true"; // parkeado (rankLadder)
   const directed = url.searchParams.get("directed") === "true"; // Fase 3: IA elige la próxima palanca
   if (stream) {
-    return streamResearch(intent, providers, agency, hybrid, directed, {
+    return streamResearch(intent, providers, agency, hybrid, directed, rc, {
       agencyMarket: parsed.data.market?.toUpperCase(),
       altMarkets: parsed.data.altMarkets?.map((m) => m.toUpperCase()),
     });
@@ -274,6 +275,9 @@ export const POST = withRequest("quote/research", async (req) => {
           },
           providers,
           agency,
+          undefined,
+          undefined,
+          { signal: rc.signal, requestId: rc.requestId },
         ),
         moveMs,
       );
@@ -361,62 +365,55 @@ function streamResearch(
   agency: ReturnType<typeof agencyConfig>,
   hybrid: boolean,
   directed: boolean,
+  rc: RequestContext,
   /** F5: punto de venta y mercados alternativos pedidos explícitamente. */
   markets: { agencyMarket?: string; altMarkets?: string[] } = {},
 ): Response {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: string, data: unknown) => {
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-      };
-      try {
-        const result = await runResearchWithDirector(
-          intent,
-          providers,
-          agency,
-          {
-            perMoveMs: PER_MOVE_TIMEOUT_MS,
-            hybrid,
-            directed,
-            agencyMarket: markets.agencyMarket,
-            altMarkets: markets.altMarkets,
-          },
-          {
-            onStep: (step: ResearchStep) => send("step", step),
-            onPlan: (plan) => send("plan", plan), // Fase 3: decisión de la IA (adaptativa)
-          },
-        );
-        // Registra la métrica de valor (directed vs. determinista) para poder comparar.
-        researchMetricsStore.record(result.metric);
-        const champions = await withHotels(result.pool.champions, intent, agency);
-        send("result", {
-          byDestination: result.pool.byDestination,
-          champions,
-          destinationsConsidered: result.pool.destinationsConsidered,
-          droppedNotConfirmed: result.pool.droppedNotConfirmed,
-          droppedDuplicate: result.pool.droppedDuplicate,
-          stoppedBy: result.stoppedBy,
-          steps: result.steps,
-          plan: result.plan,
-          metric: result.metric,
-          envelope: buildEnvelope("discovery", providers.map((p) => p.id)),
-        });
-      } catch (err) {
-        log.error("research.stream", { status: "error", error: err });
-        const friendly = toFriendlyError(err, mapIgnavError);
-        send("error", { error: friendly });
-      } finally {
-        controller.close();
+  // `signal` se aborta si el cliente cancela o cierra la pestaña: el director no
+  // arranca más movidas (pagas) y las búsquedas en vuelo se cortan.
+  return sseResponse(rc.signal, async (send, signal) => {
+    try {
+      const result = await runResearchWithDirector(
+        intent,
+        providers,
+        agency,
+        {
+          perMoveMs: PER_MOVE_TIMEOUT_MS,
+          hybrid,
+          directed,
+          agencyMarket: markets.agencyMarket,
+          altMarkets: markets.altMarkets,
+          ctx: { signal, requestId: rc.requestId },
+        },
+        {
+          onStep: (step: ResearchStep) => send("step", step),
+          onPlan: (plan) => send("plan", plan), // Fase 3: decisión de la IA (adaptativa)
+        },
+      );
+      throwIfAborted(signal);
+      // Registra la métrica de valor (directed vs. determinista) para poder comparar.
+      researchMetricsStore.record(result.metric);
+      const champions = await withHotels(result.pool.champions, intent, agency);
+      send("result", {
+        byDestination: result.pool.byDestination,
+        champions,
+        destinationsConsidered: result.pool.destinationsConsidered,
+        droppedNotConfirmed: result.pool.droppedNotConfirmed,
+        droppedDuplicate: result.pool.droppedDuplicate,
+        stoppedBy: result.stoppedBy,
+        steps: result.steps,
+        plan: result.plan,
+        metric: result.metric,
+        envelope: buildEnvelope("discovery", providers.map((p) => p.id)),
+      });
+    } catch (err) {
+      if (isCallerAbort(err, signal)) {
+        rc.log.info("research.cancelled");
+        return;
       }
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-    },
+      rc.log.error("research.stream", { status: "error", error: err });
+      const friendly = toFriendlyError(err, mapIgnavError);
+      send("error", { error: friendly });
+    }
   });
 }

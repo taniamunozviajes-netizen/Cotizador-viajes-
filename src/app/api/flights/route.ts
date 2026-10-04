@@ -39,7 +39,7 @@ import { withRequest } from "@/lib/requestContext";
  */
 const REFERENCE_COMBO_CAP = 4;
 
-export const POST = withRequest("flights", async (req) => {
+export const POST = withRequest("flights", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -106,7 +106,10 @@ export const POST = withRequest("flights", async (req) => {
       // Referencia: TTL más largo (dato de mercado, y en Apify se paga por request).
       referenceTtlMs: agency.cacheTtlMs * 3,
     });
-    const result = await runMultiSearch(client, params, effectiveCap);
+    const result = await runMultiSearch(client, params, effectiveCap, {
+      signal: rc.signal,
+      requestId: rc.requestId,
+    });
     const envelope = buildEnvelope("search", providers.map((p) => p.id));
     return NextResponse.json({ ...result, envelope });
   } catch (err) {
