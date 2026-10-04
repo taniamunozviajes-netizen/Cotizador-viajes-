@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import time
 from typing import Any
 
 from fastapi import FastAPI
@@ -154,19 +155,40 @@ def _leg_from_fli_legs(legs: list[Any]) -> dict[str, Any]:
     }
 
 
+def _pair_price(out_res: Any, in_res: Any) -> float | None:
+    """Precio TOTAL del itinerario.
+
+    En round-trip, el precio de la ida (`out_res.price`) es el "desde" de esa ida:
+    el total real de cada par (ida, vuelta) viene en la VUELTA (`in_res.price`).
+    Usar el de la ida mostraba todos los pares al precio del más barato.
+    """
+    in_price = getattr(in_res, "price", None) if in_res is not None else None
+    if isinstance(in_price, (int, float)) and in_price > 0:
+        return float(in_price)
+    out_price = getattr(out_res, "price", None)
+    return float(out_price) if isinstance(out_price, (int, float)) else None
+
+
+def _pair_token(out_res: Any, in_res: Any) -> Any:
+    """Token que identifica el PAR elegido: el de la vuelta en round-trip (el de la
+    ida es compartido por todas sus vueltas), el de la ida en one-way."""
+    in_token = getattr(in_res, "booking_token", None) if in_res is not None else None
+    return in_token or getattr(out_res, "booking_token", None)
+
+
 def _itinerary_from_result(out_res: Any, in_res: Any, currency: str) -> dict[str, Any] | None:
     """Arma un itinerario del contrato a partir de FlightResult(s) de fli.
     `in_res` es None en one-way; en round-trip es el resultado del tramo de vuelta."""
-    price = getattr(out_res, "price", None)
     out_legs = getattr(out_res, "legs", None) or []
+    in_legs = getattr(in_res, "legs", None) or [] if in_res is not None else []
+    price = _pair_price(out_res, in_res)
     if not price or price <= 0 or not out_legs:
         return None
-    in_legs = getattr(in_res, "legs", None) or [] if in_res is not None else []
     return {
         "price": float(price),
         # fli ya devuelve el precio en la moneda pedida; usamos la del resultado.
         "currency": getattr(out_res, "currency", None) or currency,
-        "ref": getattr(out_res, "booking_token", None),
+        "ref": _pair_token(out_res, in_res),
         "bookingUrl": "",
         "requiresSelfTransfer": bool(getattr(out_res, "self_transfer", False)),
         "outbound": _leg_from_fli_legs(out_legs),
@@ -184,6 +206,12 @@ def health() -> dict[str, Any]:
 # Expansión de opciones de vuelta en round-trip. 3 = balance velocidad/variedad
 # (el más barato es idéntico con top_n 1..5; ver benchmark). One-way lo ignora.
 ROUND_TRIP_TOP_N = 3
+# Esperas (s) entre reintentos cuando Google responde sin payload.
+NO_PAYLOAD_RETRY_DELAYS = (1.5, 4.0)
+
+
+class GoogleNoPayload(RuntimeError):
+    """Google respondió sin datos: bloqueo blando, no 'sin vuelos'."""
 
 
 def _build_search_filters(req: SearchRequest) -> tuple[FlightSearchFilters, bool]:
@@ -221,18 +249,23 @@ def _run_search(req: SearchRequest) -> tuple[SearchFlights, FlightSearchFilters,
     currency + country (POS) son CLAVE: sin ellos fli infiere la región por
     IP/locale y devuelve otra moneda (ej. ARS)."""
     filters, _ = _build_search_filters(req)
-    client = SearchFlights()
-    flights = (
-        client.search(
+    # Google a veces responde SIN payload (bloqueo blando tras ráfagas): fli lo
+    # devuelve como None en ~0,2 s. No es "sin vuelos": se reintenta con un client
+    # nuevo y, si persiste, se informa como bloqueo (GoogleNoPayload).
+    for attempt in range(len(NO_PAYLOAD_RETRY_DELAYS) + 1):
+        client = SearchFlights()
+        flights = client.search(
             filters,
             top_n=ROUND_TRIP_TOP_N,
             currency=req.currency,
             country=(req.market or None),
             language="en",
         )
-        or []
-    )
-    return client, filters, flights
+        if flights is not None:
+            return client, filters, flights
+        if attempt < len(NO_PAYLOAD_RETRY_DELAYS):
+            time.sleep(NO_PAYLOAD_RETRY_DELAYS[attempt])
+    raise GoogleNoPayload("Google no devolvio resultados (posible bloqueo temporal)")
 
 
 def _split_result(f: Any) -> tuple[Any, Any]:
@@ -246,6 +279,8 @@ def _split_result(f: Any) -> tuple[Any, Any]:
 def search(req: SearchRequest) -> dict[str, Any]:
     try:
         _, _, flights = _run_search(req)
+    except GoogleNoPayload as exc:
+        return {"itineraries": [], "error": str(exc)[:300], "blocked": True}
     except Exception as exc:  # noqa: BLE001
         return {"itineraries": [], "error": str(exc)[:300]}
 
@@ -291,13 +326,20 @@ def booking_links(req: BookingLinksRequest) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         return {"options": [], "error": str(exc)[:300]}
 
-    # Matchear el itinerario por el booking_token de la ida.
+    # Matchear el PAR exacto por su token (vuelta en round-trip, ida en one-way).
+    # Se acepta también el token de la ida (refs guardados antes del fix).
     match = None
     for f in flights:
-        out_res, _ = _split_result(f)
-        if str(getattr(out_res, "booking_token", "")) == req.ref:
+        out_res, in_res = _split_result(f)
+        if str(_pair_token(out_res, in_res) or "") == req.ref:
             match = f
             break
+    if match is None:
+        for f in flights:
+            out_res, _ = _split_result(f)
+            if str(getattr(out_res, "booking_token", "")) == req.ref:
+                match = f
+                break
     if match is None:
         return {"options": []}  # no se encontró (token viejo, cambió disponibilidad)
 
