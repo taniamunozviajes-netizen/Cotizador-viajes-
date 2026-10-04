@@ -1,0 +1,500 @@
+{
+  "origin": "EZE",
+  "destination": "MIA",
+  "departure_date": "2026-12-10",
+  "return_date": "2026-12-18",
+  "itineraries": [
+    {
+      "price": {
+        "amount": 2271,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "Aerolineas Argentinas",
+        "duration_minutes": 555,
+        "segments": [
+          {
+            "marketing_carrier_code": "AR",
+            "flight_number": "1304",
+            "operating_carrier_name": "Aerolineas Argentinas",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T14:40:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-10T17:40:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-10T21:55:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T02:55:00Z",
+            "duration_minutes": 555,
+            "aircraft": "Airbus A330"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 1480,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "MIA",
+            "departure_time_local": "2026-12-18T08:00:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2026-12-18T13:00:00Z",
+            "arrival_airport": "PUJ",
+            "arrival_time_local": "2026-12-18T11:20:00",
+            "arrival_timezone": "America/Santo_Domingo",
+            "arrival_time_utc": "2026-12-18T15:20:00Z",
+            "duration_minutes": 140,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "PUJ",
+            "departure_time_local": "2026-12-18T12:50:00",
+            "departure_timezone": "America/Santo_Domingo",
+            "departure_time_utc": "2026-12-18T16:50:00Z",
+            "arrival_airport": "SCL",
+            "arrival_time_local": "2026-12-18T21:40:00",
+            "arrival_timezone": "America/Santiago",
+            "arrival_time_utc": "2026-12-19T00:40:00Z",
+            "duration_minutes": 470,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "SCL",
+            "departure_time_local": "2026-12-19T08:35:00",
+            "departure_timezone": "America/Santiago",
+            "departure_time_utc": "2026-12-19T11:35:00Z",
+            "arrival_airport": "EZE",
+            "arrival_time_local": "2026-12-19T10:40:00",
+            "arrival_timezone": "America/Argentina/Buenos_Aires",
+            "arrival_time_utc": "2026-12-19T13:40:00Z",
+            "duration_minutes": 125,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "requires_self_transfer": false,
+      "ignav_id": "a93e969fa0ca4385b6c756f61d430528"
+    },
+    {
+      "price": {
+        "amount": 2271,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "982",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T10:10:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-10T13:10:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-10T17:30:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-10T22:30:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 1480,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "MIA",
+            "departure_time_local": "2026-12-18T08:00:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2026-12-18T13:00:00Z",
+            "arrival_airport": "PUJ",
+            "arrival_time_local": "2026-12-18T11:20:00",
+            "arrival_timezone": "America/Santo_Domingo",
+            "arrival_time_utc": "2026-12-18T15:20:00Z",
+            "duration_minutes": 140,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "PUJ",
+            "departure_time_local": "2026-12-18T12:50:00",
+            "departure_timezone": "America/Santo_Domingo",
+            "departure_time_utc": "2026-12-18T16:50:00Z",
+            "arrival_airport": "SCL",
+            "arrival_time_local": "2026-12-18T21:40:00",
+            "arrival_timezone": "America/Santiago",
+            "arrival_time_utc": "2026-12-19T00:40:00Z",
+            "duration_minutes": 470,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "SCL",
+            "departure_time_local": "2026-12-19T08:35:00",
+            "departure_timezone": "America/Santiago",
+            "departure_time_utc": "2026-12-19T11:35:00Z",
+            "arrival_airport": "EZE",
+            "arrival_time_local": "2026-12-19T10:40:00",
+            "arrival_timezone": "America/Argentina/Buenos_Aires",
+            "arrival_time_utc": "2026-12-19T13:40:00Z",
+            "duration_minutes": 125,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "requires_self_transfer": false,
+      "ignav_id": "3adb08d39eee4ad7b6739eacc26ce7e1"
+    },
+    {
+      "price": {
+        "amount": 2271,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "900",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T21:20:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-11T00:20:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-11T04:40:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T09:40:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 777"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 1480,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "MIA",
+            "departure_time_local": "2026-12-18T08:00:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2026-12-18T13:00:00Z",
+            "arrival_airport": "PUJ",
+            "arrival_time_local": "2026-12-18T11:20:00",
+            "arrival_timezone": "America/Santo_Domingo",
+            "arrival_time_utc": "2026-12-18T15:20:00Z",
+            "duration_minutes": 140,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "PUJ",
+            "departure_time_local": "2026-12-18T12:50:00",
+            "departure_timezone": "America/Santo_Domingo",
+            "departure_time_utc": "2026-12-18T16:50:00Z",
+            "arrival_airport": "SCL",
+            "arrival_time_local": "2026-12-18T21:40:00",
+            "arrival_timezone": "America/Santiago",
+            "arrival_time_utc": "2026-12-19T00:40:00Z",
+            "duration_minutes": 470,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "SCL",
+            "departure_time_local": "2026-12-19T08:35:00",
+            "departure_timezone": "America/Santiago",
+            "departure_time_utc": "2026-12-19T11:35:00Z",
+            "arrival_airport": "EZE",
+            "arrival_time_local": "2026-12-19T10:40:00",
+            "arrival_timezone": "America/Argentina/Buenos_Aires",
+            "arrival_time_utc": "2026-12-19T13:40:00Z",
+            "duration_minutes": 125,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "requires_self_transfer": false,
+      "ignav_id": "10b84b402c054a9d85f8c70a2ca7f418"
+    },
+    {
+      "price": {
+        "amount": 2271,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "934",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T22:50:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-11T01:50:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-11T06:10:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T11:10:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 1480,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "MIA",
+            "departure_time_local": "2026-12-18T08:00:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2026-12-18T13:00:00Z",
+            "arrival_airport": "PUJ",
+            "arrival_time_local": "2026-12-18T11:20:00",
+            "arrival_timezone": "America/Santo_Domingo",
+            "arrival_time_utc": "2026-12-18T15:20:00Z",
+            "duration_minutes": 140,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "PUJ",
+            "departure_time_local": "2026-12-18T12:50:00",
+            "departure_timezone": "America/Santo_Domingo",
+            "departure_time_utc": "2026-12-18T16:50:00Z",
+            "arrival_airport": "SCL",
+            "arrival_time_local": "2026-12-18T21:40:00",
+            "arrival_timezone": "America/Santiago",
+            "arrival_time_utc": "2026-12-19T00:40:00Z",
+            "duration_minutes": 470,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "SCL",
+            "departure_time_local": "2026-12-19T08:35:00",
+            "departure_timezone": "America/Santiago",
+            "departure_time_utc": "2026-12-19T11:35:00Z",
+            "arrival_airport": "EZE",
+            "arrival_time_local": "2026-12-19T10:40:00",
+            "arrival_timezone": "America/Argentina/Buenos_Aires",
+            "arrival_time_utc": "2026-12-19T13:40:00Z",
+            "duration_minutes": 125,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "requires_self_transfer": false,
+      "ignav_id": "d3fefc4ab75f4d7dad36f96cc10a79ec"
+    },
+    {
+      "price": {
+        "amount": 2271,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "908",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T23:59:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-11T02:59:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-11T07:19:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T12:19:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 777"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 1480,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "MIA",
+            "departure_time_local": "2026-12-18T08:00:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2026-12-18T13:00:00Z",
+            "arrival_airport": "PUJ",
+            "arrival_time_local": "2026-12-18T11:20:00",
+            "arrival_timezone": "America/Santo_Domingo",
+            "arrival_time_utc": "2026-12-18T15:20:00Z",
+            "duration_minutes": 140,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "PUJ",
+            "departure_time_local": "2026-12-18T12:50:00",
+            "departure_timezone": "America/Santo_Domingo",
+            "departure_time_utc": "2026-12-18T16:50:00Z",
+            "arrival_airport": "SCL",
+            "arrival_time_local": "2026-12-18T21:40:00",
+            "arrival_timezone": "America/Santiago",
+            "arrival_time_utc": "2026-12-19T00:40:00Z",
+            "duration_minutes": 470,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "SCL",
+            "departure_time_local": "2026-12-19T08:35:00",
+            "departure_timezone": "America/Santiago",
+            "departure_time_utc": "2026-12-19T11:35:00Z",
+            "arrival_airport": "EZE",
+            "arrival_time_local": "2026-12-19T10:40:00",
+            "arrival_timezone": "America/Argentina/Buenos_Aires",
+            "arrival_time_utc": "2026-12-19T13:40:00Z",
+            "duration_minutes": 125,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "requires_self_transfer": false,
+      "ignav_id": "b7f1ce5d5ec244b890273e5ab41bd8cf"
+    },
+    {
+      "price": {
+        "amount": 2271,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 565,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T12:20:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-10T15:20:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-10T19:45:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T00:45:00Z",
+            "duration_minutes": 565,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 1480,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "MIA",
+            "departure_time_local": "2026-12-18T08:00:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2026-12-18T13:00:00Z",
+            "arrival_airport": "PUJ",
+            "arrival_time_local": "2026-12-18T11:20:00",
+            "arrival_timezone": "America/Santo_Domingo",
+            "arrival_time_utc": "2026-12-18T15:20:00Z",
+            "duration_minutes": 140,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "591",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "PUJ",
+            "departure_time_local": "2026-12-18T12:50:00",
+            "departure_timezone": "America/Santo_Domingo",
+            "departure_time_utc": "2026-12-18T16:50:00Z",
+            "arrival_airport": "SCL",
+            "arrival_time_local": "2026-12-18T21:40:00",
+            "arrival_timezone": "America/Santiago",
+            "arrival_time_utc": "2026-12-19T00:40:00Z",
+            "duration_minutes": 470,
+            "aircraft": "Boeing 787"
+          },
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "SCL",
+            "departure_time_local": "2026-12-19T08:35:00",
+            "departure_timezone": "America/Santiago",
+            "departure_time_utc": "2026-12-19T11:35:00Z",
+            "arrival_airport": "EZE",
+            "arrival_time_local": "2026-12-19T10:40:00",
+            "arrival_timezone": "America/Argentina/Buenos_Aires",
+            "arrival_time_utc": "2026-12-19T13:40:00Z",
+            "duration_minutes": 125,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "requires_self_transfer": false,
+      "ignav_id": "6fdd9caabaeb4be287d04b8ffbb0ac55"
+    }
+  ]
+}

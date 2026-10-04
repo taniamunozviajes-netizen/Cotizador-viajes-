@@ -1,0 +1,208 @@
+{
+  "origin": "EZE",
+  "destination": "MIA",
+  "departure_date": "2026-12-10",
+  "itineraries": [
+    {
+      "price": {
+        "amount": 1184,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "Aerolineas Argentinas",
+        "duration_minutes": 555,
+        "segments": [
+          {
+            "marketing_carrier_code": "AR",
+            "flight_number": "1304",
+            "operating_carrier_name": "Aerolineas Argentinas",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T14:40:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-10T17:40:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-10T21:55:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T02:55:00Z",
+            "duration_minutes": 555,
+            "aircraft": "Airbus A330"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "bags": {
+        "carry_on": 1
+      },
+      "requires_self_transfer": false,
+      "ignav_id": "4850a468a9734838a2027adb96e034e4"
+    },
+    {
+      "price": {
+        "amount": 1184,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "982",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T10:10:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-10T13:10:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-10T17:30:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-10T22:30:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "bags": {
+        "carry_on": 1
+      },
+      "requires_self_transfer": false,
+      "ignav_id": "86767bd9c57443468aeb2eb0bd29078f"
+    },
+    {
+      "price": {
+        "amount": 1184,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "900",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T21:20:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-11T00:20:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-11T04:40:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T09:40:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 777"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "bags": {
+        "carry_on": 1
+      },
+      "requires_self_transfer": false,
+      "ignav_id": "83891073bfcf47eaab4b61e1b68bf5da"
+    },
+    {
+      "price": {
+        "amount": 1184,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "934",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T22:50:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-11T01:50:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-11T06:10:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T11:10:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "bags": {
+        "carry_on": 1
+      },
+      "requires_self_transfer": false,
+      "ignav_id": "2f276db4eb544a0d99eb3b1f523e449b"
+    },
+    {
+      "price": {
+        "amount": 1184,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "American",
+        "duration_minutes": 560,
+        "segments": [
+          {
+            "marketing_carrier_code": "AA",
+            "flight_number": "908",
+            "operating_carrier_name": "American",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T23:59:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-11T02:59:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-11T07:19:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T12:19:00Z",
+            "duration_minutes": 560,
+            "aircraft": "Boeing 777"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "bags": {
+        "carry_on": 1
+      },
+      "requires_self_transfer": false,
+      "ignav_id": "964aef2446fd46ca971476416beb6530"
+    },
+    {
+      "price": {
+        "amount": 1184,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "LATAM",
+        "duration_minutes": 565,
+        "segments": [
+          {
+            "marketing_carrier_code": "LA",
+            "flight_number": "542",
+            "operating_carrier_name": "LATAM",
+            "departure_airport": "EZE",
+            "departure_time_local": "2026-12-10T12:20:00",
+            "departure_timezone": "America/Argentina/Buenos_Aires",
+            "departure_time_utc": "2026-12-10T15:20:00Z",
+            "arrival_airport": "MIA",
+            "arrival_time_local": "2026-12-10T19:45:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-12-11T00:45:00Z",
+            "duration_minutes": 565,
+            "aircraft": "Boeing 787"
+          }
+        ]
+      },
+      "cabin_class": "economy",
+      "requires_self_transfer": false,
+      "ignav_id": "af597a5b6b304598a04dbc722b1cb4f9"
+    }
+  ]
+}
