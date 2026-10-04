@@ -10,6 +10,7 @@
 
 import { itamxConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { sidecarJson } from "./kit/sidecarJson";
 import { shiftDate } from "../cheapest";
 import { resolveSalesCity } from "../pos";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
@@ -95,43 +96,35 @@ async function fetchCalendar(
   startDate: string,
   days: number,
   stayDays: number | undefined,
+  signal?: AbortSignal,
 ): Promise<CalendarRow[]> {
   const cfg = itamxConfig();
   // El calendario de itamx es lento: timeout amplio, escalado a la cantidad de días.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(120_000, days * 12_000));
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/calendar`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        origin: params.origin,
-        destination: params.destination,
-        startDate,
-        days,
-        cabinClass: params.cabinClass,
-        maxStops: params.maxStops ?? undefined,
-        stayDays,
-        adults: params.adults,
-        currency: params.currency,
-        // Punto de venta (POS): override manual (env/panel) o derivado del market
-        // del selector de región. Mantiene la MISMA región que Ignav/gflights.
-        salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
-      }),
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError("sidecar_unreachable", "No se pudo conectar con el sidecar de itamx.");
-  } finally {
-    clearTimeout(timer);
+  const raw = await sidecarJson<{ days?: CalendarRow[]; error?: string }>(
+    "itamx",
+    `${cfg.baseUrl}/calendar`,
+    {
+      origin: params.origin,
+      destination: params.destination,
+      startDate,
+      days,
+      cabinClass: params.cabinClass,
+      maxStops: params.maxStops ?? undefined,
+      stayDays,
+      adults: params.adults,
+      currency: params.currency,
+      // Punto de venta (POS): override manual (env/panel) o derivado del market
+      // del selector de región. Mantiene la MISMA región que Ignav/gflights.
+      salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
+    },
+    { timeoutMs: Math.max(120_000, days * 12_000), signal },
+  );
+  // El sidecar responde HTTP 200 con `{days: [], error}` cuando ITA falla: antes se
+  // leía como "sin precios". Es una falla de la fuente.
+  if (raw.error && !(raw.days ?? []).length) {
+    throw new ApiError("itamx_error", `itamx calendar: ${raw.error}`, undefined, { providerId: "itamx" });
   }
-  if (!res.ok) {
-    throw new ApiError("itamx_error", `El sidecar de itamx respondió ${res.status}`, res.status);
-  }
-  const data = (await res.json()) as { days?: CalendarRow[] };
-  return Array.isArray(data.days) ? data.days : [];
+  return Array.isArray(raw.days) ? raw.days : [];
 }
 
 /** Trae las filas del sidecar (o el mock) para el rango pedido. */
@@ -190,6 +183,7 @@ export async function itamxCalendarNative(
   startDate: string,
   windowDays: number,
   nights: number[],
+  signal?: AbortSignal,
 ): Promise<DiscoveryPriceRow[]> {
   if (nights.length === 0) return [];
   const cfg = itamxConfig();
@@ -199,45 +193,32 @@ export async function itamxCalendarNative(
   // grilla ignora filas fuera de sus ejes).
   const endDate = shiftDate(startDate, Math.max(1, windowDays));
 
-  const controller = new AbortController();
-  // Una llamada al sidecar, que parte la ventana en tramos de 3 días en paralelo
-  // (ITA deja fechas vacías en ventanas largas). ~50 s para un mes.
-  const timer = setTimeout(() => controller.abort(), 120_000);
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/calendar-native`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        origin: params.origin,
-        destination: params.destination,
-        startDate,
-        endDate,
-        nightsMin,
-        nightsMax,
-        cabinClass: params.cabinClass,
-        maxStops: params.maxStops ?? undefined,
-        // Todos los pasajeros: el sidecar devuelve el TOTAL del grupo (ITA informa
-        // el precio por pasajero), comparable con la verificación vendible.
-        adults: params.adults,
-        children: params.children,
-        infantsInSeat: params.infantsInSeat,
-        infantsOnLap: params.infantsOnLap,
-        currency: params.currency,
-        salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
-      }),
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError("sidecar_unreachable", "No se pudo conectar con el sidecar de itamx.");
-  } finally {
-    clearTimeout(timer);
-  }
-  if (!res.ok) {
-    throw new ApiError("itamx_error", `El sidecar de itamx (calendar-native) respondió ${res.status}`, res.status);
-  }
-  const data = (await res.json()) as { rows?: NativeRow[]; error?: string };
+  const raw = await sidecarJson<{ rows?: NativeRow[]; error?: string }>(
+    "itamx",
+    `${cfg.baseUrl}/calendar-native`,
+    {
+      origin: params.origin,
+      destination: params.destination,
+      startDate,
+      endDate,
+      nightsMin,
+      nightsMax,
+      cabinClass: params.cabinClass,
+      maxStops: params.maxStops ?? undefined,
+      // Todos los pasajeros: el sidecar devuelve el TOTAL del grupo (ITA informa
+      // el precio por pasajero), comparable con la verificación vendible.
+      adults: params.adults,
+      children: params.children,
+      infantsInSeat: params.infantsInSeat,
+      infantsOnLap: params.infantsOnLap,
+      currency: params.currency,
+      salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
+    },
+    // Una llamada al sidecar, que parte la ventana en tramos de 3 días en paralelo
+    // (ITA deja fechas vacías en ventanas largas). ~50 s para un mes.
+    { timeoutMs: 120_000, signal },
+  );
+  const data = raw;
   if (data.error) {
     throw new ApiError("itamx_error", `itamx calendar-native: ${data.error}`);
   }
@@ -265,6 +246,7 @@ export async function itamxDurationSweep(
   startDate: string,
   windowDays: number,
   nights: number[],
+  signal?: AbortSignal,
 ): Promise<DiscoveryPriceRow[]> {
   if (nights.length === 0) return [];
   const cfg = itamxConfig();
@@ -272,9 +254,11 @@ export async function itamxDurationSweep(
   // Preferí el nativo (1 llamada). Solo cae al loop viejo si falla o viene vacío.
   if (!cfg.useMock) {
     try {
-      const native = await itamxCalendarNative(params, startDate, windowDays, nights);
+      const native = await itamxCalendarNative(params, startDate, windowDays, nights, signal);
       if (native.length > 0) return native;
     } catch {
+      // cancelado por el cliente: no caer al loop viejo (N búsquedas más)
+      if (signal?.aborted) throw new ApiError("aborted", "Cancelado por el llamador");
       // nativo no disponible → loop viejo abajo
     }
   }
@@ -296,7 +280,7 @@ export async function itamxDurationSweep(
 
   const settled = await Promise.allSettled(
     nights.map(async (n) => {
-      const rows = await fetchCalendar(params, startDate, windowDays, n);
+      const rows = await fetchCalendar(params, startDate, windowDays, n, signal);
       return rows
         .filter((r) => r.price > 0 && r.date)
         .map<DiscoveryPriceRow>((r) => ({

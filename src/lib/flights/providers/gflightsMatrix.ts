@@ -9,6 +9,7 @@
 
 import { gflightsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
+import { sidecarJson } from "./kit/sidecarJson";
 import { shiftDate } from "../cheapest";
 import {
   assembleMatrix,
@@ -57,42 +58,22 @@ async function fetchRows(
   const cfg = gflightsConfig();
   if (cfg.useMock) return mockRows(params, outboundDates, returnDates);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/matrix`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        origin: params.origin,
-        destination: params.destination,
-        outboundDates,
-        returnDates,
-        cabinClass: params.cabinClass,
-        adults: params.adults,
-        currency: params.currency,
-        market: params.market,
-      }),
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError(
-      "sidecar_unreachable",
-      "No se pudo conectar con el sidecar de Google Flights.",
-    );
-  } finally {
-    clearTimeout(timer);
-  }
-  if (!res.ok) {
-    throw new ApiError(
-      res.status === 429 ? "rate_limit" : "gflights_error",
-      `El sidecar de Google Flights respondió ${res.status}`,
-      res.status,
-    );
-  }
-  const data = (await res.json()) as { cells?: MatrixPriceRow[] };
+  const raw = await sidecarJson<unknown>(
+    "gflights",
+    `${cfg.baseUrl}/matrix`,
+    {
+      origin: params.origin,
+      destination: params.destination,
+      outboundDates,
+      returnDates,
+      cabinClass: params.cabinClass,
+      adults: params.adults,
+      currency: params.currency,
+      market: params.market,
+    },
+    { timeoutMs: 45_000 },
+  );
+  const data = raw as { cells?: MatrixPriceRow[] };
   return Array.isArray(data.cells) ? data.cells : [];
 }
 
@@ -160,40 +141,23 @@ async function fetchPriceGraph(
   stayDays: number,
 ): Promise<PriceGraphRow[]> {
   const cfg = gflightsConfig();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/price-graph`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        origin: params.origin,
-        destination: params.destination,
-        startDate,
-        endDate,
-        cabinClass: params.cabinClass,
-        adults: params.adults,
-        currency: params.currency,
-        market: params.market,
-        stayDays,
-      }),
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError("sidecar_unreachable", "No se pudo conectar con el sidecar de Google Flights.");
-  } finally {
-    clearTimeout(timer);
-  }
-  if (!res.ok) {
-    throw new ApiError(
-      res.status === 429 ? "rate_limit" : "gflights_error",
-      `El sidecar de Google Flights respondió ${res.status}`,
-      res.status,
-    );
-  }
-  const data = (await res.json()) as { days?: PriceGraphRow[] };
+  const raw = await sidecarJson<unknown>(
+    "gflights",
+    `${cfg.baseUrl}/price-graph`,
+    {
+      origin: params.origin,
+      destination: params.destination,
+      startDate,
+      endDate,
+      cabinClass: params.cabinClass,
+      adults: params.adults,
+      currency: params.currency,
+      market: params.market,
+      stayDays,
+    },
+    { timeoutMs: 45_000 },
+  );
+  const data = raw as { days?: PriceGraphRow[] };
   return Array.isArray(data.days) ? data.days : [];
 }
 

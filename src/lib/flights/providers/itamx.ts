@@ -17,7 +17,8 @@
 
 import { itamxConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
-import { linkAbort, throwIfAborted } from "../searchContext";
+import { sidecarJson } from "./kit/sidecarJson";
+import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import { resolveSalesCity } from "../pos";
@@ -154,32 +155,14 @@ export const itamxProvider: FlightProvider = {
     } else {
       // ITA Matrix es lento (~25-55s). Timeout defensivo para que un sidecar
       // colgado no bloquee la búsqueda combinada (el agregador tolera el fallo).
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 80_000);
-      const unlink = linkAbort(controller, ctx?.signal);
       // POS unificado: override manual (env/panel) o, si no, derivado del market
       // del selector de región. Sin esto ITA cotizaba en POS local (más caro).
       const salesCity = resolveSalesCity(cfg.salesCity, params.market);
-      let res: Response;
-      try {
-        res = await fetch(`${cfg.baseUrl}/search`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildBody(params, salesCity ?? "")),
-          cache: "no-store",
-          signal: controller.signal,
-        });
-      } catch {
-        throwIfAborted(ctx?.signal);
-        throw new ApiError("sidecar_unreachable", "No se pudo conectar con el sidecar de itamx.");
-      } finally {
-        clearTimeout(timer);
-        unlink();
-      }
-      if (!res.ok) {
-        throw new ApiError("itamx_error", `El sidecar de itamx respondió ${res.status}`, res.status);
-      }
-      mapped = mapItamxItems(await res.json(), params);
+      const raw = await sidecarJson<unknown>("itamx", `${cfg.baseUrl}/search`, buildBody(params, salesCity ?? ""), {
+        timeoutMs: 80_000,
+        signal: ctx?.signal,
+      });
+      mapped = mapItamxItems(raw, params);
     }
     // Referencia: sin markup (solo se completa el breakdown).
     return applyFlightPricing(mapped, false, 0);

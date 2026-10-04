@@ -200,14 +200,14 @@ export async function runMonthDiscovery(
         cached(
           `itamx-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}`,
           refTtl,
-          () => itamxDurationSweep(params, startDate, windowDays, nights),
+          () => itamxDurationSweep(params, startDate, windowDays, nights, ctx?.signal),
         ),
     });
   }
 
   for (const sweep of nativeSweeps) {
-    // Los sweeps nativos todavía no reciben el signal (F2): se deja de esperarlos
-    // al cancelar, y la verificación paga de abajo no arranca.
+    // Al cancelar se deja de esperar el sweep (el de ITA además corta su request) y
+    // la verificación paga de abajo no arranca.
     const rawRows = await raceAbort(
       tryDateSource({
         id: sweep.id,

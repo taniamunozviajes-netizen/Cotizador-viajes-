@@ -20,7 +20,8 @@
 
 import { gflightsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
-import { linkAbort, throwIfAborted } from "../searchContext";
+import { sidecarJson } from "./kit/sidecarJson";
+import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { applyFlightPricing } from "../pricing";
 import type {
@@ -196,44 +197,13 @@ export const gflightsProvider: FlightProvider = {
     // La API interna es rápida (segundos), pero ponemos un timeout defensivo
     // para que un sidecar colgado no bloquee la búsqueda combinada (el
     // agregador tolera el fallo con allSettled).
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30_000);
-    const unlink = linkAbort(controller, ctx?.signal);
-    let mapped: FlightResult[];
-    try {
-      let res: Response;
-      try {
-        res = await fetch(`${cfg.baseUrl}/search`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildBody(params)),
-          cache: "no-store",
-          signal: controller.signal,
-        });
-      } catch {
-        throwIfAborted(ctx?.signal);
-        throw new ApiError(
-          "sidecar_unreachable",
-          "No se pudo conectar con el sidecar de Google Flights.",
-        );
-      } finally {
-        clearTimeout(timer);
-        unlink();
-      }
-      if (!res.ok) {
-        throw new ApiError(
-          res.status === 429 ? "rate_limit" : "gflights_error",
-          `El sidecar de Google Flights respondió ${res.status}`,
-          res.status,
-        );
-      }
-      mapped = mapGflightsItems(await res.json(), params);
-    } catch (err) {
-      // fli/sidecar falló. gflights es una HOJA pura: no encadena fallbacks acá.
-      // El híbrido (gflights vacío/caído → SearchApi) vive en la orquestación
-      // (registry.withReferenceFallback). Ver PLAN-PISO-PRE-IA-v2.md (Tanda 2/3).
-      throw err;
-    }
+    // gflights es una HOJA pura: si fli/sidecar falla, lanza. El híbrido (gflights
+    // vacío/caído → SearchApi) vive en la orquestación (registry.withReferenceFallback).
+    const raw = await sidecarJson<unknown>("gflights", `${cfg.baseUrl}/search`, buildBody(params), {
+      timeoutMs: 30_000,
+      signal: ctx?.signal,
+    });
+    const mapped = mapGflightsItems(raw, params);
 
     // fli puede responder VACÍO por el muro anti-bot de Google: se devuelve []
     // y la orquestación decide el fallback (SearchApi). Referencia: sin markup.
@@ -251,25 +221,17 @@ export const gflightsProvider: FlightProvider = {
     const cfg = gflightsConfig();
     if (cfg.useMock || !ctx || !ref) return [];
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30_000);
-    let res: Response;
+    let data: { options?: Array<Record<string, unknown>> };
     try {
-      res = await fetch(`${cfg.baseUrl}/booking-links`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...buildBody(ctx), ref }),
-        cache: "no-store",
-        signal: controller.signal,
-      });
+      data = await sidecarJson<{ options?: Array<Record<string, unknown>> }>(
+        "gflights",
+        `${cfg.baseUrl}/booking-links`,
+        { ...buildBody(ctx), ref },
+        { timeoutMs: 30_000 },
+      );
     } catch {
       return []; // best-effort: la UI cae al deep link
-    } finally {
-      clearTimeout(timer);
     }
-    if (!res.ok) return [];
-
-    const data = (await res.json()) as { options?: Array<Record<string, unknown>> };
     const options = Array.isArray(data.options) ? data.options : [];
     return options
       .filter((o) => o.url)

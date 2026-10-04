@@ -12,7 +12,7 @@
  */
 
 import { gflightsConfig } from "@/lib/config";
-import { ApiError } from "@/lib/errors";
+import { sidecarJson } from "./kit/sidecarJson";
 import { shiftDate } from "../cheapest";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
 import type { FlightResult, FlightSearchParams } from "../types";
@@ -97,44 +97,23 @@ async function fetchRows(params: FlightSearchParams, days: number): Promise<Cale
     : undefined;
 
   // El price-graph es rápido (1 llamada); timeout defensivo generoso igual.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
-  let res: Response;
-  try {
-    res = await fetch(`${cfg.baseUrl}/price-graph`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        origin: params.origin,
-        destination: params.destination,
-        startDate: params.departureDate,
-        endDate,
-        cabinClass: params.cabinClass,
-        adults: params.adults,
-        currency: params.currency,
-        market: params.market,
-        stayDays,
-      }),
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError(
-      "sidecar_unreachable",
-      "No se pudo conectar con el sidecar de Google Flights.",
-    );
-  } finally {
-    clearTimeout(timer);
-  }
-  if (!res.ok) {
-    throw new ApiError(
-      res.status === 429 ? "rate_limit" : "gflights_error",
-      `El sidecar de Google Flights respondió ${res.status}`,
-      res.status,
-    );
-  }
-  const data = (await res.json()) as { days?: CalendarRow[] };
-  return Array.isArray(data.days) ? data.days : [];
+  const raw = await sidecarJson<{ days?: CalendarRow[] }>(
+    "gflights",
+    `${cfg.baseUrl}/price-graph`,
+    {
+      origin: params.origin,
+      destination: params.destination,
+      startDate: params.departureDate,
+      endDate,
+      cabinClass: params.cabinClass,
+      adults: params.adults,
+      currency: params.currency,
+      market: params.market,
+      stayDays,
+    },
+    { timeoutMs: 45_000 },
+  );
+  return Array.isArray(raw.days) ? raw.days : [];
 }
 
 /**
