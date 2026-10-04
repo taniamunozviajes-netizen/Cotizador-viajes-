@@ -21,6 +21,7 @@ import { shortDay } from "./v2/items";
 import { activeOption, optionTotals } from "./v2/selectors";
 import type { QuoteSessionV2 } from "./v2/types";
 import { todayInAgencyTz } from "@/lib/dates";
+import { writeFileAtomic } from "@/lib/fsAtomic";
 
 /** Una cotización guardada: la sesión + metadatos de negocio. */
 export interface SavedQuote {
@@ -160,7 +161,7 @@ export function createFsQuoteStore(dir: string = DEFAULT_DIR): QuoteStore {
       }
 
       const saved: SavedQuote = { id, label, createdAt, updatedAt: now, session };
-      fs.writeFileSync(fileFor(dir, id), JSON.stringify(saved, null, 2), "utf8");
+      writeFileAtomic(fileFor(dir, id), JSON.stringify(saved, null, 2));
       return saved;
     },
 

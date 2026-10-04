@@ -10,6 +10,7 @@
  */
 
 import fs from "node:fs";
+import { writeFileAtomic } from "@/lib/fsAtomic";
 import path from "node:path";
 
 export interface RuntimeSettings {
@@ -88,7 +89,7 @@ export function saveSettings(patch: Partial<RuntimeSettings>): RuntimeSettings {
       else (next as Record<string, unknown>)[k] = v;
     }
   }
-  fs.writeFileSync(FILE, JSON.stringify(next, null, 2), "utf8");
+  writeFileAtomic(FILE, JSON.stringify(next, null, 2));
   cache = next;
   try {
     cacheMtimeMs = fs.statSync(FILE).mtimeMs;
