@@ -13,7 +13,8 @@
 import type { agencyConfig } from "@/lib/config";
 import { runMonthDiscovery } from "@/lib/flights/monthDiscovery";
 import type { DiscoveryGrid } from "@/lib/flights/discovery";
-import type { CabinClass, FlightProvider, FlightSearchParams } from "@/lib/flights/types";
+import type { CabinClass, FlightProvider, FlightSearchParams, SearchContext } from "@/lib/flights/types";
+import { throwIfAborted } from "@/lib/flights/searchContext";
 import { shiftDate } from "@/lib/flights/cheapest";
 import type { PreferenceProfile } from "@/lib/scoring/types";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
@@ -117,15 +118,21 @@ export function makeMoveExecutor(
   providers: FlightProvider[],
   agency: ReturnType<typeof agencyConfig>,
   perMoveMs: number = PER_MOVE_TIMEOUT_MS,
+  ctx?: SearchContext,
 ): (move: DirectorMove) => Promise<PooledItinerary[]> {
   return async (move) => {
+    // Cancelado por el cliente: no arranca la movida (el director propaga el error).
+    throwIfAborted(ctx?.signal);
     const origins = (move.intent.route?.origins ?? []).slice(0, 3); // acota alt-airports
     if (origins.length === 0 || !move.intent.dateWindow?.start) return [];
     const nr = move.intent.nightsRange;
     const per = Math.max(2_000, Math.floor(perMoveMs / origins.length));
     const all: PooledItinerary[] = [];
     for (const origin of origins) {
+      throwIfAborted(ctx?.signal);
       const params = paramsFor(move, origin, agency);
+      // La cota por movida NO cancela (las búsquedas tardías terminan y quedan en
+      // cache); solo el aborto del cliente corta el trabajo.
       const res = await withTimeout(
         runMonthDiscovery(
           params,
@@ -141,9 +148,13 @@ export function makeMoveExecutor(
           },
           providers,
           agency,
+          undefined,
+          undefined,
+          ctx,
         ),
         per,
       );
+      throwIfAborted(ctx?.signal);
       if (res) all.push(...confirmedFromGrid(res.grid, res.source, move.destination, origin));
     }
     return all;
@@ -156,6 +167,8 @@ export interface RunResearchOptions extends DirectorOptions {
   now?: () => number;
   /** Fase 3 (parkeado): la IA reordena/poda el ladder de una (rankLadder). Default false. */
   hybrid?: boolean;
+  /** Cancelación + correlación de logs (el signal del request). */
+  ctx?: SearchContext;
   /**
    * Fase 3: orquestación ADAPTATIVA — la IA elige la próxima palanca tras cada una,
    * mirando un resumen SIN precios. Medida (no default). Tiene prioridad sobre `hybrid`.
@@ -209,7 +222,7 @@ export async function runResearchWithDirector(
   };
   const limits = opts.limits ?? DEFAULT_RESEARCH_BUDGET;
   const budget = new ResearchBudget(limits, opts.now);
-  const runMove = makeMoveExecutor(providers, agency, opts.perMoveMs);
+  const runMove = makeMoveExecutor(providers, agency, opts.perMoveMs, opts.ctx);
   return runResearchDirector(
     intent,
     profile,

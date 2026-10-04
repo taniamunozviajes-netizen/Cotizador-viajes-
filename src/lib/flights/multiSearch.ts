@@ -16,7 +16,8 @@
 import type { FlightSearcher } from "./cheapest";
 import { shiftDate } from "./cheapest";
 import { offerKey } from "./identity";
-import type { CabinClass, FlightResult, FlightSearchParams } from "./types";
+import { throwIfAborted } from "./searchContext";
+import type { CabinClass, FlightResult, FlightSearchParams, SearchContext } from "./types";
 
 export interface MultiSearchParams {
   origins: string[];
@@ -148,10 +149,13 @@ export async function runMultiSearch(
   client: FlightSearcher,
   params: MultiSearchParams,
   cap = DEFAULT_COMBO_CAP,
+  ctx?: SearchContext,
 ): Promise<MultiSearchResult> {
   const { combos, planned, capped } = buildSearchCombos(params, cap);
 
-  const settled = await Promise.allSettled(combos.map((c) => client.search(c)));
+  const settled = await Promise.allSettled(combos.map((c) => client.search(c, ctx)));
+  // Cancelado: no devolver un resultado parcial como si fuera completo.
+  throwIfAborted(ctx?.signal);
 
   const byId = new Map<string, FlightResult>();
   let combosFailed = 0;

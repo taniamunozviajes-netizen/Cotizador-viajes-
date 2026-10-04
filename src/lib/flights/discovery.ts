@@ -16,7 +16,8 @@
 import { shiftDate, type FlightSearcher } from "./cheapest";
 import type { FlightMatrixResult } from "./matrix";
 import { DEFAULT_SCORE_WEIGHTS, flightQualityOf, scoreCell } from "./cellQuality";
-import type { FlightSearchParams } from "./types";
+import { throwIfAborted } from "./searchContext";
+import type { FlightSearchParams, SearchContext } from "./types";
 import { opportunitySignals } from "@/lib/scoring/opportunity";
 import { todayInAgencyTz } from "@/lib/dates";
 
@@ -502,6 +503,7 @@ export async function fillDiscoveryGrid(
   depFlex: number,
   nightsFlex: number,
   cap = DEFAULT_DISCOVERY_CAP,
+  ctx?: SearchContext,
 ): Promise<DiscoveryGrid> {
   const baseDeparture = params.departureDate;
   const baseNights = baseNightsOf(params);
@@ -515,6 +517,8 @@ export async function fillDiscoveryGrid(
     baseDeparture,
     baseNights,
     cap,
+    undefined,
+    ctx,
   );
 }
 
@@ -533,7 +537,9 @@ export async function fillDiscoveryGridAxes(
   baseNights: number,
   cap = DEFAULT_DISCOVERY_CAP,
   deadlineMs?: number,
+  ctx?: SearchContext,
 ): Promise<DiscoveryGrid> {
+  throwIfAborted(ctx?.signal);
   const pairs = centeredDurationPairs(departureDates, nightsOptions, baseDeparture, baseNights, cap);
   // Con `deadlineMs`, la grilla se arma con lo que llegó a tiempo: una búsqueda
   // lenta ya no anula a las demás (Ignav real en paralelo tarda 11-21 s).
@@ -549,16 +555,21 @@ export async function fillDiscoveryGridAxes(
   const jobs = pairs.flatMap((p, i) =>
     searchers.map((s) => ({
       i,
-      promise: s.search({
-        ...params,
-        departureDate: p.departureDate,
-        returnDate: shiftDate(p.departureDate, p.nights),
-      }),
+      promise: s.search(
+        {
+          ...params,
+          departureDate: p.departureDate,
+          returnDate: shiftDate(p.departureDate, p.nights),
+        },
+        ctx,
+      ),
     })),
   );
   const settled = await Promise.allSettled(
     jobs.map((j) => (deadline ? Promise.race([j.promise, deadline]) : j.promise)),
   );
+  // Cancelado: una grilla a medio llenar no se arma ni se cachea.
+  throwIfAborted(ctx?.signal);
 
   // Mejor precio por índice de par (entre todos los searchers), con su señal de
   // vuelo (escalas/duración/overnight/autoconexión) tomada del itinerario elegido.

@@ -36,7 +36,8 @@ import { flightQualityOf } from "@/lib/flights/cellQuality";
 import { cachedSearcher, hasPricesGrid } from "@/lib/flights/dateSources";
 import { shiftDate, type FlightSearcher } from "@/lib/flights/cheapest";
 import { flightCacheKey } from "@/lib/flights/request";
-import type { FlightProvider, FlightSearchParams } from "@/lib/flights/types";
+import { isCallerAbort, raceAbort, throwIfAborted } from "@/lib/flights/searchContext";
+import type { FlightProvider, FlightSearchParams, SearchContext } from "@/lib/flights/types";
 
 /** Celdas a verificar como vendibles sobre el mapa de referencia (capa 2). */
 export const MONTH_TOP_K = 8;
@@ -75,18 +76,23 @@ export async function verifyTopK(
   sourceId: string,
   k: number,
   onCell?: (cell: VerifiedCell) => void,
+  ctx?: SearchContext,
 ): Promise<VerifiedCell[]> {
+  throwIfAborted(ctx?.signal);
   const targets = topKDepartureNights(grid, k);
   const out: VerifiedCell[] = new Array(targets.length);
   await Promise.all(
     targets.map(async (t, i) => {
       let cell: VerifiedCell;
       try {
-        const res = await searcher.search({
-          ...params,
-          departureDate: t.departureDate,
-          returnDate: shiftDate(t.departureDate, t.nights),
-        });
+        const res = await searcher.search(
+          {
+            ...params,
+            departureDate: t.departureDate,
+            returnDate: shiftDate(t.departureDate, t.nights),
+          },
+          ctx,
+        );
         if (res.length === 0) {
           cell = { departureDate: t.departureDate, nights: t.nights, priceSellable: null, currency: null, source: sourceId };
         } else {
@@ -105,13 +111,16 @@ export async function verifyTopK(
             source: cheapest.provider || sourceId,
           };
         }
-      } catch {
+      } catch (err) {
+        // Cancelado: no es "sin vuelos"; no se emite la celda.
+        if (isCallerAbort(err, ctx?.signal)) return;
         cell = { departureDate: t.departureDate, nights: t.nights, priceSellable: null, currency: null, source: sourceId };
       }
       out[i] = cell;
       onCell?.(cell);
     }),
   );
+  throwIfAborted(ctx?.signal);
   return out;
 }
 
@@ -159,7 +168,9 @@ export async function runMonthDiscovery(
   agency: ReturnType<typeof agencyConfig>,
   topK = MONTH_TOP_K,
   progress?: DiscoveryProgress,
+  ctx?: SearchContext,
 ): Promise<{ grid: DiscoveryGrid; source: string }> {
+  throwIfAborted(ctx?.signal);
   const startDate = axes.startDate;
   const windowDays = axes.windowDays;
   const nights = buildNightsRangeExplicit(axes.nightsMin, axes.nightsMax);
@@ -195,11 +206,16 @@ export async function runMonthDiscovery(
   }
 
   for (const sweep of nativeSweeps) {
-    const rawRows = await tryDateSource({
-      id: sweep.id,
-      run: sweep.run,
-      hasData: (rows) => rows.length > 0,
-    });
+    // Los sweeps nativos todavía no reciben el signal (F2): se deja de esperarlos
+    // al cancelar, y la verificación paga de abajo no arranca.
+    const rawRows = await raceAbort(
+      tryDateSource({
+        id: sweep.id,
+        run: sweep.run,
+        hasData: (rows) => rows.length > 0,
+      }),
+      ctx?.signal,
+    );
     if (!rawRows) continue;
     const rows = withUsdRows(rawRows, "estimated");
     const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows);
@@ -210,7 +226,7 @@ export async function runMonthDiscovery(
         // pinta ya y luego "enciende" las celdas confirmadas de a una.
         progress?.onGrid?.(grid, sweep.id);
         const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
-        const verified = await verifyTopK(searcher, grid, params, reservable.id, topK, progress?.onCell);
+        const verified = await verifyTopK(searcher, grid, params, reservable.id, topK, progress?.onCell, ctx);
         const merged = applyVerification(grid, verified);
         return { grid: merged, source: `${sweep.id}+${reservable.id}` };
       }
@@ -220,12 +236,13 @@ export async function runMonthDiscovery(
   }
 
   // 2) Fallback reservable (Ignav + LiteAPI), CAPEADO por cercanía al centro.
+  throwIfAborted(ctx?.signal);
   const searchers = providers
     .filter((p) => p.capabilities.reservableSearch)
     .map((p) => cachedSearcher(p, agency.cacheTtlMs));
   const sourceIds = providers.filter((p) => p.capabilities.reservableSearch).map((p) => p.id);
   const fill = () =>
-    fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights, axes.cap, axes.deadlineMs);
+    fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights, axes.cap, axes.deadlineMs, ctx);
   const grid =
     axes.deadlineMs !== undefined
       ? await fill()

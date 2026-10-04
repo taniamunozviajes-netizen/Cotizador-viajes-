@@ -42,6 +42,32 @@ export function linkAbort(controller: AbortController, signal?: AbortSignal): ()
   return () => signal.removeEventListener("abort", onAbort);
 }
 
+/**
+ * Resuelve con `p`, o rechaza apenas se aborta el signal. No cancela el trabajo
+ * de `p` (eso lo hace quien recibe el signal): solo deja de esperarlo.
+ */
+export function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) {
+    p.catch(() => {});
+    return Promise.reject(abortedError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortedError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
 export type ProviderCallStatus = "ok" | "empty" | "aborted" | "timeout" | "rate_limited" | "error";
 
 function statusOf(err: unknown, signal?: AbortSignal): ProviderCallStatus {

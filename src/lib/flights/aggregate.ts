@@ -23,7 +23,8 @@ import {
   type ProviderStatus,
 } from "./metrics";
 import { flightCacheKey } from "./request";
-import type { FlightProvider, FlightResult, FlightSearchParams } from "./types";
+import { isCallerAbort, throwIfAborted } from "./searchContext";
+import type { FlightProvider, FlightResult, FlightSearchParams, SearchContext } from "./types";
 
 export interface AggregateOptions {
   /** TTL de cache para proveedores reservables (ms). */
@@ -115,7 +116,8 @@ export function aggregateSearcher(
   const pool = createPool(opts.maxConcurrency ?? 6);
 
   return {
-    async search(params: FlightSearchParams): Promise<FlightResult[]> {
+    async search(params: FlightSearchParams, ctx?: SearchContext): Promise<FlightResult[]> {
+      throwIfAborted(ctx?.signal);
       const settled = await Promise.allSettled(
         providers.map((p) =>
           pool(async () => {
@@ -128,9 +130,15 @@ export function aggregateSearcher(
             const timeout = p.bookable ? bookableTimeout : referenceTimeout;
             const started = Date.now();
             try {
+              // El signal que recibe el provider se aborta por timeout O por el llamador:
+              // en ambos casos se corta el fetch real, no solo la espera.
               const results = await withTimeout(
-                () => cached(`${p.id}|${flightCacheKey(params)}`, ttl, () => p.search(params)),
+                (signal) =>
+                  cached(`${p.id}|${flightCacheKey(params)}`, ttl, () =>
+                    p.search(params, { ...ctx, signal }),
+                  ),
                 timeout,
+                ctx?.signal,
               );
               recordProviderCall(
                 p.id,
@@ -139,6 +147,8 @@ export function aggregateSearcher(
               );
               return results;
             } catch (err) {
+              // Cancelación del llamador: no es una falla del proveedor, no alimenta el breaker.
+              if (isCallerAbort(err, ctx?.signal)) throw err;
               recordProviderCall(
                 p.id,
                 statusFromError(err),
@@ -147,9 +157,10 @@ export function aggregateSearcher(
               );
               throw err; // allSettled lo captura; no rompe a los demás
             }
-          }),
+          }, { signal: ctx?.signal }),
         ),
       );
+      throwIfAborted(ctx?.signal);
       const out: FlightResult[] = [];
       for (const s of settled) {
         if (s.status === "fulfilled") out.push(...s.value);
