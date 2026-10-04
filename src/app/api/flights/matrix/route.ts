@@ -26,13 +26,23 @@ import { tryDateSource, type SourceAttempt } from "@/lib/flights/dateSearchOrche
 import { cachedSearcher, hasPricesCells, runSourceCascade } from "@/lib/flights/dateSources";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
-import { flightSearchSchema, paramsFromInput, flightCacheKey } from "@/lib/flights/request";
+import {
+  dateIssueMessage,
+  flightSearchSchema,
+  paramsFromInput,
+  flightCacheKey,
+  withDateChecks,
+} from "@/lib/flights/request";
 
-const bodySchema = flightSearchSchema.extend({
-  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)"),
-  outFlex: z.number().int().min(0).max(5).default(3),
-  retFlex: z.number().int().min(0).max(5).default(3),
-});
+const bodySchema = withDateChecks(
+  flightSearchSchema.extend({
+    returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)"),
+    outFlex: z.number().int().min(0).max(5).default(3),
+    retFlex: z.number().int().min(0).max(5).default(3),
+  }),
+  // La ventana es ± outFlex: con base pasada puede haber fechas de ida válidas.
+  { windowDays: (d) => ((d.outFlex as number | undefined) ?? 0) + 1 },
+);
 
 /** Respuesta de matriz con el envelope uniforme (meta + estado por proveedor). */
 function matrixJson(body: Record<string, unknown>, providerIds: string[]): NextResponse {
@@ -73,7 +83,8 @@ export async function POST(req: Request) {
       {
         error: {
           code: "validation_error",
-          message: "Datos inválidos. La matriz necesita ida y vuelta.",
+          message:
+            dateIssueMessage(parsed.error) ?? "Datos inválidos. La matriz necesita ida y vuelta.",
           details: parsed.error.flatten().fieldErrors,
         },
       },

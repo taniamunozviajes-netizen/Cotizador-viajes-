@@ -11,15 +11,21 @@ import { mapIgnavError, toFriendlyError } from "@/lib/errors";
 import { ignavProvider } from "@/lib/flights/providers/ignav";
 import { findCheapestDates, type FlightSearcher } from "@/lib/flights/cheapest";
 import {
+  dateIssueMessage,
   flightSearchSchema,
+  withDateChecks,
   paramsFromInput,
   flightCacheKey,
 } from "@/lib/flights/request";
 import type { FlightSearchParams } from "@/lib/flights/types";
 
-const bodySchema = flightSearchSchema.extend({
-  rangeDays: z.number().int().min(1).max(7).default(3),
-});
+const bodySchema = withDateChecks(
+  flightSearchSchema.extend({
+    rangeDays: z.number().int().min(1).max(7).default(3),
+  }),
+  // El rango es ± alrededor de la fecha: con base de ayer todavía hay fechas válidas.
+  { windowDays: (d) => ((d.rangeDays as number | undefined) ?? 0) + 1 },
+);
 
 /** Envuelve el client de Ignav para cachear cada búsqueda por fecha. */
 function cachedClient(ttlMs: number): FlightSearcher {
@@ -47,7 +53,9 @@ export async function POST(req: Request) {
       {
         error: {
           code: "validation_error",
-          message: "Datos de búsqueda inválidos. Revisá origen, destino y fechas.",
+          message:
+            dateIssueMessage(parsed.error) ??
+            "Datos de búsqueda inválidos. Revisá origen, destino y fechas.",
           details: parsed.error.flatten().fieldErrors,
         },
       },

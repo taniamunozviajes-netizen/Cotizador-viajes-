@@ -24,11 +24,20 @@ import { buildEnvelope } from "@/lib/flights/envelope";
 import { tryDateSource, type SourceAttempt } from "@/lib/flights/dateSearchOrchestrator";
 import { cachedSearcher, hasPricesDays, runSourceCascade } from "@/lib/flights/dateSources";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
-import { flightSearchSchema, paramsFromInput, flightCacheKey } from "@/lib/flights/request";
+import {
+  dateIssueMessage,
+  flightSearchSchema,
+  paramsFromInput,
+  flightCacheKey,
+  withDateChecks,
+} from "@/lib/flights/request";
 
-const bodySchema = flightSearchSchema.extend({
-  days: z.number().int().min(7).max(60).default(30),
-});
+const bodySchema = withDateChecks(
+  flightSearchSchema.extend({
+    days: z.number().int().min(7).max(60).default(30),
+  }),
+  { windowDays: (d) => d.days as number | undefined },
+);
 
 /** Respuesta de calendario con el envelope uniforme (meta + estado por proveedor). */
 function calendarJson(body: Record<string, unknown>, providerIds: string[]): NextResponse {
@@ -74,7 +83,9 @@ export async function POST(req: Request) {
       {
         error: {
           code: "validation_error",
-          message: "Datos de búsqueda inválidos. Revisá origen, destino y fechas.",
+          message:
+            dateIssueMessage(parsed.error) ??
+            "Datos de búsqueda inválidos. Revisá origen, destino y fechas.",
           details: parsed.error.flatten().fieldErrors,
         },
       },

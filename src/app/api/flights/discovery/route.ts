@@ -37,10 +37,16 @@ import {
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
 import { runMonthDiscovery, withUsdRows } from "@/lib/flights/monthDiscovery";
 import { cachedSearcher, hasPricesGrid } from "@/lib/flights/dateSources";
-import { flightSearchSchema, paramsFromInput, flightCacheKey } from "@/lib/flights/request";
+import {
+  dateIssueMessage,
+  flightSearchSchema,
+  paramsFromInput,
+  flightCacheKey,
+  withDateChecks,
+} from "@/lib/flights/request";
 import type { FlightProvider, FlightSearchParams } from "@/lib/flights/types";
 
-const bodySchema = flightSearchSchema
+const baseBodySchema = flightSearchSchema
   .extend({
     // Forma "Afinar" (vecindad ±flex): parte de un par ida/vuelta concreto.
     depFlex: z.number().int().min(0).max(5).default(3),
@@ -61,6 +67,12 @@ const bodySchema = flightSearchSchema
         "Modo mes: enviá windowDays + nightsMin/nightsMax. Modo afinar: enviá returnDate.",
     },
   );
+
+// Modo mes: la ventana corre hacia adelante desde el inicio. Modo afinar: ± depFlex.
+const bodySchema = withDateChecks(baseBodySchema, {
+  windowDays: (d) =>
+    (d.windowDays as number | undefined) ?? ((d.depFlex as number | undefined) ?? 0) + 1,
+});
 
 /** true si el body pide la forma "mes × noches". */
 function isMonthMode(d: z.infer<typeof bodySchema>): boolean {
@@ -181,7 +193,9 @@ export async function POST(req: Request) {
       {
         error: {
           code: "validation_error",
-          message: "Datos inválidos. El descubrimiento por duración necesita ida y vuelta.",
+          message:
+            dateIssueMessage(parsed.error) ??
+            "Datos inválidos. El descubrimiento por duración necesita ida y vuelta.",
           details: parsed.error.flatten().fieldErrors,
         },
       },

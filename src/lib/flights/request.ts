@@ -7,6 +7,8 @@ import { z } from "zod";
 import type { agencyConfig } from "@/lib/config";
 import type { CabinClass, FlightSearchParams } from "./types";
 import type { MultiSearchParams } from "./multiSearch";
+import { shiftDate } from "./cheapest";
+import { todayInAgencyTz } from "@/lib/dates";
 
 const iata = z.string().trim().min(3).max(4).toUpperCase();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)");
@@ -33,6 +35,94 @@ const iataList = z
   .refine((arr) => arr.length >= 1 && arr.length <= 4, {
     message: "Ingresá entre 1 y 4 aeropuertos.",
   });
+
+export interface DateCheckOptions {
+  /** "Hoy" (YYYY-MM-DD). Default: hoy en la zona de la agencia. Inyectable en tests. */
+  today?: string;
+  /**
+   * Días de ventana HACIA ADELANTE que cubre el pedido desde su fecha de inicio
+   * (grilla de mes, calendario). El inicio puede haber pasado mientras la ventana
+   * llegue a hoy: "octubre" pedido el 4-oct sigue siendo válido.
+   */
+  windowDays?: (data: DateCheckInput) => number | undefined;
+}
+
+export interface DateCheckInput {
+  departureDate: string;
+  returnDate?: string;
+  startDate?: string;
+  [k: string]: unknown;
+}
+
+export interface DateIssue {
+  path: "departureDate" | "returnDate";
+  message: string;
+}
+
+/** dd/mm/aaaa para mensajes. */
+function pretty(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+/**
+ * Coherencia de fechas de un pedido de vuelos: la ida no puede haber pasado y
+ * la vuelta no puede ser anterior a la ida. Puro (recibe "hoy").
+ */
+export function dateRangeIssues(
+  data: DateCheckInput,
+  today: string,
+  windowDays?: number,
+): DateIssue[] {
+  const issues: DateIssue[] = [];
+  const start = data.startDate ?? data.departureDate;
+  const lastUsable = windowDays && windowDays > 1 ? shiftDate(start, windowDays - 1) : start;
+  if (lastUsable < today) {
+    issues.push({
+      path: "departureDate",
+      message: `La fecha de salida (${pretty(start)}) ya pasó. Hoy es ${pretty(today)}.`,
+    });
+  }
+  if (data.returnDate && data.returnDate < data.departureDate) {
+    issues.push({
+      path: "returnDate",
+      message: `La vuelta (${pretty(data.returnDate)}) no puede ser anterior a la ida (${pretty(data.departureDate)}).`,
+    });
+  }
+  return issues;
+}
+
+/**
+ * Agrega la validación de fechas a un schema de pedido de vuelos. Va al FINAL
+ * (después de los .extend() de cada ruta): un schema refinado ya no se extiende.
+ */
+export function withDateChecks<S extends z.ZodTypeAny>(
+  schema: S,
+  options: DateCheckOptions = {},
+): z.ZodEffects<S, z.output<S>, z.input<S>> {
+  return schema.superRefine((data, ctx) => {
+    const d = data as DateCheckInput;
+    const today = options.today ?? todayInAgencyTz();
+    for (const issue of dateRangeIssues(d, today, options.windowDays?.(d))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [issue.path],
+        message: issue.message,
+        params: { kind: "date_range" },
+      });
+    }
+  });
+}
+
+/** Mensaje de la primera falla de fechas de un error de Zod, o null si no hubo. */
+export function dateIssueMessage(error: z.ZodError): string | null {
+  const issue = error.issues.find(
+    (i) =>
+      i.code === z.ZodIssueCode.custom &&
+      (i.params as { kind?: string } | undefined)?.kind === "date_range",
+  );
+  return issue?.message ?? null;
+}
 
 /** Campos base de búsqueda de vuelos (sin rango/calendario). */
 export const flightSearchSchema = z.object({

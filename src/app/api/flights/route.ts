@@ -26,7 +26,9 @@ import {
 import type { FlightProvider } from "@/lib/flights/types";
 import { buildSearchCombos, runMultiSearch } from "@/lib/flights/multiSearch";
 import {
+  dateIssueMessage,
   multiFlightSearchSchema,
+  withDateChecks,
   multiParamsFromInput,
 } from "@/lib/flights/request";
 
@@ -47,13 +49,15 @@ export async function POST(req: Request) {
     );
   }
 
-  const parsed = multiFlightSearchSchema.safeParse(json);
+  const parsed = withDateChecks(multiFlightSearchSchema).safeParse(json);
   if (!parsed.success) {
     return NextResponse.json(
       {
         error: {
           code: "validation_error",
-          message: "Datos de búsqueda inválidos. Revisá aeropuertos y fechas.",
+          message:
+            dateIssueMessage(parsed.error) ??
+            "Datos de búsqueda inválidos. Revisá aeropuertos y fechas.",
           details: parsed.error.flatten().fieldErrors,
         },
       },
