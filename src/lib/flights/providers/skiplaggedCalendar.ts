@@ -24,7 +24,7 @@ import { shiftDate } from "../cheapest";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
 import type { FlightResult, FlightSearchParams } from "../types";
 import { httpJson } from "./kit/httpJson";
-import { BROWSER_UA, centsToUnits } from "./skiplagged";
+import { BROWSER_UA, centsToUnits, skiplaggedErrorCode } from "./skiplagged";
 
 /** Parámetros mínimos para armar la query de flex.php. */
 export interface FlexUrlParams {
@@ -269,6 +269,8 @@ export async function fetchSkiplaggedCalendar(
         "User-Agent": BROWSER_UA,
         Accept: "application/json",
       },
+      provider: "skiplagged",
+      errorCode: skiplaggedErrorCode,
     });
   } catch (err) {
     if (err instanceof ApiError) throw err;

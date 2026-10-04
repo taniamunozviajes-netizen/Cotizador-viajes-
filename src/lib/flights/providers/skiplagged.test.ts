@@ -5,6 +5,7 @@ import {
   endsAtDestination,
   mapSkiplaggedItems,
   secondsToMinutes,
+  skiplaggedErrorCode,
 } from "./skiplagged";
 import type { FlightLeg, FlightSearchParams } from "../types";
 import searchFixture from "./__fixtures__/skiplagged-search.json";
@@ -378,5 +379,19 @@ describe("cálculo de escalas (stops)", () => {
     const results = mapSkiplaggedItems(mock, defaultParams);
     expect(results).toHaveLength(1);
     expect(results[0].outbound.stops).toBe(2);
+  });
+});
+
+describe("skiplaggedErrorCode — desafío de Cloudflare", () => {
+  const challenge = '<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title>';
+
+  it("un 403/503 con la página de desafío es 'blocked', no un problema de credenciales", () => {
+    expect(skiplaggedErrorCode(403, challenge)).toBe("blocked");
+    expect(skiplaggedErrorCode(503, challenge)).toBe("blocked");
+  });
+
+  it("un 403 con JSON u otro status cae al código genérico", () => {
+    expect(skiplaggedErrorCode(403, '{"error":"forbidden"}')).toBeUndefined();
+    expect(skiplaggedErrorCode(500, challenge)).toBeUndefined();
   });
 });

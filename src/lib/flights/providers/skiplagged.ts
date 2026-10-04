@@ -223,6 +223,17 @@ function mockSkiplagged(params: FlightSearchParams): FlightResult[] {
   ];
 }
 
+/**
+ * Cloudflare responde 403/503 con una página HTML de desafío ("Just a moment...")
+ * cuando no reconoce al cliente. No es un problema de credenciales: es un bloqueo.
+ * Medido 2026-10-04: desde el `fetch` de Node se bloquea SIEMPRE (huella TLS);
+ * el mismo pedido con curl responde 200.
+ */
+export function skiplaggedErrorCode(status: number, bodyText: string): string | undefined {
+  const html = /^s*<(!doctype|html)/i.test(bodyText) || /just a moment/i.test(bodyText);
+  return (status === 403 || status === 503) && html ? "blocked" : undefined;
+}
+
 export const skiplaggedProvider: FlightProvider = {
   id: "skiplagged",
   label: "Skiplagged",
@@ -254,6 +265,8 @@ export const skiplaggedProvider: FlightProvider = {
         signal: ctx?.signal,
         // Sin este UA la API responde 403: es un endpoint pensado para su web.
         headers: { "User-Agent": BROWSER_UA, Accept: "application/json" },
+        provider: "skiplagged",
+        errorCode: skiplaggedErrorCode,
       });
     } catch (err) {
       if (err instanceof ApiError) throw err;
