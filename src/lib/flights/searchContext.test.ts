@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/errors";
 import { createLogger } from "@/lib/log";
 import { ignavClient } from "./client";
+import { providerMetric, resetMetrics } from "./metrics";
 import { isCallerAbort, linkAbort, throwIfAborted, withCallLog } from "./searchContext";
 import type { FlightProvider, FlightResult, FlightSearchParams, SearchContext } from "./types";
 
@@ -192,5 +193,21 @@ describe("Ignav respeta el signal", () => {
     vi.stubEnv("IGNAV_API_KEY", "test-key");
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("fetch failed"))));
     await expect(ignavClient.search(params)).rejects.toMatchObject({ code: "network_error" });
+  });
+});
+
+describe("withCallLog — cuenta requests reales para el gasto estimado", () => {
+  it("cada search real suma uno, falle o no; no toca el breaker", async () => {
+    resetMetrics("fake");
+    const { logger } = capture();
+    const ok = withCallLog(provider(async () => []), logger);
+    const bad = withCallLog(provider(async () => { throw new Error("x"); }), logger);
+    await ok.search(params);
+    await ok.search(params);
+    await expect(bad.search(params)).rejects.toThrow();
+    const m = providerMetric("fake");
+    expect(m.realCalls).toBe(3);
+    expect(m.calls).toBe(0); // el breaker/semáforo lo siguen alimentando el agregador y el orquestador
+    expect(m.circuitOpen).toBe(false);
   });
 });

@@ -28,6 +28,7 @@ interface Metrics {
   lastError: string | null;
   lastFailure: { status: string; error: string | null; at: number } | null;
   calls: number;
+  realCalls: number;
   circuitOpen: boolean;
 }
 interface ProviderInfo {
@@ -274,7 +275,7 @@ export default function ConfiguracionPage() {
                       </span>
                       {p?.estimatedSpendUsd != null && (
                         <span className="metric" title="Llamadas reales × costo estimado por llamada, desde que arrancó el server">
-                          Gasto estimado: <strong>US$ {p.estimatedSpendUsd.toFixed(3)}</strong>
+                          Gasto estimado: <strong>US$ {p.estimatedSpendUsd.toFixed(3)}</strong> ({m?.realCalls ?? 0} requests)
                         </span>
                       )}
                       {m?.lastFailure && (

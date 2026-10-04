@@ -22,9 +22,9 @@ export const GET = withRequest("flights/providers", async () => {
       capabilities: p.capabilities,
       resolvesBookingLinks: typeof p.getBookingLinks === "function",
       metrics,
-      // Gasto estimado desde que arrancó el server: llamadas reales × costo declarado.
+      // Gasto estimado desde que arrancó el server: requests reales × costo declarado.
       // null = la fuente no declara costo (no se inventa).
-      estimatedSpendUsd: cost == null ? null : Math.round(metrics.calls * cost * 1000) / 1000,
+      estimatedSpendUsd: cost == null ? null : Math.round(metrics.realCalls * cost * 1000) / 1000,
     };
   });
   return NextResponse.json({ providers });

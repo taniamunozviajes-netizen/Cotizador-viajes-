@@ -9,6 +9,7 @@
 
 import { ApiError } from "@/lib/errors";
 import { log as rootLog, type Logger } from "@/lib/log";
+import { countRealCall } from "./metrics";
 import type { FlightProvider, FlightResult, FlightSearchParams, SearchContext } from "./types";
 
 /** Error de cancelación por el llamador (no es una falla del proveedor). */
@@ -97,6 +98,7 @@ export function withCallLog(provider: FlightProvider, logger: Logger = rootLog):
         date: params.departureDate,
         returnDate: params.returnDate,
       };
+      countRealCall(provider.id);
       try {
         const results = await provider.search(params, ctx);
         logger.info("provider.call", {

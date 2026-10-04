@@ -38,6 +38,12 @@ interface ProviderMetric {
   circuitOpenUntil: number | null;
   /** Última falla REAL (no se borra con el siguiente ok): para diagnosticar. */
   lastFailure: ProviderFailure | null;
+  /**
+   * Requests que de verdad salieron hacia el proveedor (cada `search` real, también
+   * las verificaciones de la grilla, que no pasan por el agregador). Base del gasto
+   * estimado; no afecta al breaker.
+   */
+  realCalls: number;
 }
 
 export interface ProviderFailure {
@@ -86,6 +92,7 @@ function blank(): ProviderMetric {
     consecutiveEmpty: 0,
     circuitOpenUntil: null,
     lastFailure: null,
+    realCalls: 0,
   };
 }
 
@@ -146,6 +153,11 @@ export function recordProviderCall(
   }
 }
 
+/** Cuenta un request real al proveedor (para el gasto estimado). */
+export function countRealCall(id: string): void {
+  entry(id).realCalls += 1;
+}
+
 /** ¿El circuito de este proveedor está abierto (hay que saltearlo)? */
 export function isCircuitOpen(id: string, now: number = Date.now()): boolean {
   const m = store.get(id);
@@ -166,6 +178,8 @@ export interface ProviderMetricView {
   lastUsedAt: number | null;
   /** Última falla real, aunque después haya habido llamadas exitosas. */
   lastFailure: ProviderFailure | null;
+  /** Requests reales al proveedor (incluye verificaciones); base del gasto estimado. */
+  realCalls: number;
   circuitOpen: boolean;
   /** ms hasta que el circuito se cierre (0 si está cerrado). */
   circuitCooldownMs: number;
@@ -196,6 +210,7 @@ export function providerMetric(id: string, now: number = Date.now()): ProviderMe
     lastError: m.lastError,
     lastUsedAt: m.lastUsedAt,
     lastFailure: m.lastFailure,
+    realCalls: m.realCalls,
     circuitOpen,
     circuitCooldownMs: circuitOpen ? (m.circuitOpenUntil as number) - now : 0,
     health: healthOf(m, circuitOpen),
