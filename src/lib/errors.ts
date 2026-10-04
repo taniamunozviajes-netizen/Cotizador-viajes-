@@ -221,6 +221,8 @@ function mapGenericProviderError(label: string, code: string, status?: number): 
       return { code, message: `No se pudo conectar con ${label}. Intentá de nuevo en unos minutos.` };
     case "bad_response":
       return { code, message: `${label} devolvió una respuesta que no se pudo leer. Intentá de nuevo.` };
+    case "blocked":
+      return { code, message: `${label} está limitando las consultas en este momento. Probá de nuevo en unos minutos.` };
     default:
       return {
         code: code || "unknown",
@@ -245,7 +247,7 @@ export function mapProviderError(
   const id = providerId ?? "";
   const label = PROVIDER_LABEL[id];
   const own = PROVIDER_MAPPER[id];
-  if (label && (code === "timeout" || code === "bad_response" || code === "network_error")) {
+  if (label && (code === "timeout" || code === "bad_response" || code === "network_error" || code === "blocked")) {
     return mapGenericProviderError(label, code, status);
   }
   if (own) return own(code, status);

@@ -200,7 +200,8 @@ export async function itamxCalendarNative(
   const endDate = shiftDate(startDate, Math.max(1, windowDays));
 
   const controller = new AbortController();
-  // Una sola llamada al summarizer calendar de ITA (~30-40s para un mes).
+  // Una llamada al sidecar, que parte la ventana en tramos de 3 días en paralelo
+  // (ITA deja fechas vacías en ventanas largas). ~50 s para un mes.
   const timer = setTimeout(() => controller.abort(), 120_000);
   let res: Response;
   try {
@@ -216,7 +217,12 @@ export async function itamxCalendarNative(
         nightsMax,
         cabinClass: params.cabinClass,
         maxStops: params.maxStops ?? undefined,
+        // Todos los pasajeros: el sidecar devuelve el TOTAL del grupo (ITA informa
+        // el precio por pasajero), comparable con la verificación vendible.
         adults: params.adults,
+        children: params.children,
+        infantsInSeat: params.infantsInSeat,
+        infantsOnLap: params.infantsOnLap,
         currency: params.currency,
         salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
       }),

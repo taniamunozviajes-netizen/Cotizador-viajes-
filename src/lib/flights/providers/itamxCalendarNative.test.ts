@@ -59,6 +59,13 @@ describe("itamxCalendarNative", () => {
     expect(sent.nightsMin).toBe(7);
     expect(sent.nightsMax).toBe(10);
     expect(sent.startDate).toBe("2026-10-13");
+    // viajan TODOS los pasajeros (antes solo adultos): el sidecar devuelve el total del grupo
+    expect(sent).toMatchObject({
+      adults: params.adults,
+      children: params.children,
+      infantsInSeat: params.infantsInSeat,
+      infantsOnLap: params.infantsOnLap,
+    });
   });
 
   it("descarta filas sin precio o sin fecha", async () => {

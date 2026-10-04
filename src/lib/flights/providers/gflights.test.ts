@@ -150,6 +150,17 @@ describe("mapGflightsItems", () => {
     expect(rt).toContain("returning 2026-09-20");
   });
 
+  it("bloqueo de Google informado por el sidecar = falla reintentable, no lista vacía", () => {
+    let err: unknown;
+    try {
+      mapGflightsItems({ itineraries: [], error: "Google no devolvio resultados", blocked: true }, params);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toMatchObject({ code: "blocked", providerId: "gflights", retryable: true });
+    expect(() => mapGflightsItems({ itineraries: [], error: "boom" }, params)).toThrowError(/boom/);
+  });
+
   it("descarta itinerarios sin precio o sin segmentos y tolera formas vacías", () => {
     const raw = {
       itineraries: [

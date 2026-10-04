@@ -108,7 +108,15 @@ function normalizeLeg(raw: unknown): FlightLeg | null {
 export function mapGflightsItems(raw: unknown, params: FlightSearchParams): FlightResult[] {
   const root = raw as Record<string, unknown>;
   if (root?.error) {
-    throw new ApiError("gflights_error", `Error del sidecar de Google Flights: ${String(root.error)}`);
+    // `blocked`: Google respondió sin datos tras los reintentos del sidecar (bloqueo
+    // blando). Es una FALLA de la fuente (reintentable), no "sin vuelos": así cuenta
+    // para el breaker y la orquestación cae al fallback.
+    throw new ApiError(
+      root.blocked ? "blocked" : "gflights_error",
+      `Error del sidecar de Google Flights: ${String(root.error)}`,
+      undefined,
+      { providerId: "gflights", retryable: Boolean(root.blocked) },
+    );
   }
   const list = (root?.itineraries ?? root?.results ?? []) as Array<Record<string, unknown>>;
   if (!Array.isArray(list)) return [];
