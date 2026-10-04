@@ -39,6 +39,10 @@ app = FastAPI(title="itamx sidecar", version="2.0.0")
 
 # Concurrencia del calendario (búsquedas Matrix simultáneas).
 CAL_WORKERS = int(os.environ.get("ITAMX_CAL_WORKERS", "8"))
+# Calendario nativo: días de salida por llamada. ITA resume solo sus soluciones
+# más baratas de TODA la ventana, así que una ventana larga deja fechas vacías
+# (medido 2026-10-04, EZE-MIA 20 días: 1 llamada = 4 fechas; tramos de 3 = 20).
+CAL_NATIVE_CHUNK_DAYS = max(1, int(os.environ.get("ITAMX_CAL_NATIVE_CHUNK_DAYS", "3")))
 
 # Cabina del dominio -> cabina de Matrix.
 CABIN_MAP = {
@@ -97,6 +101,9 @@ class CalendarNativeRequest(BaseModel):
     cabinClass: str = "economy"
     maxStops: int | None = None
     adults: int = 1
+    children: int = 0
+    infantsInSeat: int = 0
+    infantsOnLap: int = 0
     currency: str = "USD"
     salesCity: str | None = None
 
@@ -345,7 +352,12 @@ def _build_calendar_body(
         "startDate": req.startDate,
         "endDate": req.endDate,
         "layover": {"min": max(1, req.nightsMin), "max": max(req.nightsMin, req.nightsMax)},
-        "pax": {"adults": max(1, req.adults)},
+        "pax": build_pax_count(
+            adults=max(1, req.adults),
+            children=max(0, req.children),
+            infants_seat=max(0, req.infantsInSeat),
+            infants_lap=max(0, req.infantsOnLap),
+        ).to_payload(),
         "page": {"size": 25},
         "cabin": cabin,
         "sorts": "default",
@@ -408,21 +420,95 @@ def _parse_calendar(resp: dict[str, Any], fallback_currency: str) -> list[dict[s
     return rows
 
 
-@app.post("/calendar-native")
-def calendar_native(req: CalendarNativeRequest) -> dict[str, Any]:
-    """Calendario NATIVO de ITA: mes x rango-de-noches en UNA sola llamada."""
-    cabin = _normalize_cabin(CABIN_MAP.get(req.cabinClass, "COACH"))
-    body = _build_calendar_body(req, cabin)
-    try:
-        with MatrixClient(timeout=120.0) as client:
-            resp = client._post_batch(body, "/v1/search")
-    except Exception as exc:  # noqa: BLE001
-        return {"rows": [], "error": str(exc)[:300]}
+def _date_chunks(start: str, end: str, size: int) -> list[tuple[str, str]]:
+    """Parte [start..end] (inclusive) en tramos de `size` días."""
+    d0 = dt.date.fromisoformat(start[:10])
+    d1 = dt.date.fromisoformat(end[:10])
+    if d1 < d0:
+        return []
+    out: list[tuple[str, str]] = []
+    cur = d0
+    while cur <= d1:
+        last = min(d1, cur + dt.timedelta(days=size - 1))
+        out.append((cur.isoformat(), last.isoformat()))
+        cur = last + dt.timedelta(days=1)
+    return out
+
+
+def _seat_pax(req: CalendarNativeRequest) -> int:
+    """Pasajeros que ocupan asiento (los infantes en brazos no multiplican)."""
+    return max(1, req.adults) + max(0, req.children) + max(0, req.infantsInSeat)
+
+
+def _calendar_chunk(req: CalendarNativeRequest, cabin: str, start: str, end: str) -> list[dict[str, Any]]:
+    """Una llamada al calendario de ITA para un tramo. Lanza si ITA devuelve error."""
+    body = _build_calendar_body(req.model_copy(update={"startDate": start, "endDate": end}), cabin)
+    with MatrixClient(timeout=120.0) as client:
+        resp = client._post_batch(body, "/v1/search")
     if isinstance(resp, dict) and resp.get("error"):
         msg = resp["error"].get("message") if isinstance(resp["error"], dict) else resp["error"]
-        return {"rows": [], "error": str(msg)[:300]}
-    rows = _parse_calendar(resp, req.currency or "USD")
-    return {"rows": rows, "count": len(rows)}
+        raise RuntimeError(str(msg)[:300])
+    return _parse_calendar(resp, req.currency or "USD")
+
+
+@app.post("/calendar-native")
+def calendar_native(req: CalendarNativeRequest) -> dict[str, Any]:
+    """Calendario NATIVO de ITA: mes x rango-de-noches.
+
+    La ventana se parte en tramos cortos que corren en paralelo (ver
+    CAL_NATIVE_CHUNK_DAYS): un tramo que falla no anula a los demás.
+
+    `price` es el TOTAL del grupo: ITA informa `minPrice` POR PASAJERO, así que se
+    multiplica por los pasajeros con asiento (`pricePerPassenger` conserva el dato
+    crudo). Es una estimación: la tarifa de niño puede diferir de la de adulto.
+    """
+    cabin = _normalize_cabin(CABIN_MAP.get(req.cabinClass, "COACH"))
+    try:
+        chunks = _date_chunks(req.startDate, req.endDate, CAL_NATIVE_CHUNK_DAYS)
+    except ValueError as exc:
+        return {"rows": [], "error": f"fecha invalida: {exc}"[:300]}
+    if not chunks:
+        return {"rows": [], "count": 0, "chunks": 0, "failedChunks": 0}
+
+    def one(rng: tuple[str, str]) -> tuple[list[dict[str, Any]] | None, str | None]:
+        try:
+            return _calendar_chunk(req, cabin, rng[0], rng[1]), None
+        except Exception as exc:  # noqa: BLE001
+            return None, str(exc)[:300]
+
+    with ThreadPoolExecutor(max_workers=max(1, min(CAL_WORKERS, len(chunks)))) as ex:
+        results = list(ex.map(one, chunks))
+
+    errors = [e for _, e in results if e]
+    seats = _seat_pax(req)
+    # Mejor precio por celda (los tramos no se pisan, pero ITA puede repetir fechas
+    # de meses adyacentes).
+    best: dict[tuple[str, Any], dict[str, Any]] = {}
+    for rows, _ in results:
+        for r in rows or []:
+            if not (req.startDate[:10] <= r["departureDate"] <= req.endDate[:10]):
+                continue
+            key = (r["departureDate"], r["nights"])
+            if key not in best or r["price"] < best[key]["price"]:
+                best[key] = r
+    rows_out = []
+    for r in sorted(best.values(), key=lambda x: (x["departureDate"], x["nights"] or 0)):
+        per_pax = r["price"]
+        rows_out.append({**r, "price": round(per_pax * seats, 2), "pricePerPassenger": per_pax})
+
+    out: dict[str, Any] = {
+        "rows": rows_out,
+        "count": len(rows_out),
+        "chunks": len(chunks),
+        "failedChunks": len(errors),
+        "seats": seats,
+    }
+    # Solo es un error del calendario si no quedó NADA; si fue parcial, se informa.
+    if errors and not rows_out:
+        out["error"] = errors[0]
+    elif errors:
+        out["partialError"] = errors[0]
+    return out
 
 
 if __name__ == "__main__":
