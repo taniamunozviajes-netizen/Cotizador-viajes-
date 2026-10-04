@@ -136,7 +136,7 @@ describe("httpJson — errores tipados", () => {
 
   it("los mensajes de error nunca incluyen el query string (ahí viajan keys)", async () => {
     stubFetch(http(400, "nope"));
-    const err: Error = await httpJson("https://x.io/search?api_key=SECRETO&q=1").catch((e: Error) => e);
+    const err = (await httpJson("https://x.io/search?api_key=SECRETO&q=1").catch((e) => e)) as Error;
     expect(err.message).not.toContain("SECRETO");
     expect(err.message).toContain("https://x.io/search");
   });
