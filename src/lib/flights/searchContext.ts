@@ -95,6 +95,7 @@ export function withCallLog(provider: FlightProvider, logger: Logger = rootLog):
         op: "search",
         route: `${params.origin}-${params.destination}`,
         date: params.departureDate,
+        returnDate: params.returnDate,
       };
       try {
         const results = await provider.search(params, ctx);

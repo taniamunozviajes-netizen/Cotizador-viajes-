@@ -100,6 +100,8 @@ describe("withCallLog", () => {
       status: "ok",
       count: 2,
       route: "EZE-MIA",
+      date: "2026-12-10",
+      returnDate: "2026-12-20",
     });
     expect(typeof parsed()[0].ms).toBe("number");
   });
