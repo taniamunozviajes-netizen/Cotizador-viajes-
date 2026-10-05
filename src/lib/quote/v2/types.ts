@@ -61,6 +61,11 @@ export interface QuoteItem {
   source: string;
   /** Momento en que se obtuvo el precio (ISO). */
   pricedAt: string;
+  /**
+   * Precio de REFERENCIA de mercado del mismo itinerario (ITA Matrix / Google
+   * Flights) al momento de agregarlo. Dato del vendedor: no va al cliente.
+   */
+  reference?: { usd: number; source: string; at?: string };
   /** YYYY-MM-DD. Vuelo: ida. Hotel: check-in. */
   startDate?: string;
   /** YYYY-MM-DD. Vuelo: vuelta. Hotel: check-out. */

@@ -48,6 +48,7 @@ import { planSearch } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { ResearchDisplay } from "@/lib/quote/researchPool";
+import { marketReferences } from "@/lib/flights/marketReference";
 import { itemFromFlight, itemFromHotel, itemManual } from "@/lib/quote/v2/items";
 import type { ItemKind, QuoteItem } from "@/lib/quote/v2/types";
 import { candidatesFromFlights } from "@/lib/scoring/adapt";
@@ -221,6 +222,8 @@ export function useSearchController() {
 
   // Agregar un vuelo/hotel a la opción activa (modelo v2). El vuelo reemplaza al
   // anterior; el hotel también en este flujo simple (1 hotel por opción).
+  // Últimos resultados de vuelos (se declaran más abajo): para cruzar la referencia.
+  const flightsRef = useRef<FlightResult[]>([]);
   const selectFlight = useCallback(
     (f: FlightResult | null) => {
       if (!f) return dispatch({ type: "REMOVE_KIND", kind: "flight" });
@@ -229,7 +232,10 @@ export function useSearchController() {
         ? { adults: v.adults, children: v.children, infantsInSeat: v.infantsInSeat, infantsOnLap: v.infantsOnLap }
         : session.pax;
       dispatch({ type: "SET_PAX", pax });
-      addReplacing(itemFromFlight(f, { pax, optionMarkup: option.markupPercent }), "Vuelo");
+      // La referencia de mercado del mismo itinerario viaja con el ítem.
+      const ref = marketReferences(flightsRef.current).get(f.id);
+      const reference = ref ? { usd: ref.priceUsd, source: ref.provider, at: ref.at } : undefined;
+      addReplacing(itemFromFlight(f, { pax, optionMarkup: option.markupPercent, reference }), "Vuelo");
     },
     [dispatch, addReplacing, option.markupPercent, session.pax],
   );
@@ -588,6 +594,9 @@ export function useSearchController() {
   const researchRunId = useRef<string>("");
 
   const [flights, setFlights] = useState<FlightResult[]>([]);
+  useEffect(() => {
+    flightsRef.current = flights;
+  }, [flights]);
   // true una vez que corrió al menos una búsqueda de vuelos (para distinguir
   // "todavía no buscaste" de "buscaste y no hubo resultados").
   const [flightSearched, setFlightSearched] = useState(false);

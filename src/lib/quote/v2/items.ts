@@ -68,6 +68,8 @@ export interface FlightItemOptions {
   /** Markup de la opción destino (para decidir si hace falta override). */
   optionMarkup: number;
   now?: string;
+  /** Referencia de mercado del mismo itinerario, si alguna fuente la trajo. */
+  reference?: { usd: number; source: string; at?: string };
   /**
    * F6/F7-UI: la FORMA en que se armó el viaje. Si viene y es riesgosa, el
    * reducer va a exigir `ackRisks` en el ADD_ITEM — sin eso el ítem se descarta.
@@ -109,6 +111,7 @@ export function itemFromFlight(f: FlightResult, opts: FlightItemOptions): QuoteI
     status,
     source: f.provider,
     pricedAt: f.fetchedAt ?? opts.now ?? new Date().toISOString(),
+    reference: opts.reference,
     startDate: start || undefined,
     endDate: end || undefined,
     currencyNote: rate === null ? `Precio en ${f.currency} sin tasa a USD.` : undefined,

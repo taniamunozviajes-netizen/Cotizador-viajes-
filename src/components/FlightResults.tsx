@@ -29,6 +29,7 @@ import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
 import type { TripStructure } from "@/lib/flights/tripStructure";
 import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import type { VerifyOutcome } from "@/lib/flights/verifyParams";
+import { deltaLabel, marketReferences } from "@/lib/flights/marketReference";
 
 function money(n: number, currency: string) {
   return new Intl.NumberFormat("es-AR", {
@@ -157,6 +158,8 @@ export default function FlightResults({
   >({});
 
   const airlines = useMemo(() => availableAirlines(results), [results]);
+  // Referencia de mercado de cada vendible (mismo itinerario en ITA / Google Flights).
+  const refs = useMemo(() => marketReferences(results), [results]);
   const sorted = useMemo(() => filterAndSortFlights(results, filters), [results, filters]);
 
   // Orden estable: con el puntero o el foco dentro de la lista nada cambia de lugar
@@ -447,7 +450,7 @@ export default function FlightResults({
                       checked={filters.bookableOnly}
                       onChange={(e) => setFilter("bookableOnly", e.target.checked)}
                     />
-                    Sólo reservables (ocultar referencia)
+                    Ver solo reservables
                   </label>
                 )}
               </div>
@@ -516,8 +519,8 @@ export default function FlightResults({
                       </span>
                     )}
                     {!f.bookable && (
-                      <span className="badge" title="Precio de mercado (Google Flights). No reservable desde acá.">
-                        referencia
+                      <span className="badge" title="Precio de mercado de la fuente de referencia. No se reserva desde acá.">
+                        precio de mercado
                       </span>
                     )}
                   </div>
@@ -532,6 +535,12 @@ export default function FlightResults({
                 </div>
                 <div className="row-price">
                   <div className="p">{money(f.price, f.currency)}</div>
+                  {refs.get(f.id) && (
+                    <div className="sub row-ref" data-seller title="Precio de mercado del mismo itinerario en la fuente de referencia">
+                      {providerLabel(refs.get(f.id)!.provider)} {money(refs.get(f.id)!.priceUsd, "USD")}
+                      {refs.get(f.id)!.delta !== null && ` · ${deltaLabel(refs.get(f.id)!.delta as number)}`}
+                    </div>
+                  )}
                   <div className="sub">
                     {pax > 1 ? `${money(f.price / pax, f.currency)} por persona · ${pax} pax` : "1 pasajero"}
                   </div>
@@ -648,7 +657,7 @@ export default function FlightResults({
                     <div className="note">
                       {f.bookable
                         ? "Precio final al cliente · impuestos incluidos"
-                        : "Precio de mercado · referencia"}
+                        : `Precio de mercado · ${providerLabel(f.provider)}`}
                     </div>
                     <div className="u-grow spacer" />
                     {f.bookable ? (
@@ -662,7 +671,7 @@ export default function FlightResults({
                       </button>
                     ) : (
                       <button type="button" className="ws-btn quiet" disabled title="No reservable">
-                        Solo referencia
+                        Precio de mercado
                       </button>
                     )}
                   </div>

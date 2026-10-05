@@ -34,6 +34,8 @@ interface Props {
  * Ítems de la opción en el orden del viaje (vuelo, hoteles por fecha, traslados…).
  * Venta a la derecha; el por persona solo si el precio cubre a más de uno.
  */
+const REF_SOURCE: Record<string, string> = { itamx: "ITA Matrix", gflights: "Google Flights", searchapi: "Google Flights" };
+
 export default function QuoteItems({ option, onRemove, flagged, repricing = [], highlightId }: Props) {
   return (
     <ul className="qb-items">
@@ -60,6 +62,11 @@ export default function QuoteItems({ option, onRemove, flagged, repricing = [], 
               </span>
               <span className="qb-item-title">{item.title}</span>
               {item.meta && <span className="qb-item-meta">{item.meta}</span>}
+              {item.reference && (
+                <span className="qb-item-meta qb-item-ref" data-seller title="Precio de mercado del mismo itinerario al agregarlo. No va al cliente.">
+                  Referencia {REF_SOURCE[item.reference.source] ?? item.reference.source}: {usd(item.reference.usd)}
+                </span>
+              )}
             </div>
             <div className="qb-item-price">
               <span className="qb-num">{usd(sellUsd(item, option))}</span>

@@ -3,7 +3,9 @@
  * qué se puede afirmar de él, y nunca se comparan estados distintos en un mismo
  * ranking o mapa de calor.
  *
- *   reference  precio de exploración (calendario, fuente de referencia). Orienta.
+ *   reference  precio de mercado de una fuente de referencia (ITA Matrix, Google
+ *              Flights). Es la vara contra la que se juzga el vendible: se muestra
+ *              siempre, con su fuente; no se vende desde acá.
  *   candidate  viene de una fuente vendible pero todavía no se verificó.
  *   sellable   verificado con una fuente vendible; tiene `verifiedAt`.
  *   stale      se intentó re-cotizar y ya no existe o venció.
