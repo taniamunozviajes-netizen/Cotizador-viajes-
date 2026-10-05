@@ -34,6 +34,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   itamx: "ITA Matrix",
   travelpayouts: "Travelpayouts",
   skiplagged: "Skiplagged",
+  "ignav-net": "Ignav (neto)",
 };
 
 const providerName = (id: string) => PROVIDER_NAMES[id] ?? id;

@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { agencyConfig, flightsProviders, itamxConfig } from "@/lib/config";
+import { agencyConfig, EXPLORATION_SOURCE_IDS, explorationSources, flightsProviders, itamxConfig } from "@/lib/config";
 import { getSettings, saveSettings } from "@/lib/settings";
 import { withRequest } from "@/lib/requestContext";
 
@@ -24,6 +24,7 @@ function effective() {
     defaultCurrency: agency.defaultCurrency,
     cacheTtlMinutes: Math.round(agency.cacheTtlMs / 60000),
     itamxSalesCity: itamxConfig().salesCity,
+    explorationSources: explorationSources(),
   };
 }
 
@@ -39,6 +40,7 @@ const patchSchema = z.object({
   defaultCurrency: z.string().trim().max(4).optional(),
   cacheTtlMinutes: z.number().int().min(0).max(240).optional(),
   itamxSalesCity: z.string().trim().max(4).optional(),
+  explorationSources: z.array(z.enum(EXPLORATION_SOURCE_IDS)).max(EXPLORATION_SOURCE_IDS.length).optional(),
 });
 
 export const PUT = withRequest("settings", async (req) => {

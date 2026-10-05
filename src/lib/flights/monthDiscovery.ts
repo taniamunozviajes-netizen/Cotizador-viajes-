@@ -15,12 +15,12 @@
  * su propia respuesta.
  */
 
-import type { agencyConfig } from "@/lib/config";
+import { explorationSources, type agencyConfig } from "@/lib/config";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
 import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
 import { cached } from "@/lib/cache";
-import { gflightsDurationSweep } from "@/lib/flights/providers/gflightsMatrix";
-import { itamxDurationSweep } from "@/lib/flights/providers/itamxCalendar";
+import { providersWith } from "@/lib/flights/providers/kit/module";
+import { toFlightModule } from "@/lib/flights/providers/registry";
 import {
   applyVerification,
   assembleDiscoveryGrid,
@@ -38,6 +38,9 @@ import { shiftDate, type FlightSearcher } from "@/lib/flights/cheapest";
 import { flightCacheKey } from "@/lib/flights/request";
 import { isCallerAbort, raceAbort, throwIfAborted } from "@/lib/flights/searchContext";
 import type { FlightProvider, FlightSearchParams, SearchContext } from "@/lib/flights/types";
+
+/** Id de la fuente de exploración "fan-out reservable al precio neto". */
+export const NET_FANOUT_SOURCE = "ignav-net";
 
 /** Celdas a verificar como vendibles sobre el mapa de referencia (capa 2). */
 export const MONTH_TOP_K = 8;
@@ -144,6 +147,11 @@ export interface MonthAxes {
    * quedan en el cache por búsqueda para la próxima corrida.
    */
   deadlineMs?: number;
+  /**
+   * Fuentes de exploración en orden de preferencia. Default: la configuración
+   * (`explorationSources()`). Ver config.ts.
+   */
+  sources?: readonly string[];
 }
 
 /**
@@ -181,38 +189,85 @@ export async function runMonthDiscovery(
   const nightsTag = `n${nights[0]}-${nights[nights.length - 1]}`;
   const refTtl = agency.cacheTtlMs * 3;
 
-  // 1) NATIVO (referencia): gflights (rápido, a veces walled) → itamx (real, lento).
-  const nativeSweeps: Array<{ id: string; run: () => Promise<DiscoveryPriceRow[]> }> = [];
-  if (providers.some((p) => p.id === "gflights" && p.capabilities.nativeMatrix)) {
-    nativeSweeps.push({
-      id: "gflights",
-      run: () =>
-        cached(
-          `gflights-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}`,
-          refTtl,
-          () => gflightsDurationSweep(params, startDate, windowDays, nights),
-        ),
-    });
-  }
-  if (providers.some((p) => p.id === "itamx")) {
-    nativeSweeps.push({
-      id: "itamx",
-      run: () =>
-        cached(
-          `itamx-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}`,
-          refTtl,
-          () => itamxDurationSweep(params, startDate, windowDays, nights, ctx?.signal),
-        ),
-    });
-  }
+  // EXPLORACIÓN: las fuentes configuradas, en orden. El motor no conoce proveedores
+  // por nombre: pide "quién sabe armar la grilla" (`durationGrid`). "ignav-net" es
+  // el fan-out reservable al precio neto. Si ninguna trae precios, queda el fan-out
+  // reservable como último recurso (igual que antes).
+  const order = axes.sources ?? explorationSources();
+  const gridModules = providersWith(providers.map(toFlightModule), "durationGrid");
+  const axesForOp = { startDate, windowDays, nights };
+  const netBasis = order.includes(NET_FANOUT_SOURCE);
 
-  for (const sweep of nativeSweeps) {
+  type Step = { kind: "sweep"; id: string; run: () => Promise<DiscoveryPriceRow[]> } | { kind: "fanout" };
+  const steps: Step[] = [];
+  for (const id of order) {
+    if (id === NET_FANOUT_SOURCE) {
+      steps.push({ kind: "fanout" });
+      continue;
+    }
+    const mod = gridModules.find((m) => m.id === id);
+    if (!mod) continue; // fuente apagada o sin esa operación
+    steps.push({
+      kind: "sweep",
+      id,
+      run: () =>
+        cached(`${id}-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}`, refTtl, () =>
+          mod.ops.durationGrid!(params, axesForOp, ctx),
+        ),
+    });
+  }
+  if (!steps.some((st) => st.kind === "fanout")) steps.push({ kind: "fanout" });
+
+  const reservables = providers.filter((p) => p.capabilities.reservableSearch);
+  const fanoutSource = reservables.map((p) => p.id).join("+") || "ignav";
+
+  /** Fan-out reservable (Ignav + LiteAPI), CAPEADO por cercanía al centro. */
+  const runFanout = async (): Promise<{ grid: DiscoveryGrid; source: string }> => {
+    const searchers = reservables.map((p) => cachedSearcher(p, agency.cacheTtlMs));
+    // Con "ignav-net" entre las fuentes, la grilla del fan-out es de EXPLORACIÓN:
+    // base neta (sin margen) y el vendible de cada celda como dato aparte.
+    const fill = () =>
+      fillDiscoveryGridAxes(
+        searchers,
+        params,
+        departureDates,
+        nights,
+        baseDeparture,
+        baseNights,
+        axes.cap,
+        axes.deadlineMs,
+        ctx,
+        netBasis ? "net" : "sellable",
+      );
+    const grid =
+      axes.deadlineMs !== undefined
+        ? await fill()
+        : await cached(
+            `discovery-month|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|${fanoutSource}|c${axes.cap ?? "d"}|${netBasis ? "net" : "gross"}`,
+            agency.cacheTtlMs,
+            fill,
+          );
+    return { grid, source: netBasis ? `${fanoutSource}-net` : fanoutSource };
+  };
+
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const isLast = i === steps.length - 1;
+    throwIfAborted(ctx?.signal);
+
+    if (step.kind === "fanout") {
+      const out = await runFanout();
+      // El último recurso se devuelve aunque venga vacío (grilla honesta sin precios).
+      if (isLast || hasPricesGrid(out.grid)) return out;
+      continue;
+    }
+
     // Al cancelar se deja de esperar el sweep (el de ITA además corta su request) y
     // la verificación paga de abajo no arranca.
     const rawRows = await raceAbort(
       tryDateSource({
-        id: sweep.id,
-        run: sweep.run,
+        id: step.id,
+        run: step.run,
         hasData: (rows) => rows.length > 0,
       }),
       ctx?.signal,
@@ -220,37 +275,22 @@ export async function runMonthDiscovery(
     if (!rawRows) continue;
     const rows = withUsdRows(rawRows, "estimated");
     const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows);
-    if (hasPricesGrid(grid)) {
-      const reservable = providers.find((p) => p.capabilities.reservableSearch);
-      if (reservable) {
-        // Emite la grilla de referencia (estimated) ANTES de verificar: la UI la
-        // pinta ya y luego "enciende" las celdas confirmadas de a una.
-        progress?.onGrid?.(grid, sweep.id);
-        const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
-        const verified = await verifyTopK(searcher, grid, params, reservable.id, topK, progress?.onCell, ctx);
-        const merged = applyVerification(grid, verified);
-        return { grid: merged, source: `${sweep.id}+${reservable.id}` };
-      }
-      progress?.onGrid?.(grid, sweep.id);
-      return { grid, source: sweep.id };
+    if (!hasPricesGrid(grid)) continue;
+
+    const reservable = reservables[0];
+    if (reservable) {
+      // Emite la grilla de referencia (estimated) ANTES de verificar: la UI la
+      // pinta ya y luego "enciende" las celdas confirmadas de a una.
+      progress?.onGrid?.(grid, step.id);
+      const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
+      const verified = await verifyTopK(searcher, grid, params, reservable.id, topK, progress?.onCell, ctx);
+      const merged = applyVerification(grid, verified);
+      return { grid: merged, source: `${step.id}+${reservable.id}` };
     }
+    progress?.onGrid?.(grid, step.id);
+    return { grid, source: step.id };
   }
 
-  // 2) Fallback reservable (Ignav + LiteAPI), CAPEADO por cercanía al centro.
-  throwIfAborted(ctx?.signal);
-  const searchers = providers
-    .filter((p) => p.capabilities.reservableSearch)
-    .map((p) => cachedSearcher(p, agency.cacheTtlMs));
-  const sourceIds = providers.filter((p) => p.capabilities.reservableSearch).map((p) => p.id);
-  const fill = () =>
-    fillDiscoveryGridAxes(searchers, params, departureDates, nights, baseDeparture, baseNights, axes.cap, axes.deadlineMs, ctx);
-  const grid =
-    axes.deadlineMs !== undefined
-      ? await fill()
-      : await cached(
-          `discovery-month|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|${sourceIds.join(",")}|c${axes.cap ?? "d"}`,
-          agency.cacheTtlMs,
-          fill,
-        );
-  return { grid, source: sourceIds.join("+") || "ignav" };
+  // Inalcanzable: siempre hay un paso "fanout" y el último paso devuelve.
+  return runFanout();
 }

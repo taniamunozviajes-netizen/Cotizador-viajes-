@@ -164,6 +164,33 @@ const DEFAULT_FLIGHTS_PROVIDERS = "ignav,searchapi,itamx";
  *
  * `ignav` (reservable) SIEMPRE está presente aunque no se liste.
  */
+/**
+ * Fuentes que pueden armar la grilla de EXPLORACIÓN de fechas (mes × noches):
+ *  - "gflights"   Google Flights (rápido, total del grupo; se bloquea en ráfagas).
+ *  - "itamx"      calendario nativo de ITA Matrix (coincide con la web; ~50 s el mes).
+ *  - "ignav-net"  Ignav, una búsqueda por celda, al precio NETO (sin margen). Pago.
+ * Skiplagged queda fuera hasta decidir cómo consultarlo (bloqueado desde el server).
+ */
+export const EXPLORATION_SOURCE_IDS = ["gflights", "itamx", "ignav-net"] as const;
+export type ExplorationSourceId = (typeof EXPLORATION_SOURCE_IDS)[number];
+const DEFAULT_EXPLORATION_SOURCES = "gflights,itamx,ignav-net";
+
+/**
+ * Orden de preferencia de las fuentes de exploración: panel → env
+ * `EXPLORATION_SOURCES` → default. La grilla usa la primera que traiga precios;
+ * una fuente apagada en `FLIGHTS_PROVIDERS` se saltea. Lista vacía/ inválida = default.
+ */
+export function explorationSources(): ExplorationSourceId[] {
+  const fromSettings = getSettings().explorationSources;
+  const raw =
+    fromSettings && fromSettings.length
+      ? fromSettings
+      : str("EXPLORATION_SOURCES", DEFAULT_EXPLORATION_SOURCES).split(",");
+  const known = new Set<string>(EXPLORATION_SOURCE_IDS);
+  const ids = [...new Set(raw.map((s) => s.trim().toLowerCase()).filter((s) => known.has(s)))];
+  return (ids.length ? ids : DEFAULT_EXPLORATION_SOURCES.split(",")) as ExplorationSourceId[];
+}
+
 export function flightsProviders(): string[] {
   const fromSettings = getSettings().flightsProviders;
   const ids = (

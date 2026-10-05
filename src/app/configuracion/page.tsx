@@ -47,7 +47,15 @@ interface Effective {
   defaultCurrency: string;
   cacheTtlMinutes: number;
   itamxSalesCity: string;
+  explorationSources: string[];
 }
+
+/** Fuentes que pueden armar la grilla de exploración de fechas (mes × noches). */
+const EXPLORATION: Array<{ id: string; label: string; note: string; provider: string }> = [
+  { id: "gflights", label: "Google Flights", note: "Rápido (un mes en ~20 s), gratis. Se bloquea un par de minutos si se le pega en ráfaga.", provider: "gflights" },
+  { id: "itamx", label: "ITA Matrix", note: "Coincide con la web de ITA. Gratis, más lento (~50 s el mes).", provider: "itamx" },
+  { id: "ignav-net", label: "Ignav neto", note: "Una búsqueda PAGA por celda. Muestra el neto (sin margen) y el vendible de cada fecha.", provider: "ignav" },
+];
 
 const FAILURE_LABEL: Record<string, string> = {
   timeout: "tardó demasiado",
@@ -134,6 +142,28 @@ export default function ConfiguracionPage() {
 
   const enabled = new Set(effective?.flightsProviders ?? []);
 
+  // Fuentes de exploración: orden de preferencia (las destildadas quedan fuera).
+  const explorationOrder = effective?.explorationSources ?? [];
+  async function saveExploration(next: string[]) {
+    if (next.length === 0) return; // al menos una: sin fuente no hay grilla de exploración
+    setSaving(true);
+    const data = await putJson<{ effective: Effective }>("/api/settings", { explorationSources: next });
+    setEffective(data.effective);
+    setSaving(false);
+    setSavedAt(new Date().toLocaleTimeString());
+  }
+  function moveExploration(id: string, delta: -1 | 1) {
+    const i = explorationOrder.indexOf(id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= explorationOrder.length) return;
+    const next = [...explorationOrder];
+    [next[i], next[j]] = [next[j], next[i]];
+    void saveExploration(next);
+  }
+  function toggleExploration(id: string, on: boolean) {
+    void saveExploration(on ? [...explorationOrder, id] : explorationOrder.filter((x) => x !== id));
+  }
+
   async function saveProviders(nextIds: string[]) {
     setSaving(true);
     const data = await putJson<{ effective: Effective }>("/api/settings", { flightsProviders: nextIds });
@@ -218,6 +248,56 @@ export default function ConfiguracionPage() {
           Proveedores, márgenes y punto de venta. Los cambios se aplican al instante (override sobre el
           <code className="mono"> .env</code>).
         </p>
+
+        {/* --- EXPLORACIÓN DE FECHAS --- */}
+        {effective && (
+          <section className="u-mt16 card">
+            <div className="card-head">
+              <div className="section-label">Fuente de exploración de fechas</div>
+            </div>
+            <p className="muted cfg-note">
+              Quién arma la grilla salida × noches. Se usa la primera de la lista que traiga precios; si falla,
+              sigue con la siguiente. Las mejores fechas se confirman siempre con la fuente vendible.
+            </p>
+            <div className="rows cfg-rows">
+              {[
+                ...explorationOrder.map((id) => EXPLORATION.find((e) => e.id === id)).filter((e): e is (typeof EXPLORATION)[number] => Boolean(e)),
+                ...EXPLORATION.filter((e) => !explorationOrder.includes(e.id)),
+              ].map((src) => {
+                const pos = explorationOrder.indexOf(src.id);
+                const on = pos >= 0;
+                const providerOn = src.provider === "ignav" || enabled.has(src.provider);
+                return (
+                  <div key={src.id} className="card cfg-card">
+                    <div className="cfg-card-head">
+                      <strong>{on ? `${pos + 1}. ` : ""}{src.label}</strong>
+                      {on && !providerOn && <span className="badge">proveedor apagado: se saltea</span>}
+                      <div className="u-grow" />
+                      {on && (
+                        <>
+                          <button className="ws-btn" aria-label={`Subir ${src.label}`} disabled={saving || pos === 0} onClick={() => moveExploration(src.id, -1)}>↑</button>
+                          <button className="ws-btn" aria-label={`Bajar ${src.label}`} disabled={saving || pos === explorationOrder.length - 1} onClick={() => moveExploration(src.id, 1)}>↓</button>
+                        </>
+                      )}
+                      <label className="checkbox-row" htmlFor={`exp-${src.id}`}>
+                        <input
+                          id={`exp-${src.id}`}
+                          aria-label={`Usar ${src.label} para explorar fechas`}
+                          type="checkbox"
+                          checked={on}
+                          disabled={saving || (on && explorationOrder.length === 1)}
+                          onChange={(e) => toggleExploration(src.id, e.target.checked)}
+                        />
+                        {on ? "en uso" : "sin usar"}
+                      </label>
+                    </div>
+                    <div className="muted cfg-note">{src.note}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* --- PROVEEDORES --- */}
         <section className="u-mt16 card">

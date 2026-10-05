@@ -151,6 +151,13 @@ export interface DiscoveryPriceRow {
   priceUsd?: number | null;
   /** Confiabilidad: "confirmed" (reservable) | "estimated" (referencia). */
   confidence?: "estimated" | "confirmed";
+  /** Qué es `price`. Si falta se deriva de `confidence` (confirmed → sellable). */
+  priceKind?: "reference" | "sellable";
+  /**
+   * Precio vendible de la MISMA búsqueda (fan-out con base neta): la celda nace con
+   * su referencia (neto) y su vendible (con margen), sin una segunda llamada.
+   */
+  sellable?: { price: number; priceUsd: number | null; currency: string | null; at: string };
 }
 
 /**
@@ -279,9 +286,7 @@ export function assembleDiscoveryGrid(
         source: hit?.source,
         priceUsd: price !== null ? hit?.priceUsd ?? null : null,
         confidence: hit?.confidence,
-        // Fila de una fuente vendible (fan-out) → el propio `price` es vendible.
-        priceKind: price !== null ? (hit?.confidence === "confirmed" ? "sellable" : "reference") : undefined,
-        sellableUsd: price !== null && hit?.confidence === "confirmed" ? hit?.priceUsd ?? null : undefined,
+        ...cellPriceFields(price, hit),
       });
     }
   }
@@ -299,6 +304,27 @@ export function assembleDiscoveryGrid(
     baseDeparture,
     baseNights,
   };
+}
+
+/** Campos de base/vendible de una celda a partir de su fila. */
+function cellPriceFields(
+  price: number | null,
+  hit: DiscoveryPriceRow | undefined,
+): Pick<DiscoveryCell, "priceKind" | "sellableUsd" | "priceSellable" | "sellableCurrency" | "verifiedAt"> {
+  if (price === null || !hit) return {};
+  const kind = hit.priceKind ?? (hit.confidence === "confirmed" ? "sellable" : "reference");
+  if (hit.sellable) {
+    // Referencia + vendible de la misma búsqueda.
+    return {
+      priceKind: kind,
+      priceSellable: hit.sellable.price,
+      sellableUsd: hit.sellable.priceUsd,
+      sellableCurrency: hit.sellable.currency,
+      verifiedAt: hit.sellable.at,
+    };
+  }
+  // Fila de una fuente vendible (fan-out) → el propio `price` es vendible.
+  return kind === "sellable" ? { priceKind: kind, sellableUsd: hit.priceUsd ?? null } : { priceKind: kind };
 }
 
 /**
@@ -618,6 +644,12 @@ export async function fillDiscoveryGridAxes(
   cap = DEFAULT_DISCOVERY_CAP,
   deadlineMs?: number,
   ctx?: SearchContext,
+  /**
+   * Base de la grilla: "sellable" (default: el precio con margen) o "net" (el neto
+   * del proveedor como REFERENCIA de exploración; cada celda lleva además su
+   * vendible, de la misma búsqueda).
+   */
+  basis: "sellable" | "net" = "sellable",
 ): Promise<DiscoveryGrid> {
   throwIfAborted(ctx?.signal);
   const pairs = centeredDurationPairs(departureDates, nightsOptions, baseDeparture, baseNights, cap);
@@ -661,13 +693,27 @@ export async function fillDiscoveryGridAxes(
     const prev = best.get(i);
     if (!prev || cheapest.price < prev.price) {
       const q = flightQualityOf(cheapest);
+      const net = cheapest.priceBreakdown?.net;
+      const useNet = basis === "net" && typeof net === "number" && net > 0 && cheapest.price > 0;
       best.set(i, {
         departureDate: pairs[i].departureDate,
         nights: pairs[i].nights,
-        price: cheapest.price,
+        // Fan-out reservable → precio vendible confirmado. Con base neta, `price` es
+        // el neto (referencia) y el vendible viaja aparte, de la misma búsqueda.
+        ...(useNet
+          ? {
+              price: net,
+              priceUsd: cheapest.priceUsd != null ? (cheapest.priceUsd * net) / cheapest.price : null,
+              priceKind: "reference" as const,
+              sellable: {
+                price: cheapest.price,
+                priceUsd: cheapest.priceUsd ?? null,
+                currency: cheapest.currency,
+                at: new Date().toISOString(),
+              },
+            }
+          : { price: cheapest.price, priceUsd: cheapest.priceUsd ?? null }),
         currency: cheapest.currency,
-        priceUsd: cheapest.priceUsd ?? null,
-        // Fan-out reservable → precio vendible confirmado.
         confidence: "confirmed",
         stops: q.stops,
         durationMinutes: q.durationMinutes,

@@ -146,9 +146,14 @@ const EXTRA_OPS: Record<string, Partial<Omit<FlightOps, "search">>> = {
   },
 };
 
+/** Un proveedor como `ProviderModule`, con sus operaciones de fecha. */
+export function toFlightModule(provider: FlightProvider): ProviderModule {
+  return moduleFromProvider(provider, EXTRA_OPS[provider.id]);
+}
+
 /** Proveedores habilitados como `ProviderModule` (contrato por operaciones). */
 export function flightModules(): ProviderModule[] {
-  return enabledFlightProviders().map((p) => moduleFromProvider(p, EXTRA_OPS[p.id]));
+  return enabledFlightProviders().map(toFlightModule);
 }
 
 /** Solo los proveedores reservables habilitados (para cheapest/calendar). */

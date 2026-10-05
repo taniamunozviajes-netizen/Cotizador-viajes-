@@ -28,6 +28,8 @@ export interface RuntimeSettings {
   cacheTtlMinutes?: number;
   /** Punto de venta (sales city) de ITA Matrix, ej. "NYC". */
   itamxSalesCity?: string;
+  /** Fuentes de EXPLORACIÓN de fechas, en orden de preferencia (ver `explorationSources`). */
+  explorationSources?: string[];
   /** Tasas FX a USD (USD por 1 unidad de moneda), ej. {"ARS":0.00083,"EUR":1.08}. */
   fxRatesUsd?: Record<string, number>;
   /** Fecha de referencia de las tasas FX (ISO), ej. "2026-08-30T00:00:00.000Z". */
@@ -72,6 +74,7 @@ const KEYS: (keyof RuntimeSettings)[] = [
   "defaultCurrency",
   "cacheTtlMinutes",
   "itamxSalesCity",
+  "explorationSources",
   "fxRatesUsd",
   "fxAsOf",
   "scoringWeights",
