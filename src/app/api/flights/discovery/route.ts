@@ -35,7 +35,7 @@ import {
   matrixToDurationRows,
 } from "@/lib/flights/discovery";
 import type { FlightMatrixResult } from "@/lib/flights/matrix";
-import { runMonthDiscovery, withUsdRows } from "@/lib/flights/monthDiscovery";
+import { gridQueryOf, runMonthDiscovery, withUsdRows } from "@/lib/flights/monthDiscovery";
 import { cachedSearcher, hasPricesGrid } from "@/lib/flights/dateSources";
 import {
   dateIssueMessage,
@@ -245,7 +245,7 @@ export const POST = withRequest("flights/discovery", async (req, rc) => {
       if (!matrix) continue;
       const rows = withUsdRows(matrixToDurationRows(matrix), "estimated");
       const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nightsOptions, rows);
-      if (hasPricesGrid(grid)) return discoveryJson({ ...grid, source: id }, providers);
+      if (hasPricesGrid(grid)) return discoveryJson({ ...grid, query: gridQueryOf(params, agency), source: id }, providers);
     }
 
     // 2) Fan-out reservable MERGE (capability reservableSearch): Ignav + LiteAPI.
@@ -259,7 +259,7 @@ export const POST = withRequest("flights/discovery", async (req, rc) => {
       agency.cacheTtlMs,
       () => fillDiscoveryGrid(searchers, params, depFlex, nightsFlex, undefined, ctx),
     );
-    return discoveryJson({ ...grid, source: sourceIds.join("+") || "ignav" }, providers);
+    return discoveryJson({ ...grid, query: gridQueryOf(params, agency), source: sourceIds.join("+") || "ignav" }, providers);
   } catch (err) {
     const friendly = providerFriendlyError(err, "ignav");
     return NextResponse.json({ error: friendly }, { status: 502 });

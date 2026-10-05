@@ -239,6 +239,8 @@ async function discoverMonth(
   const order = axes.sources ?? explorationSources();
   const gridModules = providersWith(providers.map(toFlightModule), "durationGrid");
   const axesForOp = { startDate, windowDays, nights };
+  // Punto de venta efectivo de ITA: parte de la clave de cache del barrido.
+  const posTag = resolveSalesCity(itamxConfig().salesCity, params.market, agency.defaultMarket) ?? "-";
   const netBasis = order.includes(NET_FANOUT_SOURCE);
 
   type Step = { kind: "sweep"; id: string; run: () => Promise<DiscoveryPriceRow[]> } | { kind: "fanout" };
@@ -254,7 +256,7 @@ async function discoverMonth(
       kind: "sweep",
       id,
       run: () =>
-        cached(`${id}-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}`, refTtl, () =>
+        cached(`${id}-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|pos${posTag}`, refTtl, () =>
           mod.ops.durationGrid!(params, axesForOp, ctx),
         ),
     });
