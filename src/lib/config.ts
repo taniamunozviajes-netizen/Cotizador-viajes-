@@ -167,7 +167,9 @@ const DEFAULT_FLIGHTS_PROVIDERS = "ignav,searchapi,itamx";
 /**
  * Fuentes que pueden armar la grilla de EXPLORACIÓN de fechas (mes × noches):
  *  - "gflights"   Google Flights (rápido, total del grupo; se bloquea en ráfagas).
- *  - "itamx"      calendario nativo de ITA Matrix (coincide con la web; ~50 s el mes).
+ *  - "itamx"      ITA Matrix por consulta directa (~50 s el mes). NO coincide con la
+ *                 web: fuera de su sitio ITA devuelve un resultado recortado (~21
+ *                 soluciones) y da 10-50 % más caro. Medido 2026-10-05.
  *  - "ignav-net"  Ignav, una búsqueda por celda, al precio NETO (sin margen). Pago.
  * Skiplagged queda fuera hasta decidir cómo consultarlo (bloqueado desde el server).
  */

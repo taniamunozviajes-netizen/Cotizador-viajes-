@@ -15,7 +15,7 @@ describe("attemptSummary", () => {
       ],
     });
     expect(s.lines.map((l) => `${l.name}: ${l.text}`)).toEqual([
-      "ITA Matrix: apagado",
+      "ITA (consulta directa): apagado",
       "Google Flights: bloqueado",
       "Ignav (neto): 40 celdas",
     ]);

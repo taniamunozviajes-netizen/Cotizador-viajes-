@@ -41,7 +41,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   ignav: "Ignav",
   liteapi: "LiteAPI",
   gflights: "Google Flights",
-  itamx: "ITA Matrix",
+  itamx: "ITA (consulta directa)",
   travelpayouts: "Travelpayouts",
   skiplagged: "Skiplagged",
   "ignav-net": "Ignav (neto)",
@@ -322,7 +322,9 @@ export default function DiscoveryGrid({ grid: sourceGrid, selected, onPick, excl
               title={
                 id === "lowest"
                   ? "Cada fecha muestra la referencia más baja entre las fuentes"
-                  : `Solo precios de ${providerName(id)}: coincide con su web`
+                  : id === "itamx"
+                    ? "Solo precios de ITA por consulta directa. OJO: no es el calendario de la web de ITA; suele dar más caro (ITA entrega un resultado recortado fuera de su web)"
+                    : `Solo precios de ${providerName(id)}`
               }
             >
               {id === "lowest" ? "Más baja" : providerName(id)}
