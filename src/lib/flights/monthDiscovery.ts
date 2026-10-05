@@ -19,7 +19,7 @@ import { explorationSources, itamxConfig, type agencyConfig } from "@/lib/config
 import { resolveSalesCity } from "@/lib/flights/pos";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
 import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
-import { cached } from "@/lib/cache";
+import { cached, cachedEntry, EMPTY_TTL_MS } from "@/lib/cache";
 import { providersWith } from "@/lib/flights/providers/kit/module";
 import { toFlightModule } from "@/lib/flights/providers/registry";
 import {
@@ -285,10 +285,17 @@ async function discoverMonth(
     const grid =
       axes.deadlineMs !== undefined
         ? await fill()
-        : await cached(
+        : await cachedEntry(
             `discovery-month|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|${fanoutSource}|c${axes.cap ?? "d"}|${netBasis ? "net" : "gross"}`,
-            agency.cacheTtlMs,
-            fill,
+            // Una grilla SIN precios (todas las búsquedas fallaron o no hay vuelos) se
+            // guarda poco: antes quedaba fija 20 min y reintentar no servía de nada.
+            async () => {
+              const value = await fill();
+              return {
+                value,
+                ttlMs: hasPricesGrid(value) ? agency.cacheTtlMs : Math.min(agency.cacheTtlMs, EMPTY_TTL_MS),
+              };
+            },
           );
     return { grid, source: netBasis ? `${fanoutSource}-net` : fanoutSource };
   };
