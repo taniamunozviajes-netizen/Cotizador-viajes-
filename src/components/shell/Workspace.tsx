@@ -190,6 +190,16 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
         }}
       >
         {c.error && <div className="error">{c.error}</div>}
+        {c.sidecarsDown.length > 0 && (
+          <div className="ws-sidecar-warn" role="status">
+            <b>{c.sidecarsDown.join(" y ")}: apagado{c.sidecarsDown.length > 1 ? "s" : ""}.</b> Sin{" "}
+            {c.sidecarsDown.length > 1 ? "esas fuentes" : "esa fuente"} no hay precios de referencia. Para prender
+            {c.sidecarsDown.length > 1 ? "las" : "la"}: doble clic en <code>services/start-sidecars.cmd</code>.{" "}
+            <button type="button" className="link-btn" onClick={c.refreshProviders}>
+              Volver a comprobar
+            </button>
+          </div>
+        )}
         {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
 
         {/* Los paneles quedan MONTADOS y se ocultan: cambiar de pestaña no pierde el

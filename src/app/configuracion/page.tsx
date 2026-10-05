@@ -37,6 +37,8 @@ interface ProviderInfo {
   bookable: boolean;
   resolvesBookingLinks: boolean;
   metrics: Metrics;
+  /** Estado del sidecar local (solo ITA Matrix / Google Flights). */
+  sidecar?: "up" | "down" | null;
   estimatedSpendUsd: number | null;
 }
 interface Effective {
@@ -344,6 +346,15 @@ export default function ConfiguracionPage() {
                       <span className="metric">
                         Estado: <strong className="cfg-health-text" data-health={health}>{HEALTH_LABEL[health]}</strong>
                       </span>
+                      {p?.sidecar && (
+                        <span className={`metric ${p.sidecar === "down" ? "warn" : ""}`}>
+                          Servicio local:{" "}
+                          <strong className="cfg-health-text" data-health={p.sidecar === "up" ? "green" : "red"}>
+                            {p.sidecar === "up" ? "prendido" : "apagado"}
+                          </strong>
+                          {p.sidecar === "down" && " — doble clic en services/start-sidecars.cmd"}
+                        </span>
+                      )}
                       <span className="metric">
                         Latencia media: <strong>{m?.avgLatencyMs != null ? `${m.avgLatencyMs}ms` : "—"}</strong>
                       </span>

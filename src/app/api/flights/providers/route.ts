@@ -4,15 +4,20 @@
  * Alimenta el panel visual de configuración (Fase 4): por cada proveedor
  * habilitado devuelve su metadata (id, label, reservable) y sus métricas en vivo
  * (latencia media, tasa de éxito, último status/error, semáforo, circuito).
+ * Para las fuentes que corren en un sidecar local (ITA Matrix, Google Flights)
+ * suma `sidecar: "up" | "down"`: apagado se avisa antes de buscar.
  */
 
 import { NextResponse } from "next/server";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import { providerMetric } from "@/lib/flights/metrics";
+import { sidecarState } from "@/lib/flights/sidecarHealth";
 import { withRequest } from "@/lib/requestContext";
 
 export const GET = withRequest("flights/providers", async () => {
-  const providers = enabledFlightProviders().map((p) => {
+  const enabled = enabledFlightProviders();
+  const sidecars = await Promise.all(enabled.map((p) => sidecarState(p.id)));
+  const providers = enabled.map((p, i) => {
     const metrics = providerMetric(p.id);
     const cost = p.capabilities.costPerCallUsd;
     return {
@@ -22,6 +27,7 @@ export const GET = withRequest("flights/providers", async () => {
       capabilities: p.capabilities,
       resolvesBookingLinks: typeof p.getBookingLinks === "function",
       metrics,
+      sidecar: sidecars[i],
       // Gasto estimado desde que arrancó el server: requests reales × costo declarado.
       // null = la fuente no declara costo (no se inventa).
       estimatedSpendUsd: cost == null ? null : Math.round(metrics.realCalls * cost * 1000) / 1000,

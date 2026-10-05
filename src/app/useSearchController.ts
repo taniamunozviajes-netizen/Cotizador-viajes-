@@ -602,16 +602,22 @@ export function useSearchController() {
   const bookableProvidersRef = useRef<string[]>(["ignav"]);
   // Ids habilitados en el server (null = todavía no se sabe: no se filtra).
   const enabledProvidersRef = useRef<Set<string> | null>(null);
-  useEffect(() => {
+  // Fuentes de referencia cuyo sidecar local está apagado (se avisa antes de buscar).
+  const [sidecarsDown, setSidecarsDown] = useState<string[]>([]);
+  const refreshProviders = useCallback(() => {
     fetch("/api/flights/providers", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d: { providers?: Array<{ id: string; bookable: boolean }> }) => {
+      .then((d: { providers?: Array<{ id: string; label: string; bookable: boolean; sidecar?: "up" | "down" | null }> }) => {
         const ids = (d.providers ?? []).filter((p) => p.bookable).map((p) => p.id);
         if (ids.length) bookableProvidersRef.current = ids;
         if (d.providers) enabledProvidersRef.current = new Set(d.providers.map((p) => p.id));
+        setSidecarsDown((d.providers ?? []).filter((p) => p.sidecar === "down").map((p) => p.label));
       })
       .catch(() => {});
   }, []);
+  useEffect(() => {
+    refreshProviders();
+  }, [refreshProviders]);
 
   // Carga las opciones de reserva de un itinerario.
   // - Ignav (reservable): solo con la referencia.
@@ -1526,6 +1532,8 @@ export function useSearchController() {
           : null;
 
   return {
+    sidecarsDown,
+    refreshProviders,
     session,
     dispatch,
     option,
