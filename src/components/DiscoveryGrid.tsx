@@ -1,7 +1,15 @@
 "use client";
 
-import { REFERENCE_SPREAD_FLAG, referenceSpread, type DiscoveryGrid, type DiscoveryCell } from "@/lib/flights/discovery";
-import { useState } from "react";
+import {
+  REFERENCE_SPREAD_FLAG,
+  rebaseGrid,
+  referenceSourcesOf,
+  referenceSpread,
+  type DiscoveryGrid,
+  type DiscoveryCell,
+  type ReferenceBase,
+} from "@/lib/flights/discovery";
+import { useMemo, useState } from "react";
 import { isExcludedDate } from "@/lib/quote/constraints";
 import { heatScale } from "@/lib/ui/heat";
 import { itaMatrixUrl } from "@/lib/flights/itaMatrixLink";
@@ -40,6 +48,10 @@ const PROVIDER_NAMES: Record<string, string> = {
 };
 
 const providerName = (id: string) => PROVIDER_NAMES[id] ?? id;
+
+/** Etiqueta corta de la fuente dentro de la celda. */
+const SOURCE_TAG: Record<string, string> = { itamx: "ITA", gflights: "G" };
+const SPREAD_PCT = Math.round(REFERENCE_SPREAD_FLAG * 100);
 
 /**
  * Etiqueta honesta de la grilla, derivada de SUS CELDAS (no de una lista fija de
@@ -119,7 +131,13 @@ function hasQuality(c: DiscoveryCell): boolean {
   return c.stops !== undefined || c.overnight !== undefined || c.selfTransfer !== undefined;
 }
 
-export default function DiscoveryGrid({ grid, selected, onPick, excludedDeparture, excludedReturn }: Props) {
+export default function DiscoveryGrid({ grid: sourceGrid, selected, onPick, excludedDeparture, excludedReturn }: Props) {
+  // Base de precios cuando hay más de una referencia: la más baja de cada celda
+  // (default) o una sola fuente. Se re-expresa acá; el server manda las dos.
+  const refSources = useMemo(() => referenceSourcesOf(sourceGrid), [sourceGrid]);
+  const [baseChoice, setBaseChoice] = useState<ReferenceBase>("lowest");
+  const base: ReferenceBase = baseChoice === "lowest" || refSources.includes(baseChoice) ? baseChoice : "lowest";
+  const grid = useMemo(() => (base === "lowest" ? sourceGrid : rebaseGrid(sourceGrid, base)), [sourceGrid, base]);
   const { departureDates, nightsOptions, cells, cheapest, bestValue, currency } = grid;
   const srcLabel = sourceLabel(grid);
   const sources = attemptSummary(grid);
@@ -291,6 +309,28 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
         </p>
       )}
 
+      {refSources.length > 1 && (
+        <div className="mx-base" role="group" aria-label="Base de precios de la grilla">
+          <span className="muted">Base:</span>
+          {(["lowest", ...refSources] as ReferenceBase[]).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`mx-base-opt ${base === id ? "is-on" : ""}`}
+              aria-pressed={base === id}
+              onClick={() => setBaseChoice(id)}
+              title={
+                id === "lowest"
+                  ? "Cada fecha muestra la referencia más baja entre las fuentes"
+                  : `Solo precios de ${providerName(id)}: coincide con su web`
+              }
+            >
+              {id === "lowest" ? "Más baja" : providerName(id)}
+            </button>
+          ))}
+        </div>
+      )}
+
       {sources.lines.length > 0 && (
         <p className="muted mx-query mx-sources">
           Fuentes consultadas:{" "}
@@ -416,7 +456,12 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                           <span className="mx-price">
                             {!isReal && !verified && <span className="mx-est" title="Precio de referencia: se confirma al elegir">~</span>}
                             {(referenceSpread(c) ?? 0) > REFERENCE_SPREAD_FLAG && (
-                              <span className="mx-diff" title="Las fuentes de referencia difieren más de 5 % en esta fecha">≠</span>
+                              <span className="mx-diff" title={`Las fuentes de referencia difieren más de ${SPREAD_PCT} % en esta fecha`}>≠</span>
+                            )}
+                            {base === "lowest" && refSources.length > 1 && c.referenceSource && (
+                              <span className="mx-src" title={`Precio de ${providerName(c.referenceSource)}`}>
+                                {SOURCE_TAG[c.referenceSource] ?? c.referenceSource}
+                              </span>
                             )}
                             {c.opportunity && (
                               <span className="mx-opp" title="Oportunidad: precio anormalmente bajo vs. esta ventana">★</span>
@@ -517,7 +562,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
             <li>Más oscuro = más barato; el anillo marca el mínimo. La última fila y columna dan el mínimo por duración y por fecha.</li>
             {bestDiffers && <li>El recuadro marca el mejor vuelo (precio y calidad), que puede no ser el más barato.</li>}
             <li>
-              <b>~</b> referencia (se confirma al elegir) · <b>≠</b> las fuentes de referencia difieren más de 5 % · <b>✓</b> vendible ya verificado, con margen (no entra en el color ni en los mínimos) · <b>★</b> oportunidad · <b>directo / 1e / 2e</b> escalas · 🌙 nocturno ·
+              <b>~</b> referencia (se confirma al elegir) · <b>≠</b> las fuentes de referencia difieren más de {SPREAD_PCT} % · <b>✓</b> vendible ya verificado, con margen (no entra en el color ni en los mínimos) · <b>★</b> oportunidad · <b>directo / 1e / 2e</b> escalas · 🌙 nocturno ·
               ⚠ autoconexión · <b>·</b> sin calcular · <b>—</b> sin vuelos.
             </li>
           </ul>

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  assembleDiscoveryGrid as assembleForBase,
   mergeReferenceRows,
+  rebaseGrid,
+  referenceSourcesOf,
+  withCellReferences,
   referenceSpread,
   applyVerification,
   assembleDiscoveryGrid,
@@ -484,5 +488,38 @@ describe("mergeReferenceRows / referenceSpread", () => {
     expect(referenceSpread({ references: { itamx: 900, gflights: 990 } })).toBeCloseTo(0.1, 5);
     expect(referenceSpread({ references: { itamx: 900 } })).toBeNull();
     expect(referenceSpread({})).toBeNull();
+  });
+});
+
+describe("rebaseGrid — base de la grilla con varias referencias", () => {
+  const row = (departureDate: string, price: number) => ({ departureDate, nights: 7, price, currency: "USD", priceUsd: price });
+  const dates = ["2030-03-10", "2030-03-11", "2030-03-12"];
+  const merged = mergeReferenceRows([
+    { id: "itamx", rows: [row("2030-03-10", 881), row("2030-03-11", 700)] },
+    { id: "gflights", rows: [row("2030-03-10", 700), row("2030-03-11", 760), row("2030-03-12", 752)] },
+  ]);
+  const raw = withCellReferences(assembleForBase("2030-03-10", 7, dates, [7], merged.rows), merged.references);
+  const prices = (g: typeof raw) => g.cells.map((c) => c.price);
+
+  it("'lowest': cada celda muestra la referencia más baja y dice de qué fuente es", () => {
+    const g = rebaseGrid(raw, "lowest");
+    expect(prices(g)).toEqual([700, 700, 752]);
+    expect(g.cells.map((c) => c.referenceSource)).toEqual(["gflights", "itamx", "gflights"]);
+    expect(g.cheapest).toMatchObject({ price: 700 });
+    expect(referenceSourcesOf(g)).toEqual(["itamx", "gflights"]);
+  });
+
+  it("una sola fuente como base: sus precios, y sin rellenar lo que no cotizó", () => {
+    const ita = rebaseGrid(raw, "itamx");
+    expect(prices(ita)).toEqual([881, 700, null]);
+    expect(ita.cheapest).toMatchObject({ price: 700, departureDate: "2030-03-11" });
+    expect(prices(rebaseGrid(raw, "gflights"))).toEqual([700, 760, 752]);
+  });
+
+  it("no pisa el vendible verificado ni toca grillas sin referencias", () => {
+    const withSell = { ...raw, cells: raw.cells.map((c, i) => (i === 0 ? { ...c, priceSellable: 804, sellableUsd: 804 } : c)) };
+    expect(rebaseGrid(withSell, "lowest").cells[0]).toMatchObject({ price: 700, priceSellable: 804, sellableUsd: 804 });
+    const plain = assembleForBase("2030-03-10", 7, dates, [7], [row("2030-03-10", 500)]);
+    expect(rebaseGrid(plain, "lowest")).toBe(plain);
   });
 });

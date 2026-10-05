@@ -2528,6 +2528,10 @@ button.mx-cell.has-sellable { height: auto; min-height: 40px; padding-top: 4px; 
 .mx-query { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 .mx-query a { text-decoration: underline; text-underline-offset: 2px; }
 .mx-sources { margin-top: 4px; }
+.mx-base { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; flex-wrap: wrap; }
+.mx-base-opt { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border, rgba(0,0,0,.12)); background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
+.mx-base-opt.is-on { background: var(--text); color: var(--bg, #fff); border-color: var(--text); }
+.mx-src { margin-right: 3px; font-size: 9px; font-weight: 600; letter-spacing: .02em; opacity: .7; }
 .mx-diff { margin-right: 2px; font-weight: 600; color: var(--danger); }
 .mx-detail-refs { color: var(--text-2); }
 .ws-sidecar-warn { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 12.5px; line-height: 1.5; }

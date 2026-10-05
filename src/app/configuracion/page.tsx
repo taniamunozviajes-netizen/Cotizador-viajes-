@@ -258,8 +258,11 @@ export default function ConfiguracionPage() {
               <div className="section-label">Fuente de exploración de fechas</div>
             </div>
             <p className="muted cfg-note">
-              Quién arma la grilla salida × noches. Se usa la primera de la lista que traiga precios; si falla,
-              sigue con la siguiente. Las mejores fechas se confirman siempre con la fuente vendible.
+              Quién arma la grilla salida × noches. Las fuentes de referencia (ITA Matrix, Google Flights) se
+              consultan juntas: cada fecha muestra la referencia más baja y el precio de cada una en el detalle
+              (la base se puede cambiar arriba de la grilla). El orden define cuál se lista primero y cuándo entra
+              Ignav neto: solo si las anteriores no trajeron precios. Las mejores fechas se confirman siempre con
+              la fuente vendible.
             </p>
             <div className="rows cfg-rows">
               {[

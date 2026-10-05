@@ -32,6 +32,7 @@ import {
   buildNightsRangeExplicit,
   fillDiscoveryGridAxes,
   mergeReferenceRows,
+  rebaseGrid,
   topKDepartureNights,
   withCellReferences,
   type ReferenceRowSet,
@@ -364,9 +365,9 @@ async function discoverMonth(
     }
 
     // REFERENCIA: todas las fuentes de referencia seguidas en el orden se consultan
-    // EN PARALELO (no "la primera que responde"). La base de cada celda es la primera
-    // fuente del orden que la trae; las demás rellenan huecos y quedan como contraste
-    // (`references`). Una que falla queda en el rastro, a la vista.
+    // EN PARALELO (no "la primera que responde"). La base de cada celda es la
+    // referencia más baja; el precio de cada fuente queda en `references`. Una que
+    // falla queda en el rastro, a la vista.
     const group = [step];
     while (steps[i + 1]?.kind === "sweep") group.push(steps[++i] as typeof step);
 
@@ -375,9 +376,14 @@ async function discoverMonth(
     const buildGrid = (): { grid: DiscoveryGrid; ids: string[]; counts: Map<string, number> } => {
       const arrived = sets.filter((x): x is ReferenceRowSet => x !== null);
       const merged = mergeReferenceRows(arrived);
-      const g = withCellReferences(
-        assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, merged.rows),
-        merged.references,
+      // Base de la grilla: la referencia MÁS BAJA de cada celda (la UI puede
+      // re-expresarla sobre una sola fuente; las referencias viajan en la celda).
+      const g = rebaseGrid(
+        withCellReferences(
+          assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, merged.rows),
+          merged.references,
+        ),
+        "lowest",
       );
       const counts = new Map<string, number>();
       for (const c of g.cells) for (const id of Object.keys(c.references ?? {})) counts.set(id, (counts.get(id) ?? 0) + 1);

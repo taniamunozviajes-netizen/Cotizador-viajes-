@@ -74,10 +74,12 @@ export interface DiscoveryCell {
   source?: string;
   /**
    * Precio de REFERENCIA (USD) de cada fuente que respondió para esta celda
-   * (ej. `{ itamx: 881, gflights: 905 }`). `price` es el de la primera fuente del
-   * orden configurado que la trae; las demás quedan acá para contrastar.
+   * (ej. `{ itamx: 881, gflights: 905 }`). `price` sale de acá según la BASE
+   * elegida (`rebaseGrid`): por defecto, la más baja.
    */
   references?: Record<string, number>;
+  /** De cuál de esas fuentes es el `price` que muestra la celda. */
+  referenceSource?: string;
   /**
    * Precio normalizado a USD (base del sistema). Lo trae la fila (del FlightResult
    * ya anotado, o convertido en la ruta para sweeps). Es el valor con el que se
@@ -270,8 +272,65 @@ export function referenceSpread(c: Pick<DiscoveryCell, "references">): number | 
   return min > 0 ? (Math.max(...values) - min) / min : null;
 }
 
-/** A partir de qué diferencia entre fuentes se marca la celda. */
-export const REFERENCE_SPREAD_FLAG = 0.05;
+/**
+ * A partir de qué diferencia entre fuentes se marca la celda. 15 %: Google suele
+ * estar bastante por debajo de ITA (trae low-cost); con 5 % se marcaba toda la grilla.
+ */
+export const REFERENCE_SPREAD_FLAG = 0.15;
+
+/**
+ * Base de precios de una grilla con varias referencias: "lowest" (la más baja de
+ * cada celda, default) o el id de UNA fuente ("itamx", "gflights").
+ */
+export type ReferenceBase = "lowest" | (string & {});
+
+/** Fuentes de referencia que cotizaron alguna celda, en orden de aparición. */
+export function referenceSourcesOf(grid: Pick<DiscoveryGrid, "cells">): string[] {
+  const ids: string[] = [];
+  for (const c of grid.cells) for (const id of Object.keys(c.references ?? {})) if (!ids.includes(id)) ids.push(id);
+  return ids;
+}
+
+/**
+ * Re-expresa la grilla sobre UNA base: cada celda con referencias pasa a mostrar
+ * la más baja ("lowest") o la de la fuente pedida. Toda la grilla compara lo mismo
+ * (mínimos y colores no mezclan criterios). Con una fuente como base, la celda que
+ * esa fuente no cotizó queda sin precio de referencia (no se rellena con otra).
+ * Las celdas sin `references` (grilla vendible, verificadas sin referencia) no
+ * cambian. El vendible verificado no se toca. Puro.
+ */
+export function rebaseGrid(grid: DiscoveryGrid, base: ReferenceBase): DiscoveryGrid {
+  if (!grid.cells.some((c) => c.references)) return grid;
+  const cells = grid.cells.map<DiscoveryCell>((c) => {
+    const entries = Object.entries(c.references ?? {});
+    if (entries.length === 0) return c;
+    const pick =
+      base === "lowest"
+        ? entries.reduce((min, e) => (e[1] < min[1] ? e : min))
+        : entries.find(([id]) => id === base);
+    if (!pick) {
+      return { ...c, price: null, priceUsd: null, currency: null, referenceSource: undefined, state: "uncomputed" };
+    }
+    return {
+      ...c,
+      price: pick[1],
+      priceUsd: pick[1],
+      currency: "USD",
+      referenceSource: pick[0],
+      state: c.state === "empty" ? "empty" : "priced",
+    };
+  });
+  const agg = recomputeAggregates(cells, grid.baseDeparture, grid.baseNights);
+  return {
+    ...grid,
+    cells: agg.cells,
+    cheapest: agg.cheapest,
+    bestValue: agg.bestValue,
+    currency: agg.currency,
+    priceBasis: agg.priceBasis,
+    cheapestSellable: agg.cheapestSellable,
+  };
+}
 
 /**
  * Precio VENDIBLE verificado de una celda en USD, o null. Es lo que entra al pool
