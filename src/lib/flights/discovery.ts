@@ -73,6 +73,12 @@ export interface DiscoveryCell {
   /** Fuente que produjo el precio de ESTA celda (provenance a nivel celda). */
   source?: string;
   /**
+   * Precio de REFERENCIA (USD) de cada fuente que respondió para esta celda
+   * (ej. `{ itamx: 881, gflights: 905 }`). `price` es el de la primera fuente del
+   * orden configurado que la trae; las demás quedan acá para contrastar.
+   */
+  references?: Record<string, number>;
+  /**
    * Precio normalizado a USD (base del sistema). Lo trae la fila (del FlightResult
    * ya anotado, o convertido en la ruta para sweeps). Es el valor con el que se
    * COMPARA y RANKEA. Si falta y la moneda no es USD → celda no comparable.
@@ -201,6 +207,69 @@ export interface DiscoveryPriceRow {
    */
   sellable?: { price: number; priceUsd: number | null; currency: string | null; at: string };
 }
+
+/** Filas de referencia de UNA fuente (un barrido). */
+export interface ReferenceRowSet {
+  id: string;
+  rows: DiscoveryPriceRow[];
+}
+
+const rowKey = (r: { departureDate: string; nights: number }) => `${r.departureDate}|${r.nights}`;
+
+/**
+ * Junta los barridos de varias fuentes de referencia, en ORDEN de preferencia:
+ * cada celda toma el precio de la primera fuente que la trae (las siguientes
+ * rellenan sus huecos) y conserva el USD de TODAS en `references`. Puro.
+ */
+export function mergeReferenceRows(sets: readonly ReferenceRowSet[]): {
+  rows: DiscoveryPriceRow[];
+  references: Map<string, Record<string, number>>;
+} {
+  const chosen = new Map<string, DiscoveryPriceRow>();
+  const references = new Map<string, Record<string, number>>();
+  for (const set of sets) {
+    for (const r of set.rows) {
+      if (!(r.price > 0)) continue;
+      const key = rowKey(r);
+      if (!chosen.has(key)) chosen.set(key, { ...r, source: r.source ?? set.id });
+      const usd = typeof r.priceUsd === "number" ? r.priceUsd : (r.currency ?? "USD").toUpperCase() === "USD" ? r.price : null;
+      if (usd === null) continue;
+      const refs = references.get(key) ?? {};
+      // Una fuente puede repetir la celda: vale su precio más bajo.
+      refs[set.id] = refs[set.id] === undefined ? usd : Math.min(refs[set.id], usd);
+      references.set(key, refs);
+    }
+  }
+  return { rows: [...chosen.values()], references };
+}
+
+/** Cuelga en cada celda las referencias de todas las fuentes que la cotizaron. Puro. */
+export function withCellReferences(
+  grid: DiscoveryGrid,
+  references: ReadonlyMap<string, Record<string, number>>,
+): DiscoveryGrid {
+  return {
+    ...grid,
+    cells: grid.cells.map((c) => {
+      const refs = references.get(rowKey(c));
+      return refs ? { ...c, references: refs } : c;
+    }),
+  };
+}
+
+/**
+ * Diferencia relativa entre la referencia más alta y la más baja de una celda
+ * (0.05 = 5 %), o null si la cotizó una sola fuente.
+ */
+export function referenceSpread(c: Pick<DiscoveryCell, "references">): number | null {
+  const values = Object.values(c.references ?? {});
+  if (values.length < 2) return null;
+  const min = Math.min(...values);
+  return min > 0 ? (Math.max(...values) - min) / min : null;
+}
+
+/** A partir de qué diferencia entre fuentes se marca la celda. */
+export const REFERENCE_SPREAD_FLAG = 0.05;
 
 /**
  * Precio VENDIBLE verificado de una celda en USD, o null. Es lo que entra al pool

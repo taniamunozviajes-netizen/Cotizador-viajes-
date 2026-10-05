@@ -1,6 +1,6 @@
 "use client";
 
-import type { DiscoveryGrid, DiscoveryCell } from "@/lib/flights/discovery";
+import { REFERENCE_SPREAD_FLAG, referenceSpread, type DiscoveryGrid, type DiscoveryCell } from "@/lib/flights/discovery";
 import { useState } from "react";
 import { isExcludedDate } from "@/lib/quote/constraints";
 import { heatScale } from "@/lib/ui/heat";
@@ -98,6 +98,20 @@ function stopsQueryLabel(maxStops: number | null): string {
 function stopsLabel(stops: number): string {
   if (stops <= 0) return "directo";
   return `${stops} escala${stops === 1 ? "" : "s"}`;
+}
+
+/**
+ * "ITA Matrix US$ 881 · Google Flights US$ 905 (difieren 2,7 %)": el precio de
+ * referencia de cada fuente que cotizó la celda. Vacío si fue una sola.
+ */
+function refsText(c: DiscoveryCell): string {
+  const entries = Object.entries(c.references ?? {});
+  if (entries.length < 2) return "";
+  const spread = referenceSpread(c);
+  const list = entries.map(([id, usd]) => `${providerName(id)} ${money(usd, "USD")}`).join(" · ");
+  return spread === null
+    ? list
+    : `${list} (difieren ${(spread * 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })} %)`;
 }
 
 /** true si la celda trae alguna señal de vuelo (Fase 2). */
@@ -379,6 +393,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                         ? ` · vendible ${money(shownPrice as number, c.currency as string)}`
                         : ` · referencia ${money(shownPrice as number, c.currency as string)}`) +
                       (sellableExtra ? ` · vendible verificado ${money(c.priceSellable as number, sellableCurrency as string)}` : "") +
+                      (refsText(c) ? ` · ${refsText(c)}` : "") +
                       (qualityText ? ` · ${qualityText}` : "") +
                       (c.currencyMismatch ? " · ⚠ otra moneda (no comparable)" : "") +
                       (excluded ? " · fuera de lo que pidió el cliente" : "")
@@ -400,6 +415,9 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                         <>
                           <span className="mx-price">
                             {!isReal && !verified && <span className="mx-est" title="Precio de referencia: se confirma al elegir">~</span>}
+                            {(referenceSpread(c) ?? 0) > REFERENCE_SPREAD_FLAG && (
+                              <span className="mx-diff" title="Las fuentes de referencia difieren más de 5 % en esta fecha">≠</span>
+                            )}
                             {c.opportunity && (
                               <span className="mx-opp" title="Oportunidad: precio anormalmente bajo vs. esta ventana">★</span>
                             )}
@@ -471,6 +489,12 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
             </>
           )}
           {detailCell.source ? ` · ${providerName(detailCell.source)}` : ""}
+          {refsText(detailCell) && (
+            <>
+              <br />
+              <span className="mx-detail-refs">Referencias: {refsText(detailCell)}</span>
+            </>
+          )}
         </p>
       )}
 
@@ -493,7 +517,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
             <li>Más oscuro = más barato; el anillo marca el mínimo. La última fila y columna dan el mínimo por duración y por fecha.</li>
             {bestDiffers && <li>El recuadro marca el mejor vuelo (precio y calidad), que puede no ser el más barato.</li>}
             <li>
-              <b>~</b> referencia (se confirma al elegir) · <b>✓</b> vendible ya verificado, con margen (no entra en el color ni en los mínimos) · <b>★</b> oportunidad · <b>directo / 1e / 2e</b> escalas · 🌙 nocturno ·
+              <b>~</b> referencia (se confirma al elegir) · <b>≠</b> las fuentes de referencia difieren más de 5 % · <b>✓</b> vendible ya verificado, con margen (no entra en el color ni en los mínimos) · <b>★</b> oportunidad · <b>directo / 1e / 2e</b> escalas · 🌙 nocturno ·
               ⚠ autoconexión · <b>·</b> sin calcular · <b>—</b> sin vuelos.
             </li>
           </ul>

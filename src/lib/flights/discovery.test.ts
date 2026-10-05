@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  mergeReferenceRows,
+  referenceSpread,
   applyVerification,
   assembleDiscoveryGrid,
   baseNightsOf,
@@ -459,5 +461,28 @@ describe("grilla con UNA sola base de precios (F3)", () => {
     const cell = g.cells.find((c) => c.departureDate === deps[1])!;
     expect(cell).toMatchObject({ price: 990, priceKind: "sellable", sellableUsd: 990 });
     expect(g.priceBasis).toBe("reference"); // mezcla → la base sigue siendo referencia
+  });
+});
+
+describe("mergeReferenceRows / referenceSpread", () => {
+  const row = (departureDate: string, price: number) => ({ departureDate, nights: 7, price, currency: "USD", priceUsd: price });
+
+  it("la primera fuente del orden es la base; la segunda rellena huecos y queda como contraste", () => {
+    const { rows, references } = mergeReferenceRows([
+      { id: "itamx", rows: [row("2030-03-10", 900)] },
+      { id: "gflights", rows: [row("2030-03-10", 960), row("2030-03-11", 800)] },
+    ]);
+    expect(rows).toMatchObject([
+      { departureDate: "2030-03-10", price: 900, source: "itamx" },
+      { departureDate: "2030-03-11", price: 800, source: "gflights" },
+    ]);
+    expect(references.get("2030-03-10|7")).toEqual({ itamx: 900, gflights: 960 });
+    expect(references.get("2030-03-11|7")).toEqual({ gflights: 800 });
+  });
+
+  it("referenceSpread: diferencia entre fuentes, null con una sola", () => {
+    expect(referenceSpread({ references: { itamx: 900, gflights: 990 } })).toBeCloseTo(0.1, 5);
+    expect(referenceSpread({ references: { itamx: 900 } })).toBeNull();
+    expect(referenceSpread({})).toBeNull();
   });
 });

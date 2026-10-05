@@ -20,7 +20,9 @@ import { resolveSalesCity } from "@/lib/flights/pos";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
 import { runDateSource, type SourceOutcome } from "@/lib/flights/dateSearchOrchestrator";
 import { mapProviderError } from "@/lib/errors";
-import { cached, cachedEntry, EMPTY_TTL_MS } from "@/lib/cache";
+import { cachedEntry, EMPTY_TTL_MS } from "@/lib/cache";
+import { cachedPersistent } from "@/lib/persistentCache";
+import { priceHistoryStore } from "@/lib/flights/priceHistory";
 import { providersWith } from "@/lib/flights/providers/kit/module";
 import { toFlightModule } from "@/lib/flights/providers/registry";
 import {
@@ -29,7 +31,10 @@ import {
   buildDepartureRange,
   buildNightsRangeExplicit,
   fillDiscoveryGridAxes,
+  mergeReferenceRows,
   topKDepartureNights,
+  withCellReferences,
+  type ReferenceRowSet,
   type DiscoveryGrid,
   type GridQuery,
   type GridSourceAttempt,
@@ -272,9 +277,23 @@ async function discoverMonth(
     steps.push({
       kind: "sweep",
       id,
+      // En disco: un barrido de ITA cuesta ~80 s y no se pierde al reiniciar el server.
       run: () =>
-        cached(`${id}-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|pos${posTag}`, refTtl, () =>
-          mod.ops.durationGrid!(params, axesForOp, ctx),
+        cachedPersistent(
+          `${id}-sweep|${flightCacheKey(params)}|s${startDate}w${windowDays}${nightsTag}|pos${posTag}`,
+          refTtl,
+          async () => {
+            const rows = await mod.ops.durationGrid!(params, axesForOp, ctx);
+            // La referencia del calendario también es historia de precios. Se anota
+            // solo cuando el barrido corrió de verdad (no en cada lectura del cache).
+            priceHistoryStore.recordReferenceRows(withUsdRows(rows, "estimated"), {
+              origin: params.origin,
+              destination: params.destination,
+              market: params.market,
+              provider: id,
+            });
+            return rows;
+          },
         ),
     });
   }
@@ -344,43 +363,77 @@ async function discoverMonth(
       continue;
     }
 
-    // Al cancelar se deja de esperar el sweep (el de ITA además corta su request) y
-    // la verificación paga de abajo no arranca.
-    const { value: rawRows, outcome } = await raceAbort(
-      runDateSource({
-        id: step.id,
-        run: step.run,
-        hasData: (rows) => rows.length > 0,
-      }),
+    // REFERENCIA: todas las fuentes de referencia seguidas en el orden se consultan
+    // EN PARALELO (no "la primera que responde"). La base de cada celda es la primera
+    // fuente del orden que la trae; las demás rellenan huecos y quedan como contraste
+    // (`references`). Una que falla queda en el rastro, a la vista.
+    const group = [step];
+    while (steps[i + 1]?.kind === "sweep") group.push(steps[++i] as typeof step);
+
+    const sets: Array<ReferenceRowSet | null> = group.map(() => null);
+    const outcomes: Array<SourceOutcome | null> = group.map(() => null);
+    const buildGrid = (): { grid: DiscoveryGrid; ids: string[]; counts: Map<string, number> } => {
+      const arrived = sets.filter((x): x is ReferenceRowSet => x !== null);
+      const merged = mergeReferenceRows(arrived);
+      const g = withCellReferences(
+        assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, merged.rows),
+        merged.references,
+      );
+      const counts = new Map<string, number>();
+      for (const c of g.cells) for (const id of Object.keys(c.references ?? {})) counts.set(id, (counts.get(id) ?? 0) + 1);
+      return { grid: g, ids: arrived.map((x) => x.id).filter((id) => (counts.get(id) ?? 0) > 0), counts };
+    };
+
+    // Al cancelar se dejan de esperar los sweeps (el de ITA además corta su request)
+    // y la verificación paga de abajo no arranca.
+    await raceAbort(
+      Promise.all(
+        group.map(async (st, k) => {
+          const { value, outcome } = await runDateSource({
+            id: st.id,
+            run: st.run,
+            hasData: (rows) => rows.length > 0,
+          });
+          outcomes[k] = outcome;
+          if (!value) return;
+          sets[k] = { id: st.id, rows: withUsdRows(value, "estimated") };
+          // Pinta lo que ya llegó mientras la fuente lenta sigue (ITA tarda ~80 s).
+          if (group.length > 1 && outcomes.some((o) => o === null)) {
+            const partial = buildGrid();
+            if (hasPricesGrid(partial.grid)) progress?.onGrid?.(partial.grid, partial.ids.join("+"));
+          }
+        }),
+      ),
       ctx?.signal,
     );
-    if (!rawRows) {
-      attempts.push(gridAttemptOf(outcome));
-      continue;
-    }
-    const rows = withUsdRows(rawRows, "estimated");
-    const grid: DiscoveryGrid = {
-      ...assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows),
-      attempts,
-    };
-    if (!hasPricesGrid(grid)) {
-      attempts.push({ id: step.id, status: "empty", ms: outcome.ms, message: "sus precios caen fuera de esta ventana" });
-      continue;
-    }
-    attempts.push(gridAttemptOf(outcome, pricedCells(grid)));
+
+    const built = buildGrid();
+    group.forEach((st, k) => {
+      const outcome = outcomes[k] as SourceOutcome;
+      if (!sets[k]) return attempts.push(gridAttemptOf(outcome));
+      const n = built.counts.get(st.id) ?? 0;
+      attempts.push(
+        n > 0
+          ? gridAttemptOf(outcome, n)
+          : { id: st.id, status: "empty", ms: outcome.ms, message: "sus precios caen fuera de esta ventana" },
+      );
+    });
+    const grid: DiscoveryGrid = { ...built.grid, attempts };
+    if (!hasPricesGrid(grid)) continue;
+    const refSource = built.ids.join("+");
 
     const reservable = reservables[0];
     if (reservable) {
       // Emite la grilla de referencia (estimated) ANTES de verificar: la UI la
       // pinta ya y luego "enciende" las celdas confirmadas de a una.
-      progress?.onGrid?.(grid, step.id);
+      progress?.onGrid?.(grid, refSource);
       const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
       const verified = await verifyTopK(searcher, grid, params, reservable.id, topK, progress?.onCell, ctx);
       const merged = applyVerification(grid, verified);
-      return done({ grid: merged, source: `${step.id}+${reservable.id}` });
+      return done({ grid: merged, source: `${refSource}+${reservable.id}` });
     }
-    progress?.onGrid?.(grid, step.id);
-    return done({ grid, source: step.id });
+    progress?.onGrid?.(grid, refSource);
+    return done({ grid, source: refSource });
   }
 
   // Inalcanzable: siempre hay un paso "fanout" y el último paso devuelve.

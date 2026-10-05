@@ -60,6 +60,38 @@ export function createPriceHistoryStore(file: string = DEFAULT_FILE) {
       }
     },
 
+    /**
+     * Filas de un barrido de calendario (referencia): el más barato por
+     * (salida, noches). No traen itinerario; la clave es ruta + fechas.
+     */
+    recordReferenceRows(
+      rows: ReadonlyArray<{ departureDate: string; nights: number; price: number; currency?: string | null; priceUsd?: number | null }>,
+      ctx: { origin: string; destination: string; market: string; provider: string },
+    ): void {
+      const now = new Date().toISOString();
+      for (const r of rows) {
+        const priceUsd = r.priceUsd ?? null;
+        if (priceUsd === null || !(priceUsd > 0)) continue;
+        const [y, m, d] = r.departureDate.split("-").map(Number);
+        const returnDate = new Date(Date.UTC(y, m - 1, d + r.nights)).toISOString().slice(0, 10);
+        this.recordObservation({
+          itineraryKey: `cal|${ctx.origin}|${ctx.destination}|${r.departureDate}|${returnDate}`,
+          origin: ctx.origin,
+          destination: ctx.destination,
+          departureDate: r.departureDate,
+          returnDate,
+          priceUsd,
+          currency: r.currency ?? "USD",
+          rawPrice: r.price,
+          provider: ctx.provider,
+          market: ctx.market,
+          observedAt: now,
+          kind: "reference",
+          confidence: "estimated",
+        });
+      }
+    },
+
     read(route?: { origin: string; destination: string }): PriceObservation[] {
       try {
         if (!fs.existsSync(file)) return [];

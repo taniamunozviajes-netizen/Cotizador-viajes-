@@ -72,6 +72,7 @@ beforeEach(() => {
   vi.stubEnv("GFLIGHTS_USE_MOCK", "true");
   vi.stubEnv("ITAMX_USE_MOCK", "true");
   vi.spyOn(priceHistoryStore, "recordFlights").mockImplementation(() => {});
+  vi.spyOn(priceHistoryStore, "recordReferenceRows").mockImplementation(() => {});
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -102,12 +103,13 @@ describe("runMonthDiscovery — fuente elegible y en orden", () => {
     calls.n = 0;
   });
 
-  it("usa la primera fuente del orden que esté habilitada y verifica con el reservable", async () => {
+  it("la primera fuente del orden es la base; la otra queda de contraste, y verifica con el reservable", async () => {
     const a = await runMonthDiscovery(params, { ...axes, sources: ["gflights", "itamx"] }, providers(), agency);
-    expect(a.source).toBe("gflights+fakepay");
+    expect(a.source).toBe("gflights+itamx+fakepay");
+    expect(a.grid.cells.filter((c) => c.price !== null).every((c) => c.source === "gflights" || c.priceSellable != null)).toBe(true);
     cacheClear();
     const b = await runMonthDiscovery(params, { ...axes, sources: ["itamx", "gflights"] }, providers(), agency);
-    expect(b.source).toBe("itamx+fakepay");
+    expect(b.source).toBe("itamx+gflights+fakepay");
   });
 
   it("una grilla de exploración es base 'reference' y sus celdas verificadas llevan el vendible aparte", async () => {
@@ -203,5 +205,33 @@ describe("runMonthDiscovery — rastro de fuentes (una referencia caída se info
       { id: "itamx", status: "failed", code: "sidecar_unreachable" },
       { id: "ignav-net", status: "ok", cells: 6 },
     ]);
+  });
+});
+
+describe("runMonthDiscovery — varias referencias por celda", () => {
+  const calls = { n: 0 };
+  const providers = () => [reservable(calls), gflightsProvider, itamxProvider];
+
+  it("consulta las referencias en paralelo: cada celda guarda el precio de las dos y la base es la primera del orden", async () => {
+    const { grid, source } = await runMonthDiscovery(params, { ...axes, sources: ["itamx", "gflights"] }, providers(), agency);
+    expect(source).toBe("itamx+gflights+fakepay");
+    const priced = grid.cells.filter((c) => c.price !== null);
+    expect(priced).toHaveLength(6);
+    for (const c of priced) {
+      expect(Object.keys(c.references ?? {}).sort()).toEqual(["gflights", "itamx"]);
+      expect(c.priceUsd).toBeCloseTo(c.references!.itamx, 5); // base = primera del orden
+    }
+    expect(grid.attempts).toMatchObject([
+      { id: "itamx", status: "ok", cells: 6 },
+      { id: "gflights", status: "ok", cells: 6 },
+    ]);
+  });
+
+  it("anota el barrido en el histórico una sola vez (no en cada lectura del cache)", async () => {
+    const spy = vi.spyOn(priceHistoryStore, "recordReferenceRows").mockImplementation(() => {});
+    await runMonthDiscovery(params, { ...axes, sources: ["itamx"] }, providers(), agency);
+    await runMonthDiscovery(params, { ...axes, sources: ["itamx"] }, providers(), agency);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toMatchObject({ origin: "EZE", destination: "MIA", provider: "itamx" });
   });
 });
