@@ -113,6 +113,23 @@ export interface GridQuery {
   maxStops: number | null;
 }
 
+/**
+ * Qué pasó con cada fuente consultada para armar la grilla. Una referencia que no
+ * respondió se MUESTRA: la grilla no cambia de base en silencio.
+ */
+export interface GridSourceAttempt {
+  id: string;
+  /** "ok" trajo precios · "empty" respondió sin precios · "failed" falló · "skipped" en pausa por fallas seguidas. */
+  status: "ok" | "empty" | "failed" | "skipped";
+  /** Código de la falla ("sidecar_unreachable", "blocked", "timeout"…). */
+  code?: string;
+  /** Mensaje para el vendedor. */
+  message?: string;
+  ms?: number | null;
+  /** Celdas con precio que aportó. */
+  cells?: number;
+}
+
 export interface DiscoveryGrid {
   /** Fechas de salida (filas), en orden. */
   departureDates: string[];
@@ -146,6 +163,8 @@ export interface DiscoveryGrid {
   currency: string | null;
   /** Parámetros con los que se consultó (POS, moneda, pasajeros, escalas). */
   query?: GridQuery;
+  /** Fuentes consultadas, en orden, con su resultado. */
+  attempts?: GridSourceAttempt[];
   /** Fecha de salida base (la elegida). */
   baseDeparture: string;
   /** Cantidad de noches base (la elegida). */

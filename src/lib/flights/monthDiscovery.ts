@@ -18,7 +18,8 @@
 import { explorationSources, itamxConfig, type agencyConfig } from "@/lib/config";
 import { resolveSalesCity } from "@/lib/flights/pos";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
-import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
+import { runDateSource, type SourceOutcome } from "@/lib/flights/dateSearchOrchestrator";
+import { mapProviderError } from "@/lib/errors";
 import { cached, cachedEntry, EMPTY_TTL_MS } from "@/lib/cache";
 import { providersWith } from "@/lib/flights/providers/kit/module";
 import { toFlightModule } from "@/lib/flights/providers/registry";
@@ -31,6 +32,7 @@ import {
   topKDepartureNights,
   type DiscoveryGrid,
   type GridQuery,
+  type GridSourceAttempt,
   type DiscoveryPriceRow,
   type VerifiedCell,
 } from "@/lib/flights/discovery";
@@ -129,6 +131,21 @@ export async function verifyTopK(
   throwIfAborted(ctx?.signal);
   return out;
 }
+
+/** Resultado de un intento de fuente, en los términos que muestra la grilla. */
+export function gridAttemptOf(o: SourceOutcome, cells?: number): GridSourceAttempt {
+  if (o.status === "ok") return { id: o.id, status: "ok", ms: o.ms, cells };
+  if (o.status === "empty") {
+    return { id: o.id, status: "empty", ms: o.ms, message: "respondió sin precios para esta ventana" };
+  }
+  if (o.status === "skipped") {
+    return { id: o.id, status: "skipped", ms: null, message: "en pausa un minuto tras fallas seguidas" };
+  }
+  const code = o.code ?? (o.status === "timeout" ? "timeout" : o.status === "rate_limited" ? "rate_limit" : "error");
+  return { id: o.id, status: "failed", code, ms: o.ms, message: mapProviderError(o.id, code).message };
+}
+
+const pricedCells = (g: DiscoveryGrid): number => g.cells.filter((c) => c.price !== null).length;
 
 /** Ejes del mes (ventana de salida + rango de noches explícito). */
 export interface MonthAxes {
@@ -302,6 +319,13 @@ async function discoverMonth(
     return { grid, source: netBasis ? `${fanoutSource}-net` : fanoutSource };
   };
 
+  // Rastro de lo que respondió cada fuente: viaja con la grilla.
+  const attempts: GridSourceAttempt[] = [];
+  const done = (out: { grid: DiscoveryGrid; source: string }) => ({
+    grid: { ...out.grid, attempts },
+    source: out.source,
+  });
+
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     const isLast = i === steps.length - 1;
@@ -309,25 +333,41 @@ async function discoverMonth(
 
     if (step.kind === "fanout") {
       const out = await runFanout();
+      const n = pricedCells(out.grid);
+      attempts.push(
+        n > 0
+          ? { id: NET_FANOUT_SOURCE, status: "ok", cells: n }
+          : { id: NET_FANOUT_SOURCE, status: "empty", message: "no devolvió precios para esta ventana" },
+      );
       // El último recurso se devuelve aunque venga vacío (grilla honesta sin precios).
-      if (isLast || hasPricesGrid(out.grid)) return out;
+      if (isLast || hasPricesGrid(out.grid)) return done(out);
       continue;
     }
 
     // Al cancelar se deja de esperar el sweep (el de ITA además corta su request) y
     // la verificación paga de abajo no arranca.
-    const rawRows = await raceAbort(
-      tryDateSource({
+    const { value: rawRows, outcome } = await raceAbort(
+      runDateSource({
         id: step.id,
         run: step.run,
         hasData: (rows) => rows.length > 0,
       }),
       ctx?.signal,
     );
-    if (!rawRows) continue;
+    if (!rawRows) {
+      attempts.push(gridAttemptOf(outcome));
+      continue;
+    }
     const rows = withUsdRows(rawRows, "estimated");
-    const grid = assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows);
-    if (!hasPricesGrid(grid)) continue;
+    const grid: DiscoveryGrid = {
+      ...assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, rows),
+      attempts,
+    };
+    if (!hasPricesGrid(grid)) {
+      attempts.push({ id: step.id, status: "empty", ms: outcome.ms, message: "sus precios caen fuera de esta ventana" });
+      continue;
+    }
+    attempts.push(gridAttemptOf(outcome, pricedCells(grid)));
 
     const reservable = reservables[0];
     if (reservable) {
@@ -337,12 +377,12 @@ async function discoverMonth(
       const searcher = cachedSearcher(reservable, agency.cacheTtlMs);
       const verified = await verifyTopK(searcher, grid, params, reservable.id, topK, progress?.onCell, ctx);
       const merged = applyVerification(grid, verified);
-      return { grid: merged, source: `${step.id}+${reservable.id}` };
+      return done({ grid: merged, source: `${step.id}+${reservable.id}` });
     }
     progress?.onGrid?.(grid, step.id);
-    return { grid, source: step.id };
+    return done({ grid, source: step.id });
   }
 
   // Inalcanzable: siempre hay un paso "fanout" y el último paso devuelve.
-  return runFanout();
+  return done(await runFanout());
 }

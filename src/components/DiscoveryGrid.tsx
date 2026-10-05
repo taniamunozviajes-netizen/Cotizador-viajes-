@@ -5,6 +5,7 @@ import { useState } from "react";
 import { isExcludedDate } from "@/lib/quote/constraints";
 import { heatScale } from "@/lib/ui/heat";
 import { itaMatrixUrl } from "@/lib/flights/itaMatrixLink";
+import { attemptSummary } from "@/lib/ui/gridAttempts";
 
 const DOW = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const MONTHS_SHORT = [
@@ -107,6 +108,7 @@ function hasQuality(c: DiscoveryCell): boolean {
 export default function DiscoveryGrid({ grid, selected, onPick, excludedDeparture, excludedReturn }: Props) {
   const { departureDates, nightsOptions, cells, cheapest, bestValue, currency } = grid;
   const srcLabel = sourceLabel(grid);
+  const sources = attemptSummary(grid);
   // Base única de la grilla: lo que se compara (calor, mínimos) es SIEMPRE el mismo
   // tipo de precio. En base "reference", el vendible verificado va como dato aparte.
   const basis = grid.priceBasis ?? "reference";
@@ -258,6 +260,32 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
               </a>
             </>
           )}
+        </p>
+      )}
+
+      {sources.failedReferences.length > 0 && (
+        <p className="warn mx-sources-warn" role="status">
+          <b>
+            {sources.failedReferences.map((l) => `${l.name}: ${l.text}`).join(" · ")}.
+          </b>{" "}
+          {hasPrices
+            ? `Esta grilla salió de ${srcLabel ?? "otra fuente"}, no de ${sources.failedReferences.length > 1 ? "esas referencias" : "esa referencia"}.`
+            : "Sin esa referencia no hay precios para mostrar."}
+          {sources.sidecarDown && (
+            <> Para prenderlo: doble clic en <code>services/start-sidecars.cmd</code> y volvé a buscar.</>
+          )}
+        </p>
+      )}
+
+      {sources.lines.length > 0 && (
+        <p className="muted mx-query mx-sources">
+          Fuentes consultadas:{" "}
+          {sources.lines.map((l, i) => (
+            <span key={l.id} title={l.detail}>
+              {i > 0 && " · "}
+              {l.name}: <b className={l.bad ? "is-bad" : undefined}>{l.text}</b>
+            </span>
+          ))}
         </p>
       )}
 

@@ -274,6 +274,21 @@ def _run_search(req: SearchRequest) -> tuple[SearchFlights, FlightSearchFilters,
     raise GoogleNoPayload("Google no devolvio resultados (posible bloqueo temporal)")
 
 
+def _search_dates(filters: DateSearchFilters, currency: str, market: str | None) -> list[Any]:
+    """SearchDates con el mismo criterio que `_run_search`: `None` es Google sin
+    payload (bloqueo), no "sin precios". Se reintenta y, si persiste, se informa
+    como bloqueo en vez de devolver un calendario vacío."""
+    for attempt in range(len(NO_PAYLOAD_RETRY_DELAYS) + 1):
+        results = SearchDates().search(
+            filters, currency=currency, country=(market or None), language="en"
+        )
+        if results is not None:
+            return results
+        if attempt < len(NO_PAYLOAD_RETRY_DELAYS):
+            time.sleep(NO_PAYLOAD_RETRY_DELAYS[attempt])
+    raise GoogleNoPayload("Google no devolvio precios (posible bloqueo temporal)")
+
+
 def _split_result(f: Any) -> tuple[Any, Any]:
     """one-way: FlightResult. round-trip: tupla (ida, vuelta)."""
     if isinstance(f, tuple):
@@ -399,15 +414,9 @@ def price_graph(req: PriceGraphRequest) -> dict[str, Any]:
             seat_type=_seat(req.cabinClass),
             duration=req.stayDays if round_trip else None,
         )
-        results = (
-            SearchDates().search(
-                filters,
-                currency=req.currency,
-                country=(req.market or None),
-                language="en",
-            )
-            or []
-        )
+        results = _search_dates(filters, req.currency, req.market)
+    except GoogleNoPayload as exc:
+        return {"days": [], "error": str(exc)[:300], "blocked": True}
     except Exception as exc:  # noqa: BLE001
         return {"days": [], "error": str(exc)[:300]}
 
@@ -482,6 +491,7 @@ def matrix(req: MatrixRequest) -> dict[str, Any]:
     seat = _seat(req.cabinClass)
     pax = _pax(req)
     cells: dict[tuple[str, str], dict[str, Any]] = {}
+    blocked_stays = 0
 
     for stay in stays:
         try:
@@ -506,12 +516,10 @@ def matrix(req: MatrixRequest) -> dict[str, Any]:
                 seat_type=seat,
                 duration=stay,
             )
-            results = (
-                SearchDates().search(
-                    filters, currency=req.currency, country=(req.market or None), language="en"
-                )
-                or []
-            )
+            results = _search_dates(filters, req.currency, req.market)
+        except GoogleNoPayload:
+            blocked_stays += 1
+            continue
         except Exception:  # noqa: BLE001 — una estadía que falla no tira toda la matriz
             continue
 
@@ -551,6 +559,12 @@ def matrix(req: MatrixRequest) -> dict[str, Any]:
         }
         for k, v in cells.items()
     ]
+    if not out and stays and blocked_stays == len(stays):
+        return {
+            "cells": [],
+            "error": "Google no devolvio precios (posible bloqueo temporal)",
+            "blocked": True,
+        }
     return {"cells": out}
 
 

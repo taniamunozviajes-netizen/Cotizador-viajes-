@@ -163,3 +163,45 @@ describe("runMonthDiscovery — fuente elegible y en orden", () => {
     expect(out.source).toBe("itamx+fakepay");
   });
 });
+
+describe("runMonthDiscovery — rastro de fuentes (una referencia caída se informa)", () => {
+  const calls = { n: 0 };
+  const providers = () => [reservable(calls), gflightsProvider, itamxProvider];
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+
+  it("sidecar de Google apagado: queda como falla 'sidecar_unreachable' y sigue con ITA", async () => {
+    vi.stubEnv("GFLIGHTS_USE_MOCK", "false");
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
+    const out = await runMonthDiscovery(params, { ...axes, sources: ["gflights", "itamx"] }, providers(), agency);
+    vi.unstubAllGlobals();
+    expect(out.source).toBe("itamx+fakepay");
+    expect(out.grid.attempts).toMatchObject([
+      { id: "gflights", status: "failed", code: "sidecar_unreachable" },
+      { id: "itamx", status: "ok", cells: 6 },
+    ]);
+    expect(out.grid.attempts?.[0].message).toBeTruthy();
+  });
+
+  it("Google bloqueado: el sidecar responde `blocked` y NO se lee como 'sin precios'", async () => {
+    vi.stubEnv("GFLIGHTS_USE_MOCK", "false");
+    vi.stubGlobal("fetch", vi.fn(async () => json({ days: [], error: "sin payload", blocked: true })));
+    const out = await runMonthDiscovery(params, { ...axes, sources: ["gflights", "itamx"] }, providers(), agency);
+    vi.unstubAllGlobals();
+    expect(out.grid.attempts?.[0]).toMatchObject({ id: "gflights", status: "failed", code: "blocked" });
+  });
+
+  it("sidecar de ITA apagado: UNA llamada (no cae al loop viejo) y la grilla avisa de dónde salió", async () => {
+    vi.stubEnv("ITAMX_USE_MOCK", "false");
+    const fetchMock = vi.fn(async () => Promise.reject(new TypeError("fetch failed")));
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await runMonthDiscovery(params, { ...axes, sources: ["itamx", "ignav-net"] }, [reservable(calls), itamxProvider], agency);
+    vi.unstubAllGlobals();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(out.source).toBe("fakepay-net");
+    expect(out.grid.attempts).toMatchObject([
+      { id: "itamx", status: "failed", code: "sidecar_unreachable" },
+      { id: "ignav-net", status: "ok", cells: 6 },
+    ]);
+  });
+});

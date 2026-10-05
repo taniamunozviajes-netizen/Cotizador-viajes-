@@ -13,6 +13,7 @@
 
 import { gflightsConfig } from "@/lib/config";
 import { sidecarJson } from "./kit/sidecarJson";
+import { throwIfGflightsFailed } from "./gflights";
 import { shiftDate } from "../cheapest";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
 import type { FlightResult, FlightSearchParams } from "../types";
@@ -116,6 +117,7 @@ async function fetchRows(params: FlightSearchParams, days: number): Promise<Cale
     },
     { timeoutMs: 45_000 },
   );
+  throwIfGflightsFailed(raw);
   return Array.isArray(raw.days) ? raw.days : [];
 }
 

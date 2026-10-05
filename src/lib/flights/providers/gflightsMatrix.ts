@@ -10,6 +10,7 @@
 import { gflightsConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
 import { sidecarJson } from "./kit/sidecarJson";
+import { throwIfGflightsFailed } from "./gflights";
 import { shiftDate } from "../cheapest";
 import {
   assembleMatrix,
@@ -76,6 +77,7 @@ async function fetchRows(
     },
     { timeoutMs: 45_000 },
   );
+  throwIfGflightsFailed(raw);
   const data = raw as { cells?: MatrixPriceRow[] };
   return Array.isArray(data.cells) ? data.cells : [];
 }
@@ -163,6 +165,7 @@ async function fetchPriceGraph(
     },
     { timeoutMs: 45_000 },
   );
+  throwIfGflightsFailed(raw);
   const data = raw as { days?: PriceGraphRow[] };
   return Array.isArray(data.days) ? data.days : [];
 }
@@ -170,7 +173,8 @@ async function fetchPriceGraph(
 /**
  * Sweep "mes × noches": para una ventana de salida `[startDate .. +windowDays]` y
  * un rango de noches explícito, devuelve las filas `(salida, noches) → precio` de
- * referencia. UNA llamada por valor de noches, en paralelo; tolera las que fallan.
+ * referencia. UNA llamada por valor de noches, en paralelo; tolera las que fallan
+ * (si fallan TODAS, lanza la primera falla).
  */
 export async function gflightsDurationSweep(
   params: FlightSearchParams,
@@ -201,5 +205,9 @@ export async function gflightsDurationSweep(
   for (const r of settled) {
     if (r.status === "fulfilled") rows.push(...r.value);
   }
+  // Todas las noches fallaron (sidecar apagado, Google bloqueado): es una falla de
+  // la fuente, no un mes sin precios. Antes devolvía [] y se leía como "vacío".
+  const failed = settled.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed.length === settled.length) throw failed[0].reason;
   return rows;
 }

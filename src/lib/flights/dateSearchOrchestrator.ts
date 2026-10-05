@@ -74,27 +74,51 @@ export interface SourceAttempt<T> {
   hasData: (v: T) => boolean;
 }
 
+/** Qué pasó con un intento de fuente (para mostrarlo, no solo para métricas). */
+export interface SourceOutcome {
+  id: string;
+  status: ProviderStatus;
+  /** Código del error de la fuente ("sidecar_unreachable", "blocked", "timeout"…). */
+  code?: string;
+  error?: string | null;
+  /** Latencia (null si no se llamó: circuito abierto). */
+  ms: number | null;
+}
+
 /**
- * Ejecuta un intento con breaker + timeout + métricas. Devuelve el resultado si
- * trajo datos; `null` si el circuito está abierto, si no trajo datos, o si falló
- * (registrando el status). NO lanza: la cascada continúa con la próxima fuente.
+ * Ejecuta un intento con breaker + timeout + métricas y devuelve, además del
+ * resultado, QUÉ pasó (`outcome`). `value` es null si el circuito está abierto, si
+ * no trajo datos, o si falló. NO lanza: la cascada continúa con la próxima fuente.
  */
-export async function tryDateSource<T>(a: SourceAttempt<T>): Promise<T | null> {
+export async function runDateSource<T>(a: SourceAttempt<T>): Promise<{ value: T | null; outcome: SourceOutcome }> {
   if (isCircuitOpen(a.id)) {
     recordProviderCall(a.id, "skipped", null);
-    return null;
+    return { value: null, outcome: { id: a.id, status: "skipped", ms: null } };
   }
   const timeout = a.timeoutMs ?? (a.bookable ? BOOKABLE_TIMEOUT_MS : REFERENCE_TIMEOUT_MS);
   const started = Date.now();
   try {
     const v = await withTimeout(a.run, timeout);
     const ok = a.hasData(v);
-    recordProviderCall(a.id, ok ? "ok" : "empty", Date.now() - started, null, undefined, {
+    const ms = Date.now() - started;
+    recordProviderCall(a.id, ok ? "ok" : "empty", ms, null, undefined, {
       emptyOpensCircuit: !a.bookable,
     });
-    return ok ? v : null;
+    return { value: ok ? v : null, outcome: { id: a.id, status: ok ? "ok" : "empty", ms } };
   } catch (err) {
-    recordProviderCall(a.id, statusFromError(err), Date.now() - started, errorMessage(err));
-    return null;
+    const ms = Date.now() - started;
+    const status = statusFromError(err);
+    const error = errorMessage(err);
+    recordProviderCall(a.id, status, ms, error);
+    const code = err instanceof SourceTimeout ? "timeout" : (err as { code?: string })?.code;
+    return {
+      value: null,
+      outcome: { id: a.id, status, code: typeof code === "string" ? code : undefined, error, ms },
+    };
   }
+}
+
+/** Como `runDateSource`, para quien solo necesita el resultado (o null). */
+export async function tryDateSource<T>(a: SourceAttempt<T>): Promise<T | null> {
+  return (await runDateSource(a)).value;
 }

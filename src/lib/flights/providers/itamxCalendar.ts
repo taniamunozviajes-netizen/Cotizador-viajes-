@@ -256,10 +256,14 @@ export async function itamxDurationSweep(
     try {
       const native = await itamxCalendarNative(params, startDate, windowDays, nights, signal);
       if (native.length > 0) return native;
-    } catch {
+    } catch (err) {
       // cancelado por el cliente: no caer al loop viejo (N búsquedas más)
       if (signal?.aborted) throw new ApiError("aborted", "Cancelado por el llamador");
-      // nativo no disponible → loop viejo abajo
+      // Sidecar apagado o colgado: el loop viejo le pega al MISMO sidecar (N búsquedas
+      // por día, minutos) y falla igual. Se informa la falla en vez de esperar.
+      const code = err instanceof ApiError ? err.code : "";
+      if (code === "sidecar_unreachable" || code === "timeout") throw err;
+      // el nativo respondió con error de ITA → loop viejo abajo
     }
   }
 
