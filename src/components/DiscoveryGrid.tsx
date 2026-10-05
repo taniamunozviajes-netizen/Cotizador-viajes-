@@ -31,23 +31,32 @@ const PROVIDER_NAMES: Record<string, string> = {
   ignav: "Ignav",
   liteapi: "LiteAPI",
   gflights: "Google Flights",
+  itamx: "ITA Matrix",
+  travelpayouts: "Travelpayouts",
+  skiplagged: "Skiplagged",
 };
 
-/** Etiqueta honesta de la fuente (o fuentes) que rellenaron la grilla. */
-function sourceLabel(source?: string): string | null {
-  if (!source) return null;
-  // Puede venir combinado ("ignav+liteapi") en el fan-out reservable merge.
-  const ids = source.split("+").filter(Boolean);
-  const names = ids.map((id) => PROVIDER_NAMES[id] ?? id);
-  if (!names.length) return null;
-  const isRef = ids.length === 1 && ids[0] === "gflights";
-  return `${names.join(" + ")} · ${isRef ? "referencia" : "reservable"}`;
-}
+const providerName = (id: string) => PROVIDER_NAMES[id] ?? id;
 
-/** true si la grilla se armó con precios reservables (Ignav/LiteAPI). */
-function isReservable(source?: string): boolean {
-  if (!source) return false;
-  return source.split("+").some((id) => id === "ignav" || id === "liteapi");
+/**
+ * Etiqueta honesta de la grilla, derivada de SUS CELDAS (no de una lista fija de
+ * proveedores): de dónde sale el precio que se compara y, si hay celdas
+ * verificadas, quién las verificó.
+ */
+function sourceLabel(grid: DiscoveryGrid): string | null {
+  const priced = grid.cells.filter((c) => c.price !== null);
+  if (!priced.length) return null;
+  const ids = (grid.source ?? "").split("+").filter(Boolean);
+  if (grid.priceBasis === "sellable") {
+    const names = [...new Set(priced.map((c) => c.source).filter(Boolean) as string[])];
+    return `${(names.length ? names : ids).map(providerName).join(" + ")} · vendible`;
+  }
+  const verifiers = [
+    ...new Set(priced.filter((c) => c.priceSellable != null && c.source).map((c) => c.source as string)),
+  ];
+  const refIds = ids.filter((id) => !verifiers.includes(id));
+  const ref = `${(refIds.length ? refIds : ids).map(providerName).join(" + ")} · referencia`;
+  return verifiers.length ? `${ref} · verificado con ${verifiers.map(providerName).join(" + ")}` : ref;
 }
 
 interface Props {
@@ -77,9 +86,12 @@ function hasQuality(c: DiscoveryCell): boolean {
 }
 
 export default function DiscoveryGrid({ grid, selected, onPick, excludedDeparture, excludedReturn }: Props) {
-  const { departureDates, nightsOptions, cells, cheapest, bestValue, currency, source } = grid;
-  const srcLabel = sourceLabel(source);
-  const isReal = isReservable(source);
+  const { departureDates, nightsOptions, cells, cheapest, bestValue, currency } = grid;
+  const srcLabel = sourceLabel(grid);
+  // Base única de la grilla: lo que se compara (calor, mínimos) es SIEMPRE el mismo
+  // tipo de precio. En base "reference", el vendible verificado va como dato aparte.
+  const basis = grid.priceBasis ?? "reference";
+  const isReal = basis === "sellable";
   // La celda "mejor valor" solo se marca aparte si difiere de la más barata.
   const bestDiffers =
     bestValue != null &&
@@ -104,15 +116,20 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
   const shownDepartures = departureDates.filter(rowComputed);
   const trimmedRows = departureDates.length - shownDepartures.length;
 
-  // Precio que se muestra en cada celda: el vendible verificado si existe.
+  // Precio que se muestra y se COMPARA en cada celda: el de la base de la grilla.
+  // (Antes una celda verificada mostraba su vendible con margen al lado de vecinas
+  // de referencia sin margen: las mejores fechas se veían más caras.)
   const shown = (c: DiscoveryCell): number | null =>
-    (c.state ?? (c.price !== null ? "priced" : "uncomputed")) === "priced" && c.currency
-      ? (c.priceSellable ?? c.price)
-      : null;
+    (c.state ?? (c.price !== null ? "priced" : "uncomputed")) === "priced" && c.currency ? c.price : null;
+  // Una celda entra al calor/mínimos solo si su precio es del tipo de la base.
+  const inBasis = (c: DiscoveryCell): boolean => (c.priceKind ?? basis) === basis;
   const shownCells = shownDepartures.flatMap((dep) =>
     nightsOptions.map((n) => cellByKey.get(`${dep}|${n}`)).filter((c): c is DiscoveryCell => Boolean(c)),
   );
-  const prices = shownCells.map(shown).filter((p): p is number => p !== null);
+  const prices = shownCells
+    .filter(inBasis)
+    .map(shown)
+    .filter((p): p is number => p !== null);
   const hasPrices = cells.some((c) => c.price !== null);
   // Rampa por cuantiles (5 bandas, 1 = barato): un outlier caro no aplana el mapa.
   const scale = heatScale(prices);
@@ -120,7 +137,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
 
   function level(c: DiscoveryCell): string {
     const p = shown(c);
-    if (p === null) return "";
+    if (p === null || !inBasis(c)) return "";
     return `heat-${scale.level(p)}${p === minPrice ? " is-min" : ""}`;
   }
 
@@ -129,7 +146,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
   const colMin = new Map<number, number>();
   for (const c of shownCells) {
     const p = shown(c);
-    if (p === null) continue;
+    if (p === null || !inBasis(c)) continue;
     rowMin.set(c.departureDate, Math.min(rowMin.get(c.departureDate) ?? Infinity, p));
     colMin.set(c.nights, Math.min(colMin.get(c.nights) ?? Infinity, p));
   }
@@ -152,9 +169,19 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
         {cheapest && currency && (
           <div className="cal-best">
             <span className="dot" />
-            Más barato&nbsp;<strong>{money(cheapest.price, currency)}</strong>
+            {isReal ? "Más barato" : "Más barato (referencia)"}&nbsp;
+            <strong>{money(cheapest.price, cheapest.currency ?? currency)}</strong>
             <span className="cal-best-date">
               {shortLabel(cheapest.departureDate).dm} · {cheapest.nights} noche{cheapest.nights === 1 ? "" : "s"}
+            </span>
+          </div>
+        )}
+        {!isReal && grid.cheapestSellable && (
+          <div className="cal-best" title="El mejor precio ya verificado con una fuente vendible (con margen). Es un dato aparte: no compite con los de referencia.">
+            <span className="dot is-accent" />
+            Mejor vendible&nbsp;<strong>{money(grid.cheapestSellable.priceUsd, "USD")}</strong>
+            <span className="cal-best-date">
+              {shortLabel(grid.cheapestSellable.departureDate).dm} · {grid.cheapestSellable.nights} noche{grid.cheapestSellable.nights === 1 ? "" : "s"}
             </span>
           </div>
         )}
@@ -181,7 +208,9 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
           </span>
           <span className="heat-legend-v">{money(scale.max, currency)}</span>
           <span className="heat-legend-m">mediana {money(scale.median, currency)}</span>
-          <span className="heat-legend-m">· ~ = estimado, se confirma al elegir</span>
+          <span className="heat-legend-m">
+            {isReal ? "· precios vendibles (con margen)" : "· color y mínimos sobre el precio de referencia · ✓ = vendible verificado"}
+          </span>
         </div>
       )}
 
@@ -234,8 +263,11 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                     selected?.departureDate === dep && selected?.returnDate === c.returnDate;
                   // Estado de la celda (Fase 3): priced / empty / uncomputed.
                   const state = c.state ?? (c.price !== null ? "priced" : "uncomputed");
-                  const verified = c.priceSellable != null; // precio vendible confirmado
-                  const shownPrice = c.priceSellable ?? c.price;
+                  const verified = c.priceSellable != null; // tiene vendible verificado
+                  const shownPrice = c.price; // el de la base (el vendible va aparte)
+                  // Vendible como dato secundario: solo cuando la base es referencia.
+                  const sellableExtra = !isReal && verified && c.priceKind !== "sellable";
+                  const sellableCurrency = c.sellableCurrency ?? c.currency;
                   const priced = state === "priced" && shownPrice !== null && c.currency;
                   const disabled = !priced;
                   const isBest =
@@ -250,8 +282,10 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                     : "";
                   const title = priced
                     ? `Salida ${l.dm} · ${n} noche${n === 1 ? "" : "s"} · vuelta ${shortLabel(c.returnDate).dm}` +
-                      (verified ? ` · vendible ${money(c.priceSellable as number, c.currency as string)}` : " · referencia") +
-                      (c.priceSellable != null && c.price != null ? ` (ref ${money(c.price, c.currency as string)})` : "") +
+                      (isReal
+                        ? ` · vendible ${money(shownPrice as number, c.currency as string)}`
+                        : ` · referencia ${money(shownPrice as number, c.currency as string)}`) +
+                      (sellableExtra ? ` · vendible verificado ${money(c.priceSellable as number, sellableCurrency as string)}` : "") +
                       (qualityText ? ` · ${qualityText}` : "") +
                       (c.currencyMismatch ? " · ⚠ otra moneda (no comparable)" : "") +
                       (excluded ? " · fuera de lo que pidió el cliente" : "")
@@ -262,7 +296,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                     <button
                       key={`${dep}|${n}`}
                       type="button"
-                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""} ${priced && !verified ? "is-estimate" : ""} ${cross && (cross.dep === dep || cross.n === n) ? "is-cross" : ""} ${isBest ? "is-best-value" : ""} ${c.currencyMismatch ? "is-mismatch" : ""} ${state === "uncomputed" ? "is-uncomputed" : ""}`}
+                      className={`mx-cell ${priced ? level(c) : ""} ${isSel ? "selected" : ""} ${excluded ? "is-excluded" : ""} ${priced && !verified && !isReal ? "is-estimate" : ""} ${sellableExtra ? "has-sellable" : ""} ${cross && (cross.dep === dep || cross.n === n) ? "is-cross" : ""} ${isBest ? "is-best-value" : ""} ${c.currencyMismatch ? "is-mismatch" : ""} ${state === "uncomputed" ? "is-uncomputed" : ""}`}
                       onPointerEnter={() => setCross({ dep, n })}
                       onPointerLeave={() => setCross(null)}
                       disabled={disabled}
@@ -272,12 +306,17 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
                       {priced ? (
                         <>
                           <span className="mx-price">
-                            {!verified && <span className="mx-est" title="Precio de referencia estimado: se confirma al elegir">~</span>}
+                            {!isReal && !verified && <span className="mx-est" title="Precio de referencia: se confirma al elegir">~</span>}
                             {c.opportunity && (
                               <span className="mx-opp" title="Oportunidad: precio anormalmente bajo vs. esta ventana">★</span>
                             )}
                             {money(shownPrice as number, c.currency as string)}
                           </span>
+                          {sellableExtra && (
+                            <span className="mx-sell" title="Precio vendible verificado (con margen)">
+                              ✓ {money(c.priceSellable as number, sellableCurrency as string)}
+                            </span>
+                          )}
                           {q && (
                             <span className="mx-quality">
                               <span>{(c.stops ?? 0) === 0 ? "directo" : `${c.stops}e`}</span>
@@ -330,12 +369,12 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
           <ul>
             <li>
               Cada celda es el ida y vuelta más barato para esa salida y esa cantidad de noches
-              {isReal ? " (tarifa reservable, con margen)" : " (precio de referencia)"}. Tocala para cotizarla con los proveedores.
+              {isReal ? " (tarifa vendible, con margen)" : " (precio de referencia, sin margen)"}. Tocala para cotizarla con los proveedores.
             </li>
             <li>Más oscuro = más barato; el anillo marca el mínimo. La última fila y columna dan el mínimo por duración y por fecha.</li>
             {bestDiffers && <li>El recuadro marca el mejor vuelo (precio y calidad), que puede no ser el más barato.</li>}
             <li>
-              <b>~</b> estimado (se confirma al elegir) · <b>★</b> oportunidad · <b>directo / 1e / 2e</b> escalas · 🌙 nocturno ·
+              <b>~</b> referencia (se confirma al elegir) · <b>✓</b> vendible ya verificado, con margen (no entra en el color ni en los mínimos) · <b>★</b> oportunidad · <b>directo / 1e / 2e</b> escalas · 🌙 nocturno ·
               ⚠ autoconexión · <b>·</b> sin calcular · <b>—</b> sin vuelos.
             </li>
           </ul>

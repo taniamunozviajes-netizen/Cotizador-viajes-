@@ -19,6 +19,7 @@ import { buildEnvelope } from "@/lib/flights/envelope";
 import { providerFriendlyError } from "@/lib/errors";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import { runMonthDiscovery } from "@/lib/flights/monthDiscovery";
+import { sellableUsdOf } from "@/lib/flights/discovery";
 import type { CabinClass, FlightSearchParams } from "@/lib/flights/types";
 import { shiftDate } from "@/lib/flights/cheapest";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
@@ -296,14 +297,15 @@ export const POST = withRequest("quote/research", async (req, rc) => {
       // SOLO celdas confirmadas (vendibles verificadas) entran al pool.
       let confirmedFound = 0;
       for (const c of grid.cells) {
-        if (c.confidence !== "confirmed" || c.priceUsd == null) continue;
+        const sellableUsd = sellableUsdOf(c);
+        if (c.confidence !== "confirmed" || sellableUsd == null) continue;
         confirmedFound++;
         inputs.push({
           destination: move.destination,
           signature: `${move.destination}|${c.departureDate}|${c.nights}|${c.source ?? source}`,
           candidate: {
             id: `${move.destination}|${c.departureDate}|${c.nights}`,
-            priceUsd: c.priceUsd,
+            priceUsd: sellableUsd,
             durationMinutes: c.durationMinutes ?? null,
             stops: c.stops ?? 0,
             overnight: c.overnight ?? false,

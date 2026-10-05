@@ -10,6 +10,7 @@ import {
   fillDiscoveryGrid,
   fillDiscoveryGridAxes,
   matrixToDurationRows,
+  sellableUsdOf,
   topKDepartureNights,
   type DiscoveryPriceRow,
   type VerifiedCell,
@@ -92,7 +93,7 @@ describe("assembleDiscoveryGrid", () => {
 
   it("marca la combinación más barata", () => {
     const g = assembleDiscoveryGrid("2027-03-10", 7, deps, nights, rows);
-    expect(g.cheapest).toEqual({
+    expect(g.cheapest).toMatchObject({
       departureDate: "2027-03-10",
       nights: 8,
       returnDate: "2027-03-18",
@@ -391,5 +392,72 @@ describe("fillDiscoveryGridAxes — deadline", () => {
     );
     const priced = g.cells.filter((c) => c.price !== null).map((c) => c.departureDate).sort();
     expect(priced).toEqual(["2027-03-10", "2027-03-12"]);
+  });
+});
+
+describe("grilla con UNA sola base de precios (F3)", () => {
+  const deps = ["2030-03-10", "2030-03-11", "2030-03-12"];
+  const ref = (d: string, price: number): DiscoveryPriceRow => ({ departureDate: d, nights: 7, price, currency: "USD", priceUsd: price, confidence: "estimated" });
+  const refGrid = () => assembleDiscoveryGrid("2030-03-10", 7, deps, [7], [ref(deps[0], 1000), ref(deps[1], 1100), ref(deps[2], 1200)]);
+  const verify = (d: string, sellable: number | null): VerifiedCell => ({
+    departureDate: d, nights: 7, priceSellable: sellable, priceUsdSellable: sellable, currency: sellable === null ? null : "USD", source: "ignav", verifiedAt: "2026-10-04T12:00:00.000Z",
+  });
+
+  it("una grilla de exploración es base 'reference' y sus celdas no tienen vendible", () => {
+    const g = refGrid();
+    expect(g.priceBasis).toBe("reference");
+    expect(g.cells.every((c) => c.priceKind === "reference" && sellableUsdOf(c) === null)).toBe(true);
+    expect(g.cheapestSellable).toBeNull();
+  });
+
+  it("verificar la más barata NO la vuelve más cara que sus vecinas: la referencia no se pisa", () => {
+    // La más barata por referencia (1000) se verifica y su vendible (con margen) es 1150.
+    const g = applyVerification(refGrid(), [verify(deps[0], 1150)]);
+    const cell = g.cells.find((c) => c.departureDate === deps[0])!;
+    expect(cell.price).toBe(1000);
+    expect(cell.priceUsd).toBe(1000);
+    expect(cell.sellableUsd).toBe(1150);
+    expect(cell.priceSellable).toBe(1150);
+    expect(cell.verifiedAt).toBe("2026-10-04T12:00:00.000Z");
+    expect(cell.confidence).toBe("confirmed");
+    // El mínimo sigue siendo esa fecha (antes pasaba a ser la vecina de 1100).
+    expect(g.cheapest).toMatchObject({ departureDate: deps[0], price: 1000, priceUsd: 1000, currency: "USD" });
+    expect(g.priceBasis).toBe("reference");
+  });
+
+  it("'más barato' muestra el mismo número que su celda", () => {
+    const g = applyVerification(refGrid(), [verify(deps[0], 1150), verify(deps[1], 1010)]);
+    const cell = g.cells.find((c) => c.departureDate === g.cheapest!.departureDate)!;
+    expect(g.cheapest!.price).toBe(cell.price);
+  });
+
+  it("el mejor vendible es un dato aparte del mínimo de referencia", () => {
+    const g = applyVerification(refGrid(), [verify(deps[0], 1150), verify(deps[1], 1010)]);
+    expect(g.cheapest!.departureDate).toBe(deps[0]); // referencia 1000
+    expect(g.cheapestSellable).toEqual({ departureDate: deps[1], nights: 7, returnDate: "2030-03-18", priceUsd: 1010 });
+  });
+
+  it("una verificación sin vuelos deja la referencia y no inventa vendible", () => {
+    const g = applyVerification(refGrid(), [verify(deps[0], null)]);
+    const cell = g.cells.find((c) => c.departureDate === deps[0])!;
+    expect(cell.state).toBe("empty");
+    expect(sellableUsdOf(cell)).toBeNull();
+  });
+
+  it("una grilla armada con una fuente vendible es base 'sellable' y cada celda es su propio vendible", () => {
+    const row = (d: string, price: number): DiscoveryPriceRow => ({ departureDate: d, nights: 7, price, currency: "USD", priceUsd: price, confidence: "confirmed" });
+    const g = assembleDiscoveryGrid("2030-03-10", 7, deps, [7], [row(deps[0], 1300), row(deps[1], 1250)]);
+    expect(g.priceBasis).toBe("sellable");
+    expect(g.cells.filter((c) => c.price !== null).map(sellableUsdOf)).toEqual([1300, 1250]);
+    expect(g.cheapestSellable).toMatchObject({ departureDate: deps[1], priceUsd: 1250 });
+    expect(g.cheapest).toMatchObject({ departureDate: deps[1], price: 1250 });
+  });
+
+  it("una celda sin referencia que se verifica toma el vendible como su único precio", () => {
+    const g0 = assembleDiscoveryGrid("2030-03-10", 7, deps, [7], [ref(deps[0], 1000)]);
+    const g = applyVerification(g0, [verify(deps[1], 990)]);
+    const cell = g.cells.find((c) => c.departureDate === deps[1])!;
+    expect(cell).toMatchObject({ price: 990, priceKind: "sellable", sellableUsd: 990 });
+    expect(g.priceBasis).toBe("reference"); // mezcla → la base sigue siendo referencia
   });
 });

@@ -109,6 +109,7 @@ export async function verifyTopK(
             overnight: q.overnight,
             selfTransfer: q.selfTransfer,
             source: cheapest.provider || sourceId,
+            verifiedAt: new Date().toISOString(),
           };
         }
       } catch (err) {

@@ -56,8 +56,20 @@ export interface DiscoveryCell {
   overnight?: boolean;
   /** Requiere autoconexión (self-transfer). */
   selfTransfer?: boolean;
+  /**
+   * Qué ES `price`: "reference" (exploración: sweep ITA / Google Flights) o
+   * "sellable" (la grilla se armó buscando en una fuente vendible). Una grilla usa
+   * UNA sola base (`DiscoveryGrid.priceBasis`): el calor y el mínimo no mezclan.
+   */
+  priceKind?: "reference" | "sellable";
   /** Precio VENDIBLE real (con markup) si se verificó con una fuente reservable. */
   priceSellable?: number | null;
+  /** Vendible verificado en USD. Dato APARTE: no pisa `priceUsd` (la base de la grilla). */
+  sellableUsd?: number | null;
+  /** Moneda de `priceSellable`. */
+  sellableCurrency?: string | null;
+  /** Cuándo se verificó el vendible (ISO). */
+  verifiedAt?: string;
   /** Fuente que produjo el precio de ESTA celda (provenance a nivel celda). */
   source?: string;
   /**
@@ -88,7 +100,22 @@ export interface DiscoveryGrid {
   /** Celdas de la grilla (una por par salida×noches). */
   cells: DiscoveryCell[];
   /** Mejor combinación de todo el período (null si nada tuvo precio). */
-  cheapest: { departureDate: string; nights: number; returnDate: string; price: number } | null;
+  cheapest: {
+    departureDate: string;
+    nights: number;
+    returnDate: string;
+    /** El MISMO número que muestra su celda (en la moneda de la celda). */
+    price: number;
+    currency?: string | null;
+    priceUsd?: number | null;
+  } | null;
+  /**
+   * Base de precios de la grilla: "reference" (exploración; las celdas verificadas
+   * llevan su vendible como dato aparte) o "sellable" (todo vendible).
+   */
+  priceBasis?: "reference" | "sellable";
+  /** Mejor precio VENDIBLE verificado (USD), si hay alguno. Dato aparte del mínimo. */
+  cheapestSellable?: { departureDate: string; nights: number; returnDate: string; priceUsd: number } | null;
   /**
    * Mejor RELACIÓN precio/vuelo (menor score): puede diferir de `cheapest` cuando
    * la más barata tiene mala calidad (escalas/autoconexión/nocturno). null si no
@@ -124,6 +151,16 @@ export interface DiscoveryPriceRow {
   priceUsd?: number | null;
   /** Confiabilidad: "confirmed" (reservable) | "estimated" (referencia). */
   confidence?: "estimated" | "confirmed";
+}
+
+/**
+ * Precio VENDIBLE verificado de una celda en USD, o null. Es lo que entra al pool
+ * del research y a una cotización: nunca la referencia.
+ */
+export function sellableUsdOf(c: Pick<DiscoveryCell, "sellableUsd" | "priceUsd" | "priceKind" | "price">): number | null {
+  if (typeof c.sellableUsd === "number") return c.sellableUsd;
+  if (c.priceKind === "sellable" && c.price !== null && typeof c.priceUsd === "number") return c.priceUsd;
+  return null;
 }
 
 /**
@@ -242,6 +279,9 @@ export function assembleDiscoveryGrid(
         source: hit?.source,
         priceUsd: price !== null ? hit?.priceUsd ?? null : null,
         confidence: hit?.confidence,
+        // Fila de una fuente vendible (fan-out) → el propio `price` es vendible.
+        priceKind: price !== null ? (hit?.confidence === "confirmed" ? "sellable" : "reference") : undefined,
+        sellableUsd: price !== null && hit?.confidence === "confirmed" ? hit?.priceUsd ?? null : undefined,
       });
     }
   }
@@ -254,6 +294,8 @@ export function assembleDiscoveryGrid(
     cheapest: agg.cheapest,
     bestValue: agg.bestValue,
     currency: agg.currency,
+    priceBasis: agg.priceBasis,
+    cheapestSellable: agg.cheapestSellable,
     baseDeparture,
     baseNights,
   };
@@ -270,7 +312,14 @@ function recomputeAggregates(
   cells: DiscoveryCell[],
   _baseDeparture: string,
   _baseNights: number,
-): { cells: DiscoveryCell[]; cheapest: DiscoveryGrid["cheapest"]; bestValue: DiscoveryGrid["bestValue"]; currency: string | null } {
+): {
+  cells: DiscoveryCell[];
+  cheapest: DiscoveryGrid["cheapest"];
+  bestValue: DiscoveryGrid["bestValue"];
+  currency: string | null;
+  priceBasis: NonNullable<DiscoveryGrid["priceBasis"]>;
+  cheapestSellable: DiscoveryGrid["cheapestSellable"];
+} {
   const marked = cells.map((c) => ({
     ...c,
     currencyMismatch: c.price !== null && usdValueOf(c) === null,
@@ -285,13 +334,33 @@ function recomputeAggregates(
     const usd = usdValueOf(c) as number;
     if (usd < cheapestUsd) {
       cheapestUsd = usd;
-      cheapest = { departureDate: c.departureDate, nights: c.nights, returnDate: c.returnDate, price: c.price as number };
+      cheapest = {
+        departureDate: c.departureDate,
+        nights: c.nights,
+        returnDate: c.returnDate,
+        price: c.price as number,
+        currency: c.currency,
+        priceUsd: usd,
+      };
     }
   }
 
   const bestValue = computeBestValue(comparable);
 
-  return { cells: marked, cheapest, bestValue, currency: "USD" };
+  // Base única: "sellable" solo si TODA celda con precio salió de una fuente vendible.
+  const priced = marked.filter((c) => c.price !== null);
+  const priceBasis = priced.length > 0 && priced.every((c) => c.priceKind === "sellable") ? "sellable" : "reference";
+
+  // Mejor vendible verificado: dato aparte, nunca compite con la referencia.
+  let cheapestSellable: DiscoveryGrid["cheapestSellable"] = null;
+  for (const c of marked) {
+    const usd = sellableUsdOf(c);
+    if (usd !== null && (cheapestSellable === null || usd < cheapestSellable.priceUsd)) {
+      cheapestSellable = { departureDate: c.departureDate, nights: c.nights, returnDate: c.returnDate, priceUsd: usd };
+    }
+  }
+
+  return { cells: marked, cheapest, bestValue, currency: "USD", priceBasis, cheapestSellable };
 }
 
 /**
@@ -343,6 +412,8 @@ export interface VerifiedCell {
   selfTransfer?: boolean;
   /** Fuente reservable que verificó la celda (ej. "ignav"). */
   source: string;
+  /** Cuándo se verificó (ISO). */
+  verifiedAt?: string;
 }
 
 /**
@@ -382,15 +453,22 @@ export function applyVerification(grid: DiscoveryGrid, verified: VerifiedCell[])
       // Se buscó y NO hay vuelos vendibles: estado "empty" (conserva referencia si había).
       return { ...c, state: "empty", source: v.source };
     }
-    // Verificado con fuente reservable → precio CONFIRMADO. El USD vendible pasa a
-    // ser el valor comparable de la celda (pisa el estimado de referencia).
+    // Verificado con fuente reservable → la celda SUMA su precio vendible. El de
+    // referencia (`price`/`priceUsd`) NO se pisa: sigue siendo la base con la que
+    // se compara toda la grilla (si no, las fechas verificadas se veían más caras
+    // que sus vecinas estimadas solo por llevar margen).
     return {
       ...c,
       state: "priced",
       confidence: "confirmed",
       priceSellable: v.priceSellable,
-      priceUsd: v.priceUsdSellable ?? c.priceUsd,
-      currency: v.currency ?? c.currency,
+      sellableUsd: v.priceUsdSellable ?? null,
+      sellableCurrency: v.currency ?? c.currency,
+      verifiedAt: v.verifiedAt,
+      // Celda sin referencia previa (la fuente no la traía): el vendible es su único precio.
+      ...(c.price === null
+        ? { price: v.priceSellable, priceUsd: v.priceUsdSellable ?? null, currency: v.currency, priceKind: "sellable" as const }
+        : {}),
       stops: v.stops,
       durationMinutes: v.durationMinutes,
       overnight: v.overnight,
@@ -406,6 +484,8 @@ export function applyVerification(grid: DiscoveryGrid, verified: VerifiedCell[])
     cheapest: agg.cheapest,
     bestValue: agg.bestValue,
     currency: agg.currency,
+    priceBasis: agg.priceBasis,
+    cheapestSellable: agg.cheapestSellable,
   };
 }
 

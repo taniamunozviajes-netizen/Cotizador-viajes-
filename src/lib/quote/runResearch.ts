@@ -12,7 +12,7 @@
 
 import type { agencyConfig } from "@/lib/config";
 import { runMonthDiscovery } from "@/lib/flights/monthDiscovery";
-import type { DiscoveryGrid } from "@/lib/flights/discovery";
+import { sellableUsdOf, type DiscoveryGrid } from "@/lib/flights/discovery";
 import type { CabinClass, FlightProvider, FlightSearchParams, SearchContext } from "@/lib/flights/types";
 import { throwIfAborted } from "@/lib/flights/searchContext";
 import { shiftDate } from "@/lib/flights/cheapest";
@@ -79,7 +79,8 @@ function confirmedFromGrid(
 ): PooledItinerary[] {
   const out: PooledItinerary[] = [];
   for (const c of grid.cells) {
-    if (c.confidence !== "confirmed" || c.priceUsd == null) continue;
+    const sellableUsd = sellableUsdOf(c);
+    if (c.confidence !== "confirmed" || sellableUsd == null) continue;
     const src = c.source ?? source;
     const cellKey = `${destination}|${origin}|${c.departureDate}|${c.nights}|${src}`;
     out.push({
@@ -87,7 +88,7 @@ function confirmedFromGrid(
       signature: cellKey,
       candidate: {
         id: cellKey,
-        priceUsd: c.priceUsd,
+        priceUsd: sellableUsd,
         durationMinutes: c.durationMinutes ?? null,
         stops: c.stops ?? 0,
         overnight: c.overnight ?? false,

@@ -29,6 +29,9 @@ export function topGridOptions(grid: DiscoveryGrid, n = 6): GridOption[] {
       priceUsd: usd,
       stops: c.stops ?? 0,
       durationMinutes: c.durationMinutes ?? null,
-      confidence: c.confidence ?? null,
+      // La confianza describe EL NÚMERO que se le da a la IA (el de la base de la
+      // grilla). Una celda verificada conserva su precio de referencia acá, así que
+      // no se anuncia como "confirmado": el vendible es otro número.
+      confidence: c.priceKind === "sellable" ? ("confirmed" as const) : c.price !== null ? ("estimated" as const) : null,
     }));
 }

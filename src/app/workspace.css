@@ -2504,6 +2504,9 @@ button.mx-cell.is-mismatch { opacity: 0.5; }
 button.mx-cell.is-uncomputed { opacity: 0.35; }
 .mx-price { display: inline-flex; align-items: center; justify-content: center; gap: 2px; }
 .mx-opp { font-size: 10px; color: var(--text); }
+/* Vendible verificado: dato secundario bajo el precio de referencia de la celda. */
+.mx-sell { display: block; margin-top: 1px; font-size: 10px; line-height: 1.1; font-weight: 600; color: var(--text); opacity: 0.85; }
+button.mx-cell.has-sellable { height: auto; min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
 .mx-quality { display: flex; align-items: center; justify-content: center; gap: 3px; margin-top: 2px; font-size: 10px; line-height: 1; opacity: 0.8; }
 .mx-empty { opacity: 0.55; }
 .mx-empty.is-faint { opacity: 0.5; }
