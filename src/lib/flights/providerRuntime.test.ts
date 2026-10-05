@@ -3,7 +3,7 @@ import { cacheClear } from "@/lib/cache";
 import { cachedSearcher } from "./dateSources";
 import { FAILURE_THRESHOLD, isCircuitOpen, providerMetric, recordProviderCall, resetMetrics } from "./metrics";
 import { priceHistoryStore } from "./priceHistory";
-import { guardedSearcher } from "./providerRuntime";
+import { guardedSearcher, resetProviderPools } from "./providerRuntime";
 import type { FlightProvider, FlightResult, FlightSearchParams } from "./types";
 
 // Sin cache en disco ni histórico: estos tests no escriben datos.
@@ -49,6 +49,7 @@ function provider(search: FlightProvider["search"], bookable = true): FlightProv
 beforeEach(() => {
   resetMetrics();
   cacheClear();
+  resetProviderPools();
   vi.spyOn(priceHistoryStore, "recordFlights").mockImplementation(() => {});
 });
 
@@ -122,5 +123,71 @@ describe("cachedSearcher (búsquedas por fecha) — ahora deja huella en el sem�
     const s = cachedSearcher(provider(async () => []), 60_000);
     for (let d = 10; d < 20; d++) await s.search({ ...params, departureDate: `2030-02-${d}` });
     expect(isCircuitOpen("rt")).toBe(false);
+  });
+});
+
+describe("cola por proveedor — una grilla de 40 celdas ya no vence el timeout", () => {
+  it("nunca hay más de PROVIDER_MAX_CONCURRENCY búsquedas simultáneas al mismo proveedor", async () => {
+    vi.stubEnv("PROVIDER_MAX_CONCURRENCY", "3");
+    resetProviderPools();
+    let active = 0;
+    let peak = 0;
+    const s = guardedSearcher(
+      provider(async () => {
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 15));
+        active--;
+        return [flight];
+      }),
+      { ttlMs: 1000, honorCircuit: false },
+    );
+    const out = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => s.search({ ...params, departureDate: "2030-04-" + (10 + i) })),
+    );
+    expect(out.every((r) => r.length === 1)).toBe(true);
+    expect(peak).toBe(3);
+    vi.unstubAllEnvs();
+  });
+
+  it("esperar turno en la cola no cuenta para el timeout", async () => {
+    vi.stubEnv("PROVIDER_MAX_CONCURRENCY", "1");
+    resetProviderPools();
+    // Cada búsqueda tarda 30 ms; el timeout es 50 ms. En serie, la 4ª espera 90 ms
+    // en la cola: si la espera contara, vencería.
+    const s = guardedSearcher(
+      provider(() => new Promise<FlightResult[]>((r) => setTimeout(() => r([flight]), 30))),
+      { ttlMs: 1000, timeoutMs: 50, honorCircuit: false },
+    );
+    const out = await Promise.allSettled(
+      Array.from({ length: 4 }, (_, i) => s.search({ ...params, departureDate: "2030-05-" + (10 + i) })),
+    );
+    expect(out.map((o) => o.status)).toEqual(["fulfilled", "fulfilled", "fulfilled", "fulfilled"]);
+    vi.unstubAllEnvs();
+  });
+
+  it("cancelar descarta las búsquedas que todavía estaban en la cola", async () => {
+    vi.stubEnv("PROVIDER_MAX_CONCURRENCY", "2");
+    resetProviderPools();
+    let started = 0;
+    const s = guardedSearcher(
+      provider((_p, ctx) => {
+        started++;
+        return new Promise<FlightResult[]>((_r, rej) => ctx?.signal?.addEventListener("abort", () => rej(new Error("cortado"))));
+      }),
+      { ttlMs: 1000, honorCircuit: false },
+    );
+    const ac = new AbortController();
+    const all = Promise.allSettled(
+      Array.from({ length: 10 }, (_, i) => s.search({ ...params, departureDate: "2030-06-" + (10 + i) }, { signal: ac.signal })),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started).toBe(2);
+    ac.abort();
+    const res = await all;
+    expect(res.every((r) => r.status === "rejected")).toBe(true);
+    expect(started).toBe(2); // las 8 en cola nunca salieron
+    expect(providerMetric("rt").failed).toBe(0); // cancelar no cuenta como falla
+    vi.unstubAllEnvs();
   });
 });

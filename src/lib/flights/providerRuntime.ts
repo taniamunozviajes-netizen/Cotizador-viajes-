@@ -3,7 +3,7 @@
  * principal (agregador) y para las búsquedas por fecha (grilla, verificación):
  *
  *   anotación (idempotente) → cache + dedupe en vuelo → breaker + métricas →
- *   timeout que cancela → [hoja: log por llamada + request real]
+ *   cola por proveedor → timeout que cancela → [hoja: log por llamada + request real]
  *
  * Antes cada camino tenía su mitad: el agregador hacía breaker/métricas/timeout y
  * el buscador por fecha solo cache. Las verificaciones de la grilla no figuraban
@@ -11,6 +11,7 @@
  */
 
 import { cached } from "@/lib/cache";
+import { createPool, type Pool } from "@/lib/concurrency";
 import { cachedPersistent } from "@/lib/persistentCache";
 import { ApiError } from "@/lib/errors";
 import { withAnnotations } from "./annotate";
@@ -23,6 +24,39 @@ import type { FlightProvider, FlightResult, FlightSearchParams, SearchContext } 
 /** Timeout por defecto de una búsqueda: reservable / referencia. */
 export const BOOKABLE_SEARCH_TIMEOUT_MS = 30_000;
 export const REFERENCE_SEARCH_TIMEOUT_MS = 90_000;
+
+/**
+ * Requests simultáneos por proveedor (`PROVIDER_MAX_CONCURRENCY`, default 8).
+ *
+ * Medido contra Ignav (2026-10-04): responde ~1 búsqueda/s sin importar cuántas se
+ * le manden juntas. 8 en paralelo tardan ~7 s cada una; 20, ~18 s; las 40 de una
+ * grilla, más de 28 s → TODAS vencían el timeout y la grilla salía vacía. Con cola,
+ * el total es el mismo pero cada búsqueda vuelve rápido y ninguna vence.
+ */
+function maxConcurrency(): number {
+  const n = Number(process.env.PROVIDER_MAX_CONCURRENCY);
+  return Number.isInteger(n) && n > 0 ? n : 8;
+}
+
+// En globalThis: el mismo pool para todas las rutas (cada route es un bundle aparte).
+const poolStore = globalThis as unknown as { __flightProviderPools?: Map<string, Pool> };
+const pools: Map<string, Pool> = poolStore.__flightProviderPools ?? (poolStore.__flightProviderPools = new Map());
+
+/** Cola de requests de un proveedor (compartida por búsqueda, grilla, matriz y verificación). */
+export function providerPool(providerId: string): Pool {
+  let pool = pools.get(providerId);
+  if (!pool) {
+    pool = createPool(maxConcurrency());
+    pools.set(providerId, pool);
+  }
+  return pool;
+}
+
+/** Para tests: descarta las colas (y sus tareas pendientes). */
+export function resetProviderPools(): void {
+  for (const p of pools.values()) p.clear();
+  pools.clear();
+}
 
 /** Error interno para señalar timeout del runtime (distinto del error del proveedor). */
 export class AggregateTimeout extends Error {
@@ -131,13 +165,13 @@ export function guardedSearcher(provider: FlightProvider, options: GuardOptions)
       try {
         // El signal que recibe el provider se aborta por timeout O por el llamador:
         // en ambos casos se corta el fetch real, no solo la espera.
-        const results = await withTimeout(
-          (signal) =>
-            cache(`${provider.id}|${flightCacheKey(params)}`, options.ttlMs, () =>
-              annotated.search(params, { ...ctx, signal }),
-            ),
-          timeout,
-          ctx?.signal,
+        // El timeout corre desde que la búsqueda SALE de la cola, no desde que entra:
+        // esperar turno no es que el proveedor esté lento. Un hit de cache no hace cola.
+        const results = await cache(`${provider.id}|${flightCacheKey(params)}`, options.ttlMs, () =>
+          providerPool(provider.id)(
+            () => withTimeout((signal) => annotated.search(params, { ...ctx, signal }), timeout, ctx?.signal),
+            { signal: ctx?.signal },
+          ),
         );
         recordProviderCall(
           provider.id,
