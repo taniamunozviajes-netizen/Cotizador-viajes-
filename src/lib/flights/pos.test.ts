@@ -17,26 +17,34 @@ describe("marketToSalesCity", () => {
 });
 
 describe("resolveSalesCity", () => {
-  it("prioriza el market explícito del request sobre el override (A/B sin falso negativo)", () => {
-    // Con override configurado como "LAX", pedidos con market "AR" y "US" dan sus POS respectivos
-    expect(resolveSalesCity("LAX", "AR")).toBe("BUE");
-    expect(resolveSalesCity("LAX", "US")).toBe("NYC");
+  it("en una búsqueda normal MANDA el punto de venta del panel (antes no tenía efecto)", () => {
+    // market = el de la agencia → gana lo configurado.
+    expect(resolveSalesCity("BUE", "US", "US")).toBe("BUE");
+    expect(resolveSalesCity("  LAX  ", "US", "US")).toBe("LAX");
+    // sin market en el pedido, también.
+    expect(resolveSalesCity("LAX", undefined, "US")).toBe("LAX");
   });
 
-  it("aplica el override configurado cuando no hay market o el país no está mapeado", () => {
-    expect(resolveSalesCity("LAX", undefined)).toBe("LAX");
-    expect(resolveSalesCity("  NYC  ", "")).toBe("NYC");
-    expect(resolveSalesCity("LAX", "ZZ")).toBe("LAX");
-  });
-
-  it("deriva del market cuando no hay override", () => {
-    expect(resolveSalesCity("", "US")).toBe("NYC");
-    expect(resolveSalesCity(undefined, "GB")).toBe("LON");
+  it("sin punto de venta configurado, se deriva del market", () => {
+    expect(resolveSalesCity("", "US", "US")).toBe("NYC");
+    expect(resolveSalesCity(undefined, "GB", "GB")).toBe("LON");
     expect(resolveSalesCity(null, "US")).toBe("NYC");
   });
 
-  it("devuelve undefined si no hay override ni mapeo del market", () => {
-    expect(resolveSalesCity("", "ZZ")).toBeUndefined();
+  it("en una comparación de mercados gana el market pedido (A/B con dos POS distintos)", () => {
+    // La agencia opera en US con el panel en LAX; se compara contra AR y ES.
+    expect(resolveSalesCity("LAX", "AR", "US")).toBe("BUE");
+    expect(resolveSalesCity("LAX", "ES", "US")).toBe("MAD");
+    // el mercado propio sigue usando el panel
+    expect(resolveSalesCity("LAX", "US", "US")).toBe("LAX");
+  });
+
+  it("mercado alternativo sin mapeo: cae al configurado", () => {
+    expect(resolveSalesCity("LAX", "ZZ", "US")).toBe("LAX");
+  });
+
+  it("devuelve undefined si no hay configurado ni mapeo del market", () => {
+    expect(resolveSalesCity("", "ZZ", "US")).toBeUndefined();
     expect(resolveSalesCity(undefined, undefined)).toBeUndefined();
   });
 });

@@ -15,7 +15,7 @@
  * de itamx (displayTotal, etc.) como fallback.
  */
 
-import { itamxConfig } from "@/lib/config";
+import { agencyConfig, itamxConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
 import { normalizeLeg } from "./kit/normalize";
 import { sidecarJson } from "./kit/sidecarJson";
@@ -118,7 +118,7 @@ export const itamxProvider: FlightProvider = {
       // colgado no bloquee la búsqueda combinada (el agregador tolera el fallo).
       // POS unificado: override manual (env/panel) o, si no, derivado del market
       // del selector de región. Sin esto ITA cotizaba en POS local (más caro).
-      const salesCity = resolveSalesCity(cfg.salesCity, params.market);
+      const salesCity = resolveSalesCity(cfg.salesCity, params.market, agencyConfig().defaultMarket);
       const raw = await sidecarJson<unknown>("itamx", `${cfg.baseUrl}/search`, buildBody(params, salesCity ?? ""), {
         timeoutMs: 80_000,
         signal: ctx?.signal,

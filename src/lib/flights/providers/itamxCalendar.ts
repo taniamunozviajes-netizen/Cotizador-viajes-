@@ -8,7 +8,7 @@
  * hace después una búsqueda normal (Ignav) de ese día.
  */
 
-import { itamxConfig } from "@/lib/config";
+import { agencyConfig, itamxConfig } from "@/lib/config";
 import { ApiError } from "@/lib/errors";
 import { sidecarJson } from "./kit/sidecarJson";
 import { shiftDate } from "../cheapest";
@@ -115,7 +115,7 @@ async function fetchCalendar(
       currency: params.currency,
       // Punto de venta (POS): override manual (env/panel) o derivado del market
       // del selector de región. Mantiene la MISMA región que Ignav/gflights.
-      salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
+      salesCity: resolveSalesCity(cfg.salesCity, params.market, agencyConfig().defaultMarket) || undefined,
     },
     { timeoutMs: Math.max(120_000, days * 12_000), signal },
   );
@@ -212,7 +212,7 @@ export async function itamxCalendarNative(
       infantsInSeat: params.infantsInSeat,
       infantsOnLap: params.infantsOnLap,
       currency: params.currency,
-      salesCity: resolveSalesCity(cfg.salesCity, params.market) || undefined,
+      salesCity: resolveSalesCity(cfg.salesCity, params.market, agencyConfig().defaultMarket) || undefined,
     },
     // Una llamada al sidecar, que parte la ventana en tramos de 3 días en paralelo
     // (ITA deja fechas vacías en ventanas largas). ~50 s para un mes.

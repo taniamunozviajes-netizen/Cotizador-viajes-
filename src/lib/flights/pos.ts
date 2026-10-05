@@ -48,17 +48,24 @@ export function marketToSalesCity(market: string | undefined | null): string | u
 
 /**
  * Resuelve el salesCity efectivo para itamx.
- * Precedencia invertida (Fase F3): si el request trae `market` explícito mapeado,
- * ese gana para que comparaciones A/B de mercados devuelvan dos POS distintos.
- * El override configurado (env/panel) aplica cuando no hay market o no está mapeado.
+ *
+ * - Búsqueda normal (el `market` es el de la agencia, o no vino): MANDA el punto de
+ *   venta configurado en el panel/env; si no hay, se deriva del market.
+ * - Comparación de mercados (el request trae un `market` DISTINTO al de la
+ *   agencia): gana ese market, para que un A/B devuelva dos POS distintos.
+ *
+ * Antes el market ganaba siempre y, como siempre viene (default "US" → NYC), el
+ * campo "Sales city" del panel no tenía ningún efecto.
  */
 export function resolveSalesCity(
   configured: string | undefined | null,
   market: string | undefined | null,
+  defaultMarket?: string | null,
 ): string | undefined {
+  const manual = configured?.trim() || undefined;
   const fromMarket = marketToSalesCity(market);
-  if (fromMarket) return fromMarket;
-  const manual = configured?.trim();
-  if (manual) return manual;
-  return undefined;
+  const norm = (m: string | undefined | null) => (m ?? "").trim().toUpperCase();
+  const isAltMarket = Boolean(norm(market)) && Boolean(norm(defaultMarket)) && norm(market) !== norm(defaultMarket);
+  if (isAltMarket) return fromMarket ?? manual;
+  return manual ?? fromMarket;
 }
