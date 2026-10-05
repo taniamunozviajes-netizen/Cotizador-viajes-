@@ -2511,6 +2511,8 @@ button.mx-cell.has-sellable { height: auto; min-height: 40px; padding-top: 4px; 
 .mx-empty { opacity: 0.55; }
 .mx-empty.is-faint { opacity: 0.5; }
 .mx-foot { margin-top: 12px; font-size: 12px; }
+.mx-query { margin-top: 10px; font-size: 12px; line-height: 1.5; }
+.mx-query a { text-decoration: underline; text-underline-offset: 2px; }
 
 /* Vuelos y hoteles */
 .seg-arrive { margin-top: 22px; color: var(--text-3); }

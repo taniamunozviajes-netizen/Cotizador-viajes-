@@ -15,7 +15,8 @@
  * su propia respuesta.
  */
 
-import { explorationSources, type agencyConfig } from "@/lib/config";
+import { explorationSources, itamxConfig, type agencyConfig } from "@/lib/config";
+import { resolveSalesCity } from "@/lib/flights/pos";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
 import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
 import { cached } from "@/lib/cache";
@@ -29,6 +30,7 @@ import {
   fillDiscoveryGridAxes,
   topKDepartureNights,
   type DiscoveryGrid,
+  type GridQuery,
   type DiscoveryPriceRow,
   type VerifiedCell,
 } from "@/lib/flights/discovery";
@@ -170,12 +172,53 @@ export interface DiscoveryProgress {
  * Nativo-first (sweep barato) + verificación TOP-K vendible; fallback reservable
  * capeado si el nativo no trae precios. No arma respuesta HTTP (eso lo hace el caller).
  */
+/** Parámetros de la consulta, para mostrarlos junto a la grilla. */
+export function gridQueryOf(params: FlightSearchParams, agency: ReturnType<typeof agencyConfig>): GridQuery {
+  return {
+    origin: params.origin,
+    destination: params.destination,
+    market: params.market,
+    itaSalesCity: resolveSalesCity(itamxConfig().salesCity, params.market, agency.defaultMarket),
+    currency: params.currency,
+    adults: params.adults,
+    children: params.children,
+    infantsInSeat: params.infantsInSeat,
+    infantsOnLap: params.infantsOnLap,
+    cabinClass: params.cabinClass,
+    maxStops: params.maxStops ?? null,
+  };
+}
+
 export async function runMonthDiscovery(
   params: FlightSearchParams,
   axes: MonthAxes,
   providers: FlightProvider[],
   agency: ReturnType<typeof agencyConfig>,
   topK = MONTH_TOP_K,
+  progress?: DiscoveryProgress,
+  ctx?: SearchContext,
+): Promise<{ grid: DiscoveryGrid; source: string }> {
+  // Toda grilla sale con los parámetros de su consulta (también la de progreso).
+  const query = gridQueryOf(params, agency);
+  const onGrid = progress?.onGrid;
+  const out = await discoverMonth(
+    params,
+    axes,
+    providers,
+    agency,
+    topK,
+    progress && { ...progress, onGrid: onGrid && ((g, src) => onGrid({ ...g, query }, src)) },
+    ctx,
+  );
+  return { grid: { ...out.grid, query }, source: out.source };
+}
+
+async function discoverMonth(
+  params: FlightSearchParams,
+  axes: MonthAxes,
+  providers: FlightProvider[],
+  agency: ReturnType<typeof agencyConfig>,
+  topK: number,
   progress?: DiscoveryProgress,
   ctx?: SearchContext,
 ): Promise<{ grid: DiscoveryGrid; source: string }> {

@@ -92,6 +92,27 @@ export interface DiscoveryCell {
   opportunity?: boolean;
 }
 
+/**
+ * Con qué parámetros se consultó la grilla. Se muestra en pantalla para poder
+ * comparar contra la web de la fuente con EXACTAMENTE lo mismo.
+ */
+export interface GridQuery {
+  origin: string;
+  destination: string;
+  /** Mercado / punto de venta (país ISO-2) del pedido. */
+  market: string;
+  /** Ciudad de venta efectiva de ITA Matrix para ese mercado (ej. "NYC"). */
+  itaSalesCity?: string;
+  currency: string;
+  adults: number;
+  children: number;
+  infantsInSeat: number;
+  infantsOnLap: number;
+  cabinClass: string;
+  /** null = cualquier cantidad de escalas. */
+  maxStops: number | null;
+}
+
 export interface DiscoveryGrid {
   /** Fechas de salida (filas), en orden. */
   departureDates: string[];
@@ -123,6 +144,8 @@ export interface DiscoveryGrid {
    */
   bestValue: { departureDate: string; nights: number; returnDate: string; price: number; score: number } | null;
   currency: string | null;
+  /** Parámetros con los que se consultó (POS, moneda, pasajeros, escalas). */
+  query?: GridQuery;
   /** Fecha de salida base (la elegida). */
   baseDeparture: string;
   /** Cantidad de noches base (la elegida). */

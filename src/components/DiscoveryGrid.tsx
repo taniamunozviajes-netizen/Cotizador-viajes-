@@ -4,6 +4,7 @@ import type { DiscoveryGrid, DiscoveryCell } from "@/lib/flights/discovery";
 import { useState } from "react";
 import { isExcludedDate } from "@/lib/quote/constraints";
 import { heatScale } from "@/lib/ui/heat";
+import { itaMatrixUrl } from "@/lib/flights/itaMatrixLink";
 
 const DOW = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const MONTHS_SHORT = [
@@ -75,6 +76,23 @@ interface Props {
  * (vuelta = salida + noches). La más barata se resalta; al hacer click se elige
  * esa combinación (salida, vuelta) para cotizar.
  */
+/** "2 adultos + 1 niño" */
+function paxLabel(q: NonNullable<DiscoveryGrid["query"]>): string {
+  const infants = q.infantsInSeat + q.infantsOnLap;
+  return [
+    `${q.adults} adulto${q.adults === 1 ? "" : "s"}`,
+    q.children ? `${q.children} niño${q.children === 1 ? "" : "s"}` : "",
+    infants ? `${infants} infante${infants === 1 ? "" : "s"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" + ");
+}
+
+function stopsQueryLabel(maxStops: number | null): string {
+  if (maxStops == null) return "cualquier escala";
+  return maxStops === 0 ? "solo directos" : `hasta ${maxStops} escala${maxStops === 1 ? "" : "s"}`;
+}
+
 /** Etiqueta compacta de escalas: "directo" / "1 escala" / "N escalas". */
 function stopsLabel(stops: number): string {
   if (stops <= 0) return "directo";
@@ -152,6 +170,23 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
     colMin.set(c.nights, Math.min(colMin.get(c.nights) ?? Infinity, p));
   }
 
+  // Contexto de la consulta + link a ITA Matrix (la combinación elegida o la más barata).
+  const query = grid.query;
+  const linkTarget =
+    selected ?? (cheapest ? { departureDate: cheapest.departureDate, returnDate: cheapest.returnDate } : null);
+  const itaUrl =
+    query && linkTarget
+      ? itaMatrixUrl({
+          origin: query.origin,
+          destination: query.destination,
+          departureDate: linkTarget.departureDate,
+          returnDate: linkTarget.returnDate,
+          adults: query.adults,
+          cabinClass: query.cabinClass,
+          maxStops: query.maxStops,
+        })
+      : null;
+
   // Cruz de hover: fila + columna de la celda apuntada.
   const [cross, setCross] = useState<{ dep: string; n: number } | null>(null);
 
@@ -196,6 +231,27 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
           </div>
         )}
       </div>
+
+      {query && hasPrices && (
+        <p className="muted mx-query">
+          Consultado con: punto de venta <b>{query.market}</b>
+          {query.itaSalesCity ? <> (ITA: <b>{query.itaSalesCity}</b>)</> : null} · <b>{query.currency}</b> · {paxLabel(query)} ·{" "}
+          {stopsQueryLabel(query.maxStops)}
+          {itaUrl && (
+            <>
+              {" · "}
+              <a
+                href={itaUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={`Abre ITA Matrix con esta ruta, fechas, adultos y escalas. Elegí allá Sales City ${query.itaSalesCity ?? query.market} y moneda ${query.currency} para comparar igual.`}
+              >
+                abrir en ITA Matrix ↗
+              </a>
+            </>
+          )}
+        </p>
+      )}
 
       {prices.length > 1 && currency && (
         <div className="heat-legend" aria-label="Escala de precios">
