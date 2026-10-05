@@ -7,6 +7,8 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
     # fli: cliente de la API interna de Google Flights (reverse-engineered).
-    # En PyPI el paquete se llama `flights`.
-    "flights>=0.1",
+    # Fijado a un commit de GitHub: la 0.9.0 de PyPI (mayo 2026) quedó rota cuando
+    # Google cambió el formato (respondía error 13 sin datos); el arreglo está en
+    # el repo y todavía no se publicó. Volver a PyPI cuando salga >= 0.10.0.
+    "flights @ git+https://github.com/punitarani/fli@881aee5ff4321e81ea2157cb44be94ce6a21dc1b",
 ]
