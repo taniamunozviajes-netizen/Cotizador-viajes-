@@ -23,6 +23,8 @@ export interface AttemptLine {
   /** Detalle para el `title`. */
   detail?: string;
   bad: boolean;
+  /** Aportó precios a la grilla. */
+  ok: boolean;
 }
 
 export interface AttemptSummary {
@@ -59,6 +61,7 @@ export function attemptSummary(grid: Pick<DiscoveryGrid, "attempts">): AttemptSu
     text: shortText(a),
     detail: a.message,
     bad: a.status === "failed" || a.status === "skipped",
+    ok: a.status === "ok",
   }));
   const failedReferences = lines.filter((l) => l.bad && !NOT_REFERENCE.has(l.id));
   const sidecarDown = attempts.some(

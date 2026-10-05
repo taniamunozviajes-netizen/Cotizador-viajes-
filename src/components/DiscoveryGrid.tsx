@@ -283,7 +283,7 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
             {sources.failedReferences.map((l) => `${l.name}: ${l.text}`).join(" · ")}.
           </b>{" "}
           {hasPrices
-            ? `Esta grilla salió de ${srcLabel ?? "otra fuente"}, no de ${sources.failedReferences.length > 1 ? "esas referencias" : "esa referencia"}.`
+            ? `Los precios de esta grilla son solo de ${sources.lines.filter((l) => l.ok).map((l) => l.name).join(" y ") || "otra fuente"}.`
             : "Sin esa referencia no hay precios para mostrar."}
           {sources.sidecarDown && (
             <> Para prenderlo: doble clic en <code>services/start-sidecars.cmd</code> y volvé a buscar.</>
