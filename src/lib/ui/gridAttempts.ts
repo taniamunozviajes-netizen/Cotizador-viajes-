@@ -12,6 +12,9 @@ const NAMES: Record<string, string> = {
   "ignav-net": "Ignav (neto)",
 };
 
+/** Respaldos pagos que pueden responder en lugar de la fuente directa. */
+const VIA: Record<string, string> = { searchapi: "SearchApi" };
+
 /** Fuentes que no son de referencia (el fan-out vendible). */
 const NOT_REFERENCE = new Set(["ignav-net"]);
 
@@ -36,7 +39,10 @@ export interface AttemptSummary {
 }
 
 function shortText(a: GridSourceAttempt): string {
-  if (a.status === "ok") return `${a.cells ?? 0} celda${a.cells === 1 ? "" : "s"}`;
+  if (a.status === "ok") {
+    const cells = `${a.cells ?? 0} celda${a.cells === 1 ? "" : "s"}`;
+    return a.via ? `${cells} (por ${VIA[a.via] ?? a.via}, pago)` : cells;
+  }
   if (a.status === "empty") return "sin precios";
   if (a.status === "skipped") return "en pausa";
   switch (a.code) {

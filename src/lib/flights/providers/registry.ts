@@ -5,6 +5,7 @@
 
 import { flightsProviders, searchApiConfig } from "@/lib/config";
 import { withAnnotations } from "../annotate";
+import type { DiscoveryPriceRow } from "../discovery";
 import type {
   FlightCapabilities,
   FlightProvider,
@@ -26,6 +27,7 @@ import { moduleFromProvider, type FlightOps, type ProviderModule } from "./kit/m
 import { itamxCalendar, itamxDurationSweep } from "./itamxCalendar";
 import { gflightsCalendar } from "./gflightsCalendar";
 import { gflightsDurationSweep } from "./gflightsMatrix";
+import { searchApiCalendarMaxCalls, searchApiDurationSweep } from "./searchapiCalendar";
 import { travelpayoutsCalendar } from "./travelpayouts";
 
 // Cada hoja se envuelve UNA vez con el log por llamada (provider.call).
@@ -126,6 +128,34 @@ export function resolveRequestedProviders(
 }
 
 /**
+ * Calendario de Google Flights: directo (sidecar `fli`, gratis) y, SOLO si falla o
+ * está bloqueado, el respaldo pago de SearchApi (tope de llamadas por grilla). Las
+ * filas del respaldo llevan `source: "searchapi"` para que la grilla lo diga. Si el
+ * respaldo tampoco responde, se informa la falla ORIGINAL de Google.
+ */
+export async function gflightsGridWithPaidFallback(
+  params: FlightSearchParams,
+  axes: { startDate: string; windowDays: number; nights: number[] },
+  signal?: AbortSignal,
+): Promise<DiscoveryPriceRow[]> {
+  try {
+    return await gflightsDurationSweep(params, axes.startDate, axes.windowDays, axes.nights);
+  } catch (err) {
+    if (isCallerAbort(err, signal)) throw err;
+    if (!searchApiConfig().key || searchApiCalendarMaxCalls() === 0) throw err;
+    try {
+      const rows = await searchApiDurationSweep(params, axes.startDate, axes.windowDays, axes.nights, signal);
+      if (rows.length > 0) return rows;
+    } catch (fallbackErr) {
+      log.warn("searchapi.calendar_fallback_failed", {
+        error: fallbackErr instanceof Error ? fallbackErr.message.slice(0, 200) : String(fallbackErr),
+      });
+    }
+    throw err;
+  }
+}
+
+/**
  * Operaciones de fecha que hoy viven en funciones sueltas, por proveedor. Es el
  * único lugar que sabe "quién sabe hacer qué" además de buscar: el motor de fechas
  * las pide por operación (`providersWith(flightModules(), "durationGrid")`).
@@ -137,8 +167,7 @@ const EXTRA_OPS: Record<string, Partial<Omit<FlightOps, "search">>> = {
     priceCalendar: (params, days) => itamxCalendar(params, days),
   },
   gflights: {
-    durationGrid: (params, axes) =>
-      gflightsDurationSweep(params, axes.startDate, axes.windowDays, axes.nights),
+    durationGrid: (params, axes, ctx) => gflightsGridWithPaidFallback(params, axes, ctx?.signal),
     priceCalendar: (params, days) => gflightsCalendar(params, days),
   },
   travelpayouts: {

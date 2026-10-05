@@ -134,6 +134,8 @@ export interface GridSourceAttempt {
   ms?: number | null;
   /** Celdas con precio que aportó. */
   cells?: number;
+  /** Si respondió su respaldo pago en vez de la fuente directa (ej. "searchapi"). */
+  via?: string;
 }
 
 export interface DiscoveryGrid {

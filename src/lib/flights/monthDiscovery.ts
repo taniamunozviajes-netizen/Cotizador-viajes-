@@ -412,9 +412,11 @@ async function discoverMonth(
       const outcome = outcomes[k] as SourceOutcome;
       if (!sets[k]) return attempts.push(gridAttemptOf(outcome));
       const n = built.counts.get(st.id) ?? 0;
+      // Filas que vinieron de otra fuente que la pedida = respondió su respaldo pago.
+      const via = sets[k]?.rows.find((r) => r.source && r.source !== st.id)?.source;
       attempts.push(
         n > 0
-          ? gridAttemptOf(outcome, n)
+          ? { ...gridAttemptOf(outcome, n), ...(via ? { via } : {}) }
           : { id: st.id, status: "empty", ms: outcome.ms, message: "sus precios caen fuera de esta ventana" },
       );
     });
