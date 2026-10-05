@@ -82,6 +82,9 @@ class PriceGraphRequest(BaseModel):
     endDate: str
     cabinClass: str = "economy"
     adults: int = 1
+    children: int = 0
+    infantsInSeat: int = 0
+    infantsOnLap: int = 0
     currency: str = "USD"
     market: str | None = None
     # Largo del viaje en días (round-trip). None/0 = one-way (solo fecha de ida).
@@ -99,7 +102,10 @@ def _seat(cabin: str) -> Any:
     return CABIN_MAP.get(cabin, SeatType.ECONOMY)
 
 
-def _pax(req: SearchRequest) -> PassengerInfo:
+def _pax(req: Any) -> PassengerInfo:
+    """Todos los pasajeros del pedido (búsqueda, calendario y matriz): el precio que
+    devuelve Google es el TOTAL del grupo. Antes calendario y matriz mandaban solo
+    adultos y sus celdas no eran comparables con la verificación."""
     return PassengerInfo(
         adults=max(1, req.adults),
         children=req.children,
@@ -386,7 +392,7 @@ def price_graph(req: PriceGraphRequest) -> dict[str, Any]:
             )
         filters = DateSearchFilters(
             trip_type=TripType.ROUND_TRIP if round_trip else TripType.ONE_WAY,
-            passenger_info=PassengerInfo(adults=max(1, req.adults)),
+            passenger_info=_pax(req),
             flight_segments=segments,
             from_date=req.startDate,
             to_date=req.endDate,
@@ -432,6 +438,9 @@ class MatrixRequest(BaseModel):
     returnDates: list[str]
     cabinClass: str = "economy"
     adults: int = 1
+    children: int = 0
+    infantsInSeat: int = 0
+    infantsOnLap: int = 0
     currency: str = "USD"
     market: str | None = None
 
@@ -471,7 +480,7 @@ def matrix(req: MatrixRequest) -> dict[str, Any]:
     )
 
     seat = _seat(req.cabinClass)
-    pax = PassengerInfo(adults=max(1, req.adults))
+    pax = _pax(req)
     cells: dict[tuple[str, str], dict[str, Any]] = {}
 
     for stay in stays:
