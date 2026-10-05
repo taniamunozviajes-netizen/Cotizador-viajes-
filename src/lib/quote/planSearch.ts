@@ -150,7 +150,10 @@ export function planSearch(intent: QuoteIntent, agency: AgencyDefaults): SearchP
     shape === "month"
       ? {
           ignavCalls: MONTH_TOP_K,
-          note: `Modo mes: barrido de referencia (sin costo Ignav) + verificación de las ${MONTH_TOP_K} combinaciones más baratas en Ignav.`,
+          // El plan es puro y no sabe qué fuente de exploración va a responder: con una
+          // gratuita (Google Flights / ITA) solo se paga la verificación; con "Ignav neto"
+          // cada celda es una consulta paga (hasta 40).
+          note: `Modo mes: grilla de fechas + verificación de las ${MONTH_TOP_K} más baratas en Ignav. Si la exploración sale por Ignav neto, son hasta 40 consultas pagas.`,
         }
       : {
           ignavCalls: searchCombos(origins.length, destinations.length),
