@@ -2511,6 +2511,20 @@ button.mx-cell.has-sellable { height: auto; min-height: 40px; padding-top: 4px; 
 .mx-empty { opacity: 0.55; }
 .mx-empty.is-faint { opacity: 0.5; }
 .mx-foot { margin-top: 12px; font-size: 12px; }
+/* Grilla: el encabezado (título + fuente + "más barato" + "mejor vendible") envuelve.
+   Sin esto su ancho mínimo ensanchaba toda la pantalla en celular y se cortaba. */
+.mx-card .card-head.is-bare { flex-wrap: wrap; }
+.mx-card .card-head.is-bare .title { flex-wrap: wrap; min-width: 0; }
+.mx-card .cal-best { flex-wrap: wrap; }
+/* Detalle de la celda tocada o elegida: reemplaza al tooltip (no existe en táctil). */
+.mx-detail { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 12px; line-height: 1.45; color: var(--text-2); }
+.mx-detail b { color: var(--text); }
+@media (max-width: 767px) {
+  /* Celda cómoda para el dedo y encabezado de noches fijo al desplazar. */
+  button.mx-cell { min-height: 44px; }
+  .mx-head { position: sticky; top: 0; z-index: 3; background: var(--paper); }
+  .mx-corner { position: sticky; top: 0; left: 0; z-index: 4; background: var(--paper); }
+}
 .mx-query { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 .mx-query a { text-decoration: underline; text-underline-offset: 2px; }
 

@@ -190,11 +190,19 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
   // Cruz de hover: fila + columna de la celda apuntada.
   const [cross, setCross] = useState<{ dep: string; n: number } | null>(null);
 
+  // Detalle visible de una celda (la apuntada o, si no, la elegida). El `title` solo
+  // existe con mouse: en táctil no había forma de leer escalas, vendible ni referencia.
+  const detailCell: DiscoveryCell | undefined = cross
+    ? cellByKey.get(`${cross.dep}|${cross.n}`)
+    : selected
+      ? cells.find((c) => c.departureDate === selected.departureDate && c.returnDate === selected.returnDate)
+      : undefined;
+
   // grid-template-columns: encabezado de fila + N columnas de noches + mínimo de la fila.
   const gridCols = `minmax(84px, auto) repeat(${nightsOptions.length}, minmax(64px, 1fr)) minmax(64px, auto)`;
 
   return (
-    <div className="card pad">
+    <div className="card pad mx-card">
       <div className="card-head is-bare">
         <div className="title">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3.5v3M16 3.5v3M12 13v4M9 15h6" /></svg>
@@ -410,6 +418,32 @@ export default function DiscoveryGrid({ grid, selected, onPick, excludedDepartur
           <div className="mx-marginal" aria-hidden />
         </div>
       </div>
+      )}
+
+      {hasPrices && detailCell && detailCell.price !== null && detailCell.currency && (
+        <p className="mx-detail" aria-live="polite">
+          <b>
+            {shortLabel(detailCell.departureDate).dow} {shortLabel(detailCell.departureDate).dm} → {shortLabel(detailCell.returnDate).dm}
+          </b>{" "}
+          · {detailCell.nights} noche{detailCell.nights === 1 ? "" : "s"} ·{" "}
+          {isReal || detailCell.priceKind === "sellable" ? "vendible" : "referencia"}{" "}
+          <b>{money(detailCell.price, detailCell.currency)}</b>
+          {!isReal && detailCell.priceSellable != null && detailCell.priceKind !== "sellable" && (
+            <>
+              {" "}· vendible verificado{" "}
+              <b>{money(detailCell.priceSellable, detailCell.sellableCurrency ?? detailCell.currency)}</b>
+            </>
+          )}
+          {hasQuality(detailCell) && (
+            <>
+              {" "}· {stopsLabel(detailCell.stops ?? 0)}
+              {detailCell.selfTransfer ? " · autoconexión" : ""}
+              {detailCell.overnight ? " · nocturno" : ""}
+              {typeof detailCell.durationMinutes === "number" ? ` · ${Math.round(detailCell.durationMinutes / 60)} h` : ""}
+            </>
+          )}
+          {detailCell.source ? ` · ${providerName(detailCell.source)}` : ""}
+        </p>
       )}
 
       {hasPrices && trimmedRows > 0 && (
