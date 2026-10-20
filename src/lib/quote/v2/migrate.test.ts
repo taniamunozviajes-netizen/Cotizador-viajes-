@@ -17,6 +17,22 @@ describe("hilo del copiloto", () => {
   });
 });
 
+describe("estado estructurado del copiloto (Fase 2)", () => {
+  it("se persiste junto al hilo, se sanea al leer y se actualiza por el reducer", () => {
+    const base = initialQuoteSessionV2();
+    expect(migrateSession(base).copilot).toBeUndefined();
+    const s = quoteReducerV2(base, {
+      type: "COPILOT",
+      action: { type: "UPSERT_ASSUMPTION", assumption: { id: "a1", text: "Clase económica", confirmed: false } },
+    });
+    expect(s.copilot?.intent.assumptions).toHaveLength(1);
+    const saved = JSON.parse(JSON.stringify({ ...s, copilot: { ...s.copilot, searches: [{ id: "x", tool: "inventada" }] } }));
+    const back = migrateSession(saved);
+    expect(back.copilot?.intent.assumptions[0].text).toBe("Clase económica");
+    expect(back.copilot?.searches).toEqual([]);
+  });
+});
+
 describe("migrateSession", () => {
   it("v1 con vuelo + hotel → opción A con dos ítems y el mismo total", () => {
     let v1 = initialQuoteSession(25);

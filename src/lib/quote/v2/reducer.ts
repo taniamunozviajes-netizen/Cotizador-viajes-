@@ -6,6 +6,7 @@
 import { DEFAULT_PAX } from "./items";
 import type { QuoteActionV2, QuoteOption, QuoteSessionV2 } from "./types";
 import { EMPTY_THREAD, threadReducer } from "@/lib/copilot/thread";
+import { EMPTY_SEARCH_STATE, searchStateReducer } from "@/lib/copilot/state";
 
 const LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -171,6 +172,8 @@ export function quoteReducerV2(s: QuoteSessionV2, a: QuoteActionV2): QuoteSessio
       return { ...s, clientName: a.name };
     case "THREAD":
       return { ...s, thread: threadReducer(s.thread ?? EMPTY_THREAD, a.action) };
+    case "COPILOT":
+      return { ...s, copilot: searchStateReducer(s.copilot ?? EMPTY_SEARCH_STATE, a.action) };
     case "HYDRATE":
       return a.session;
     case "RESET": {

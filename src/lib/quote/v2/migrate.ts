@@ -6,6 +6,7 @@
  */
 
 import { sanitizeThread } from "@/lib/copilot/thread";
+import { sanitizeSearchState } from "@/lib/copilot/state";
 import type { FlightResult } from "@/lib/flights/types";
 import type { HotelRate } from "@/lib/hotels/types";
 import type { HotelSearchState, QuoteIntent } from "../session";
@@ -80,6 +81,7 @@ function fromV2(raw: Obj, defaultMarkup: number): QuoteSessionV2 {
     validUntil: typeof raw.validUntil === "string" ? raw.validUntil : undefined,
     clientMode: raw.clientMode === true,
     thread: sanitizeThread(raw.thread),
+    copilot: sanitizeSearchState(raw.copilot),
   };
 }
 

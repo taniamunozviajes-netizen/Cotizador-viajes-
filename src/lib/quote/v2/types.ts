@@ -22,6 +22,7 @@ import type { TripStructure } from "@/lib/flights/tripStructure";
 import type { HotelRate } from "@/lib/hotels/types";
 import type { HotelSearchState, QuoteIntent } from "../session";
 import type { CopilotThread, ThreadAction } from "@/lib/copilot/thread";
+import type { QuoteSearchState, SearchStateAction } from "@/lib/copilot/state";
 
 export type { HotelSearchState, QuoteIntent };
 
@@ -130,6 +131,11 @@ export interface QuoteSessionV2 {
    * sesiones v2 anteriores simplemente no lo tienen (no hizo falta subir la versión).
    */
   thread?: CopilotThread;
+  /**
+   * Estado estructurado del copiloto (Fase 2): supuestos, requisitos, búsquedas con su
+   * dataset, foco, decisiones y gasto. Opcional y aditivo, como `thread`.
+   */
+  copilot?: QuoteSearchState;
 }
 
 /** Cómo trata ADD_ITEM a los ítems existentes del mismo tipo. */
@@ -175,5 +181,6 @@ export type QuoteActionV2 =
   | { type: "SET_CLIENT_MODE"; on: boolean }
   | { type: "SET_CLIENT_NAME"; name: string }
   | { type: "THREAD"; action: ThreadAction }
+  | { type: "COPILOT"; action: SearchStateAction }
   | { type: "HYDRATE"; session: QuoteSessionV2 }
   | { type: "RESET" };
