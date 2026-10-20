@@ -38,6 +38,8 @@ export interface RuntimeSettings {
   scoringWeights?: Record<string, number>;
   /** Cap de sobreprecio (fracción) para marcar "premium", ej. 0.25. */
   scoringPremiumUplift?: number;
+  /** Tope de gasto del copiloto por pedido (US$, IA + proveedores). 0 = preguntar siempre. */
+  copilotBudgetUsd?: number;
 }
 
 const FILE = dataPath(".runtime-settings.json");
@@ -79,6 +81,7 @@ const KEYS: (keyof RuntimeSettings)[] = [
   "fxAsOf",
   "scoringWeights",
   "scoringPremiumUplift",
+  "copilotBudgetUsd",
 ];
 
 /** Mergea un patch sobre el override actual, lo persiste y devuelve el resultado. */

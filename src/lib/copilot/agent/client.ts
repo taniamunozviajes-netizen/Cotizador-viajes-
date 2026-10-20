@@ -1,0 +1,99 @@
+/**
+ * Cliente (navegador) de POST /api/copilot/turn: manda el pedido y reparte los
+ * eventos SSE. Sin estado propio: el controlador decide qué mostrar.
+ */
+
+import type { QuoteIntent } from "@/lib/quote/session";
+import type { QuoteSearchState } from "../state";
+import type { PlannedCall } from "../thread";
+import type { HistoryMessage } from "./prompt";
+import type { PendingChange } from "./orchestrator";
+
+/** El flag se fija al compilar (next.config expone COPILOT_AGENT). */
+export const AGENT_ENABLED = process.env.NEXT_PUBLIC_COPILOT_AGENT === "1";
+
+/** Opciones del selector "Tope por pedido" (US$). 0 = preguntar siempre. */
+export const BUDGET_OPTIONS = [0, 0.1, 0.25, 0.5, 1] as const;
+
+export function budgetLabel(usd: number): string {
+  return usd <= 0 ? "Preguntar siempre" : `Hasta US$ ${usd.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export interface AgentTurnBody {
+  message: string;
+  trip: QuoteIntent;
+  state?: QuoteSearchState;
+  history?: HistoryMessage[];
+  markupPercent?: number;
+  approvedPlan?: PlannedCall[];
+}
+
+export interface AgentDone {
+  text: string;
+  source: "ai" | "fallback";
+  stoppedBy: string;
+  state: QuoteSearchState;
+  pending: PendingChange[];
+  ask: { question: string; options: string[] } | null;
+  spent: { llmUsd: number; providerUsd: number; totalUsd: number };
+  budgetUsd: number;
+  model: string;
+}
+
+export interface AgentHandlers {
+  onPlan?: (p: { calls: PlannedCall[]; estimateUsd: number; needsConfirmation: boolean }) => void;
+  onToolStart?: (t: { id: string; tool: string; estimateUsd: number }) => void;
+  onToolEnd?: (t: { id: string; tool: string; ok: boolean; costUsd: number; error?: string }) => void;
+  onPending?: (c: PendingChange) => void;
+  onAsk?: (q: { question: string; options: string[] }) => void;
+  onText?: (delta: string) => void;
+}
+
+export class AgentUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AgentUnavailableError";
+  }
+}
+
+/** Corre un turno. Resuelve con `done`; lanza si el server responde error (o AbortError al Detener). */
+export async function streamAgentTurn(body: AgentTurnBody, signal: AbortSignal, h: AgentHandlers = {}): Promise<AgentDone> {
+  const res = await fetch("/api/copilot/turn", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new AgentUnavailableError(data?.error?.message ?? `El copiloto respondió ${res.status}.`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let done: AgentDone | null = null;
+  for (;;) {
+    const { value, done: end } = await reader.read();
+    if (end) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() ?? "";
+    for (const chunk of chunks) {
+      const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
+      const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+      if (!evLine || !dataLine) continue;
+      const event = evLine.slice(6).trim();
+      const data = JSON.parse(dataLine.slice(5).trim());
+      if (event === "plan") h.onPlan?.(data);
+      else if (event === "tool_start") h.onToolStart?.(data);
+      else if (event === "tool_end") h.onToolEnd?.(data);
+      else if (event === "pending") h.onPending?.(data.change);
+      else if (event === "ask") h.onAsk?.(data);
+      else if (event === "text") h.onText?.(data.delta);
+      else if (event === "done") done = data as AgentDone;
+      else if (event === "error") throw new AgentUnavailableError(data?.error?.message ?? "El copiloto no pudo completar el pedido.");
+    }
+  }
+  if (!done) throw new AgentUnavailableError("El copiloto cortó sin terminar el pedido.");
+  return done;
+}

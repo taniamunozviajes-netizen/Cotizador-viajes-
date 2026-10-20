@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest";
+import type { QuoteIntent } from "@/lib/quote/session";
+import { EMPTY_SEARCH_STATE } from "../state";
+import { TOOLS } from "../tools/registry";
+import { fakeApi, scriptedModel, stateWith, type ScriptStep } from "../eval/agent";
+import { makeFlight } from "../fixtures";
+import { zodToJsonSchema } from "./jsonSchema";
+import type { ChatModel } from "./model";
+import { AgentAbortedError, agentToolSpecs, runAgentTurn, type AgentEvent, type AgentTurnInput } from "./orchestrator";
+import { AllowedNumbers, checkNumbers } from "./guard";
+import { SYSTEM_PROMPT, serializeState, summarizeHistory } from "./prompt";
+
+const TODAY = "2026-10-20";
+interface Schema {
+  required?: string[];
+  properties: Record<string, Schema>;
+  items: Schema;
+  pattern?: string;
+  anyOf: Schema[];
+}
+const TRIP: QuoteIntent = {
+  route: { origins: ["EZE"], destinations: ["MAD"] },
+  dateWindow: { start: "2027-03-12", windowDays: 1 },
+  passengers: { adults: 2, children: 0, infantsInSeat: 0, infantsOnLap: 0 },
+};
+const SEARCH = { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", adults: 2 };
+
+function input(over: Partial<AgentTurnInput> = {}): AgentTurnInput {
+  return { message: "Buscá EZE a MAD el 12/03/2027", trip: TRIP, state: EMPTY_SEARCH_STATE, budgetUsd: 0.5, today: TODAY, ...over };
+}
+
+function run(steps: ScriptStep[], over: Partial<AgentTurnInput> = {}, deps: { api?: ReturnType<typeof fakeApi>; maxIterations?: number; timeoutMs?: number; model?: ChatModel } = {}) {
+  const api = deps.api ?? fakeApi({});
+  const events: AgentEvent[] = [];
+  let n = 0;
+  const p = runAgentTurn(input(over), {
+    model: deps.model ?? scriptedModel(steps),
+    api: api.api,
+    emit: (e) => events.push(e),
+    newId: (x) => `${x}${++n}`,
+    now: () => new Date("2026-10-20T15:00:00Z"),
+    maxIterations: deps.maxIterations,
+    timeoutMs: deps.timeoutMs,
+  });
+  return { p, events, calls: api.calls };
+}
+
+describe("tools expuestas al modelo", () => {
+  it("cada tool del registry tiene un JSON Schema de objeto, estricto", () => {
+    for (const t of TOOLS) {
+      const s = zodToJsonSchema(t.input);
+      expect(s.type, t.name).toBe("object");
+      expect(s.additionalProperties, t.name).toBe(false);
+    }
+  });
+
+  it("traduce opcionales, enums, regex y uniones", () => {
+    const search = agentToolSpecs().find((t) => t.name === "search_flights")!.parameters as unknown as Schema;
+    expect(search.required).toEqual(["origins", "destinations"]);
+    expect(search.properties.origins.items.pattern).toBe("^[A-Za-z]{3}$");
+    expect(search.properties.maxStops.anyOf).toContainEqual({ type: "null" });
+    const upd = agentToolSpecs().find((t) => t.name === "update_search")!.parameters as unknown as Schema;
+    expect(upd.properties.addRequirements.items.properties.criterion.anyOf.length).toBeGreaterThan(5);
+    expect(agentToolSpecs().map((t) => t.name)).toEqual(expect.arrayContaining(["ask_user", "set_markup", "query_flights"]));
+  });
+
+  it("el prompt y el estado no llevan el dataset crudo", () => {
+    const flights = Array.from({ length: 300 }, (_, i) => makeFlight({ date: "2027-03-12", origin: "EZE", destination: "MAD", priceUsd: 900 + i, flightNumber: `9${i}` }));
+    const s = serializeState(TRIP, stateWith([{ id: "s1", results: flights }]), { capUsd: 0.5 });
+    expect(s.length).toBeLessThan(2000);
+    expect(JSON.parse(s).searches[0]).toMatchObject({ id: "s1", itineraries: 300, minUsd: { bookable: 900 } });
+    expect(SYSTEM_PROMPT).toMatch(/query_flights/);
+    expect(summarizeHistory(Array.from({ length: 10 }, (_, i) => ({ role: "user" as const, text: `m${i}` })))).toMatch(/^\(4 mensajes anteriores omitidos\)/);
+  });
+});
+
+describe("loop de tool calling", () => {
+  it("busca, el texto cita datos de la tool y emite plan → tool_start → tool_end → text", async () => {
+    const { p, events } = run([
+      { tools: [{ name: "search_flights", args: SEARCH }] },
+      (ctx) => {
+        const top = (ctx.results[0].output as { top: { id: string; priceUsd: number }[] }).top[0];
+        return { text: `La más barata es ${top.id} a US$ ${top.priceUsd}.` };
+      },
+    ]);
+    const r = await p;
+    expect(r.source).toBe("ai");
+    expect(r.accounting.guard).toBe("ok");
+    expect(r.spent.providerUsd).toBeGreaterThan(0);
+    expect(events.map((e) => e.type)).toEqual(["plan", "tool_start", "tool_end", ...events.filter((e) => e.type === "text").map(() => "text")]);
+    // Lo que mostró queda como decisión (resuelve "la segunda opción anterior").
+    expect(r.state.decisions.at(-1)?.itineraryIds?.length).toBe(1);
+  });
+
+  it("un error de la tool vuelve al modelo y el loop sigue", async () => {
+    const api = fakeApi({ flights: "error" });
+    const r = await run([{ tools: [{ name: "search_flights", args: SEARCH }] }, { text: "No pude buscar: falló el proveedor." }], {}, { api }).p;
+    expect(r.toolCalls[0]).toMatchObject({ name: "search_flights", ok: false });
+    expect(r.text).toMatch(/No pude buscar/);
+    // La búsqueda fallida igual cuenta su costo estimado (nunca se subestima el gasto).
+    expect(r.spent.providerUsd).toBeGreaterThan(0);
+  });
+
+  it("cuenta los errores de tool calling (tool inexistente, JSON roto)", async () => {
+    const model: ChatModel = scriptedModel([{ text: "No tengo cómo reservar." }]);
+    const broken: ChatModel = async (req) => {
+      if (req.messages.some((m) => m.role === "tool")) return model(req);
+      return { content: null, toolCalls: [{ id: "x", name: "query_flights", arguments: "{no json" }, { id: "y", name: "reservar_vuelo", arguments: "{}" }], usage: { model: "m", promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, latencyMs: 0 } };
+    };
+    const r = await run([], {}, { model: broken }).p;
+    expect(r.toolCallErrors).toBe(2);
+    expect(r.text).toMatch(/reservar/);
+  });
+
+  it("corta en el máximo de iteraciones con un fallback determinista", async () => {
+    const loop: ScriptStep = { tools: [{ name: "get_state", args: {} }] };
+    const r = await run([loop, loop, loop, loop], {}, { maxIterations: 3 }).p;
+    expect(r.llmCalls).toBe(3);
+    expect(r.stoppedBy).toBe("answer"); // el último paso se fuerza a texto (tool_choice none)
+    expect(r.source).toBe("fallback");
+  });
+
+  it("timeout total: corta el turno y responde con lo que alcanzó", async () => {
+    const slow: ChatModel = (req) =>
+      new Promise((_, reject) => req.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    const r = await run([], {}, { model: slow, timeoutMs: 20 }).p;
+    expect(r.stoppedBy).toBe("timeout");
+    expect(r.source).toBe("fallback");
+  });
+
+  it("Detener: lanza AgentAbortedError y no vuelve a llamar al modelo", async () => {
+    const ctrl = new AbortController();
+    let calls = 0;
+    const model: ChatModel = async (req) => {
+      calls++;
+      ctrl.abort();
+      return scriptedModel([{ tools: [{ name: "get_state", args: {} }] }])(req);
+    };
+    await expect(runAgentTurn(input(), { model, api: fakeApi({}).api, signal: ctrl.signal })).rejects.toBeInstanceOf(AgentAbortedError);
+    expect(calls).toBe(1);
+  });
+});
+
+describe("política de gasto (T3.3)", () => {
+  it("un lote que supera el tope no corre: queda como plan confirmable", async () => {
+    const { p, calls, events } = run([{ tools: [{ name: "search_flights", args: { ...SEARCH, departureDates: Array.from({ length: 20 }, (_, i) => `2027-03-${String(i + 1).padStart(2, "0")}`) } }] }], { budgetUsd: 0.01 });
+    const r = await p;
+    expect(calls).toHaveLength(0);
+    expect(r.stoppedBy).toBe("budget");
+    expect(r.blockedPlan?.estimateUsd).toBeCloseTo(0.04);
+    expect(r.pending[0].action).toMatchObject({ kind: "agent_plan", capUsd: 0.01, calls: [{ tool: "search_flights" }] });
+    expect(events.find((e) => e.type === "plan")).toMatchObject({ needsConfirmation: true });
+    expect(r.text).toMatch(/tope por pedido es US\$ 0,01/);
+  });
+
+  it("tope 0 = preguntar antes de cualquier búsqueda paga; lo gratis corre igual", async () => {
+    const r = await run([{ tools: [{ name: "search_flights", args: SEARCH }] }], { budgetUsd: 0 }).p;
+    expect(r.stoppedBy).toBe("budget");
+    expect(r.text).toMatch(/preguntar siempre/);
+    const free = await run([{ tools: [{ name: "get_state", args: {} }] }, { text: "Nada buscado todavía." }], { budgetUsd: 0 }).p;
+    expect(free.stoppedBy).toBe("answer");
+  });
+
+  it("un plan aprobado se ejecuta antes de volver al modelo, dentro del tope ampliado", async () => {
+    const plan = [{ tool: "search_flights", args: SEARCH as Record<string, unknown>, estimateUsd: 0.003 }];
+    const { p, calls } = run([{ text: "Listo, ya está buscado." }], { budgetUsd: 0, approvedPlan: plan });
+    const r = await p;
+    expect(calls.map((c) => c.path)).toEqual(["/api/flights"]);
+    expect(r.toolCalls[0]).toMatchObject({ name: "search_flights", ok: true });
+    expect(r.stoppedBy).toBe("answer");
+  });
+
+  it("las tools quote-mutation vuelven siempre como cambio pendiente", async () => {
+    const r = await run(
+      [{ tools: [{ name: "update_search", args: { departureStart: "2027-04-01", windowDays: 30 } }, { name: "set_markup", args: { percent: 0 } }] }, { text: "Te dejé dos cambios para confirmar." }],
+      { markupPercent: 25 },
+    ).p;
+    expect(r.pending.map((p) => p.action.kind)).toEqual(["apply_intent", "set_markup"]);
+    expect(r.pending[1].action).toMatchObject({ percent: 0, diff: ["Markup: 25% → 0%"] });
+  });
+
+  it("ask_user corta el turno con la pregunta y sus opciones", async () => {
+    const r = await run([{ tools: [{ name: "ask_user", args: { question: "¿Qué mes?", options: ["Abril", "Mayo"] } }] }]).p;
+    expect(r.stoppedBy).toBe("ask");
+    expect(r.ask).toEqual({ question: "¿Qué mes?", options: ["Abril", "Mayo"] });
+    expect(r.llmCalls).toBe(1);
+  });
+});
+
+describe("guarda numérica (T3.5)", () => {
+  it("permite números de las tools, sus diferencias y horas/minutos; rechaza los inventados", () => {
+    const a = new AllowedNumbers();
+    a.addValue({ top: [{ priceUsd: 1234.5, durationMinutes: 400 }, { priceUsd: 1314 }], date: "2027-03-12" });
+    const allowed = a.seal();
+    expect(checkNumbers("Sale el 12/03 a US$ 1.234,50; tarda 6 h 40 min; la otra US$ 80 más.", allowed).ok).toBe(true);
+    expect(checkNumbers("Hay una a US$ 999.", allowed)).toEqual({ ok: false, unsupported: [999] });
+  });
+
+  it("si el texto inventa un precio, reintenta una vez y después cae al fallback determinista", async () => {
+    const retryOk = await run([{ tools: [{ name: "search_flights", args: SEARCH }] }, { text: "Está a US$ 77777." }, { text: "Encontré opciones reservables." }]).p;
+    expect(retryOk.accounting.guard).toBe("retry");
+    expect(retryOk.text).toBe("Encontré opciones reservables.");
+
+    const fb = await run([{ tools: [{ name: "search_flights", args: SEARCH }] }, { text: "Está a US$ 77777." }, { text: "Ahora a US$ 66666." }]).p;
+    expect(fb.accounting.guard).toBe("fallback");
+    expect(fb.source).toBe("fallback");
+    expect(fb.text).not.toMatch(/77777|66666/);
+    expect(fb.text).toMatch(/Busqué vuelos/);
+  });
+});

@@ -3,12 +3,17 @@
  *
  * Un caso con `knownFailure` REPRODUCE un hallazgo: se corre como fallo esperado
  * (`it.fails`), así la suite queda verde pero, apenas el arreglo lo hace pasar, el test
- * avisa para sacarle la marca. Los casos "agent" quedan como `todo` hasta su fase.
+ * avisa para sacarle la marca. Los casos "agent" de la Fase 3 corren contra el
+ * orquestador real con un modelo GRABADO (`agentScenarios.ts`, sin red); los de fases
+ * posteriores quedan como `todo`. La variante agente de los casos del router (1, 2, 3,
+ * 4, 6, 19) también corre, para que el banco del agente sea el mismo que elige modelo.
  */
 
 import { describe, expect, it } from "vitest";
 import rawCases from "./cases.json";
 import { checkCase, runCase } from "./runner";
+import { runScripted } from "./agent";
+import { AGENT_SCENARIOS, scenarioFor } from "./agentScenarios";
 import type { EvalCase } from "./types";
 
 const cases = rawCases as unknown as EvalCase[];
@@ -23,7 +28,14 @@ describe("banco del copiloto", () => {
   for (const c of cases) {
     const name = `#${c.id} ${c.title} — detecta: ${c.detects}`;
     if (c.layer === "agent") {
-      it.todo(`${name} (agente, fase ${c.phase})`);
+      const sc = scenarioFor(c.id);
+      if (!sc || c.phase > 3) {
+        it.todo(`${name} (agente, fase ${c.phase})`);
+        continue;
+      }
+      it(`${name} (agente, modelo grabado)`, async () => {
+        expect(sc.check(await runScripted(sc))).toEqual([]);
+      });
       continue;
     }
     const run = async () => {
@@ -32,5 +44,14 @@ describe("banco del copiloto", () => {
     };
     if (c.knownFailure) it.fails(`${name} [reproduce: ${c.knownFailure}]`, run);
     else it(name, run);
+  }
+});
+
+describe("banco del copiloto — variante agente de los casos del router", () => {
+  const routerIds = new Set(cases.filter((c) => c.layer === "router").map((c) => c.id));
+  for (const sc of AGENT_SCENARIOS.filter((x) => routerIds.has(x.id))) {
+    it(`#${sc.id} ${sc.title} (modelo grabado)`, async () => {
+      expect(sc.check(await runScripted(sc))).toEqual([]);
+    });
   }
 });

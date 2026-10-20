@@ -41,6 +41,26 @@ export interface AiTurnRecord {
   outcome: string | null;
   /** Primer error de una llamada al LLM, o el del turno. */
   error: string | null;
+  /** Agente (Fase 3): contabilidad completa del pedido. Ausente en los endpoints de una llamada. */
+  agent?: AgentTurnAccounting;
+}
+
+/** Lo que gastó y hizo un turno del agente (tools, proveedores, tope). */
+export interface AgentTurnAccounting {
+  /** Tope del pedido (US$). */
+  budgetUsd: number;
+  /** Gasto en proveedores (estimado por las tools). */
+  providerUsd: number;
+  /** IA + proveedores. */
+  totalUsd: number;
+  iterations: number;
+  tools: { name: string; ok: boolean; costUsd: number; ms: number; error?: string }[];
+  /** La guarda numérica: pasó, pasó al reintentar o cayó al fallback. */
+  guard: "ok" | "retry" | "fallback" | "n/a";
+  /** Un plan que superaba el tope y quedó para confirmar. */
+  blockedPlanUsd?: number;
+  pending: number;
+  asked: boolean;
 }
 
 type Caller = (system: string, user: string) => Promise<string>;
@@ -59,8 +79,10 @@ export interface AiTurnOptions {
 export interface AiTurn {
   /** Caller compatible con `LLMCaller` que registra el consumo de cada llamada. */
   llm(opts?: Omit<OpenRouterOptions, "signal" | "onUsage">): Caller;
+  /** Registra una llamada hecha por fuera de `llm()` (el loop de tool calling del agente). */
+  record(usage: LlmCallUsage | null, error?: unknown): void;
   /** Cierra el turno y escribe la línea. Idempotente. */
-  finish(fields?: { outcome?: string | null; error?: unknown }): AiTurnRecord;
+  finish(fields?: { outcome?: string | null; error?: unknown; agent?: AgentTurnAccounting }): AiTurnRecord;
 }
 
 export const AI_TURNS_FILE = (): string => dataPath(".metrics", "ai-turns.jsonl");
@@ -104,6 +126,11 @@ export function startAiTurn(requestId: string, route: string, options: AiTurnOpt
         }
       };
     },
+    record(usage, error) {
+      attempts++;
+      if (usage) usages.push(usage);
+      if (error !== undefined) firstError ??= errText(error);
+    },
     finish(fields = {}) {
       if (done) return done;
       const models = [...new Set(usages.map((u) => u.model))];
@@ -121,6 +148,7 @@ export function startAiTurn(requestId: string, route: string, options: AiTurnOpt
         llmMs: usages.reduce((a, u) => a + u.latencyMs, 0),
         outcome: fields.outcome ?? null,
         error: fields.error !== undefined && fields.error !== null ? errText(fields.error) : firstError,
+        ...(fields.agent ? { agent: fields.agent } : {}),
       };
       const line = JSON.stringify(done);
       (options.sink ?? fileSink)(line);

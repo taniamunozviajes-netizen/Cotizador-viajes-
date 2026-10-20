@@ -43,6 +43,9 @@ import {
   type OfferQuestionKind,
 } from "@/lib/copilot/autonomy";
 import { marketsAnswer, priceContextAnswer, structuresAnswer, verifyAnswer } from "@/lib/ui/offerInsights";
+import { AGENT_ENABLED, budgetLabel, streamAgentTurn } from "@/lib/copilot/agent/client";
+import type { PendingChange } from "@/lib/copilot/agent/orchestrator";
+import type { PlannedCall } from "@/lib/copilot/thread";
 import { useQuote } from "@/lib/quote/context";
 import { planSearch } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
@@ -1250,6 +1253,14 @@ export function useSearchController() {
       /* sin persistencia: default */
     }
   }, []);
+  // Con el agente prendido el selector de autonomía se reemplaza por el tope por pedido:
+  // lo automático del router viejo (recomendar, verificar al abrir) queda apagado para
+  // que todo el gasto pase por el tope del agente.
+  useEffect(() => {
+    if (!AGENT_ENABLED) return;
+    autonomyRef.current = "manual";
+    setAutonomyState("manual");
+  }, []);
   function setAutonomy(level: AutonomyLevel) {
     autonomyRef.current = level;
     setAutonomyState(level);
@@ -1492,11 +1503,117 @@ export function useSearchController() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusedOffer?.id, autonomy]);
 
+  // --- copiloto agente (Fase 3, COPILOT_AGENT=1) --------------------------------
+  // Tope por pedido (US$, IA + proveedores): vive en la configuración del server.
+  const [copilotBudget, setCopilotBudgetState] = useState<number>(0.5);
+  useEffect(() => {
+    if (!AGENT_ENABLED) return;
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        const v = d?.effective?.copilotBudgetUsd;
+        if (typeof v === "number") setCopilotBudgetState(v);
+      })
+      .catch(() => {});
+  }, []);
+  function setCopilotBudget(usd: number) {
+    setCopilotBudgetState(usd);
+    void fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ copilotBudgetUsd: usd }),
+    }).catch(() => say("assistant", "No pude guardar el tope por pedido.", "rules"));
+  }
+  // La pregunta con opciones del agente (ask_user): se contesta con un botón.
+  const [agentQuestion, setAgentQuestion] = useState<{ question: string; options: string[] } | null>(null);
+
+  const fmtUsd = (n: number) => `US$ ${n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
+
+  /** Un cambio pendiente del agente → propuesta del hilo (la vendedora la confirma). */
+  function proposeAgentChange(c: PendingChange) {
+    const a = c.action;
+    propose({
+      title: c.title,
+      detail: c.detail,
+      action: a,
+      target: a.kind === "apply_intent" && (a.patch.dateWindow || a.patch.nightsRange) ? "dates" : a.kind === "set_markup" ? undefined : "flights",
+    });
+  }
+
+  /** Un pedido al agente (o la continuación de un plan aprobado). */
+  async function runAgent(message: string, approvedPlan?: PlannedCall[]) {
+    const signal = begin("copilot");
+    setCopilotBusy(true);
+    setCopilotPhase("planeando");
+    setAgentQuestion(null);
+    const runId = `agent-${Date.now()}`;
+    const steps: string[] = [];
+    const activity = (summary: string, done = false) =>
+      threadDo({ type: "UPSERT_ACTIVITY", runId, at: new Date().toISOString(), summary, done });
+    const history = thread.entries.flatMap((e) => (e.type === "message" ? [{ role: e.role, text: e.text }] : [])).slice(-12);
+    try {
+      const done = await streamAgentTurn(
+        { message, trip: session.intent, state: session.copilot, history, markupPercent: option.markupPercent, approvedPlan },
+        signal,
+        {
+          onPlan: (p) => {
+            if (p.calls.length) {
+              activity(`Plan: ${p.calls.map((x) => x.tool).join(" + ")} · ${fmtUsd(p.estimateUsd)}${p.needsConfirmation ? " · supera el tope" : ""}`);
+            }
+          },
+          onToolStart: (t) => {
+            setCopilotPhase(t.estimateUsd > 0 ? "buscando" : "puntuando");
+            activity([...steps, `${t.tool}…`].join(" · "));
+          },
+          onToolEnd: (t) => {
+            steps.push(`${t.tool} ${t.ok ? "✓" : "✗"}${t.costUsd > 0 ? ` ${fmtUsd(t.costUsd)}` : ""}`);
+            activity(steps.join(" · "));
+          },
+          onPending: proposeAgentChange,
+          onAsk: setAgentQuestion,
+        },
+      );
+      dispatch({ type: "COPILOT", action: { type: "REPLACE", state: done.state } });
+      say("assistant", done.text, done.source === "ai" ? "ai" : "rules");
+      activity(
+        `${steps.length ? `${steps.join(" · ")} · ` : ""}Gasto del pedido ${fmtUsd(done.spent.totalUsd)} ` +
+          `(IA ${fmtUsd(done.spent.llmUsd)} + búsquedas ${fmtUsd(done.spent.providerUsd)}) · tope: ${budgetLabel(done.budgetUsd)}`,
+        true,
+      );
+    } catch (e) {
+      if (isAbort(e)) {
+        activity(steps.length ? `${steps.join(" · ")} · detenido` : "Detenido", true);
+        say("assistant", "Detenido: no apliqué nada de este pedido.", "rules");
+        return;
+      }
+      activity("El copiloto agente no respondió", true);
+      // Sin el agente, el pedido sigue por el router de siempre.
+      note("El copiloto agente no respondió: uso el modo básico.");
+      routeLegacy(message);
+    } finally {
+      setCopilotBusy(false);
+    }
+  }
+
+  function answerAgentQuestion(choice: string) {
+    setAgentQuestion(null);
+    askCopilot(choice);
+  }
+
   /** La única entrada del copiloto. */
   function askCopilot(raw: string) {
     const text = raw.trim();
     if (!text || copilotBusy) return;
     say("user", text);
+    if (AGENT_ENABLED) {
+      void runAgent(text);
+      return;
+    }
+    routeLegacy(text);
+  }
+
+  /** El router viejo: sin el flag, o si el agente no responde. */
+  function routeLegacy(text: string) {
     const route = routeInput(text, {
       intent: session.intent,
       hasResearch: Boolean(research?.champions.length),
@@ -1542,7 +1659,20 @@ export function useSearchController() {
       const f = flights.find((x) => x.id === action.offerId);
       if (f) void compareOfferStructures(f);
     } else if (action.kind === "apply_intent") {
-      applyRefine(action.patch, action.diff, action.needsSearch);
+      // Lo que el agente propuso sumar al pedido estructurado (restricciones, supuestos).
+      for (const r of action.requirements?.add ?? []) dispatch({ type: "COPILOT", action: { type: "UPSERT_REQUIREMENT", requirement: r } });
+      for (const rid of action.requirements?.removeIds ?? []) dispatch({ type: "COPILOT", action: { type: "REMOVE_REQUIREMENT", id: rid } });
+      for (const [i, text] of (action.assumptions ?? []).entries()) {
+        dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `${p.id}-a${i}`, text, confirmed: true } } });
+      }
+      if (Object.keys(action.patch).length) applyRefine(action.patch, action.diff, action.needsSearch);
+      else say("assistant", `Apliqué: ${action.diff.join(" · ")}.`, "rules");
+    } else if (action.kind === "set_markup") {
+      setGlobalMarkup(action.percent);
+      say("assistant", `Apliqué: ${action.diff.join(" · ")}.`, "rules");
+    } else if (action.kind === "agent_plan") {
+      say("user", `Confirmo el plan (${fmtUsd(action.estimateUsd)}).`);
+      void runAgent(action.request, action.calls);
     }
   }
   function dismissProposal(id: string) {
@@ -1673,6 +1803,11 @@ export function useSearchController() {
     setFocusedOffer: setFocusedOfferId,
     autonomy,
     setAutonomy,
+    agentEnabled: AGENT_ENABLED,
+    copilotBudget,
+    setCopilotBudget,
+    agentQuestion,
+    answerAgentQuestion,
     addStructure,
     searchEpoch,
     busy,

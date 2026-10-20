@@ -1,0 +1,534 @@
+/**
+ * Orquestador del agente (Fase 3, T3.1–T3.5): el loop de tool calling de UN pedido.
+ *
+ *   prompt único + estado compacto + historial resumido + pedido
+ *     → el modelo planifica (tool calls) → política de gasto → las tools ejecutan
+ *     → resultados al modelo → … → respuesta → guarda numérica → texto.
+ *
+ * Reglas que viven ACÁ y no en el prompt (el modelo no puede saltearlas):
+ *  - Tope por pedido (IA + proveedores): un lote de llamadas pagas que lo superaría
+ *    NO se ejecuta; vuelve como plan confirmable (`agent_plan`). Tope 0 = preguntar
+ *    antes de cualquier búsqueda paga.
+ *  - Las tools `quote-mutation` (update_search, set_markup) nunca aplican nada:
+ *    vuelven como cambio pendiente que la vendedora confirma.
+ *  - Guarda numérica: todo número de la respuesta sale de lo que el modelo vio en el
+ *    turno; si no, un reintento y después un fallback determinista.
+ *  - Máximo de iteraciones, timeout total y AbortSignal de punta a punta (modelo y
+ *    proveedores comparten la señal: "Detener" corta todo, sin llamadas huérfanas).
+ *
+ * PURO respecto de la red: el modelo y la API llegan inyectados (`ChatModel`,
+ * `ApiCaller`), así el banco corre con un modelo grabado y proveedores falsos.
+ */
+
+import type { z } from "zod";
+import type { QuoteIntent } from "@/lib/quote/session";
+import type { LlmCallUsage } from "@/lib/ai/openrouter";
+import type { AgentTurnAccounting } from "@/lib/ai/turnLog";
+import type { PlannedCall, ProposalAction } from "../thread";
+import { rowsOf, searchStateReducer, type QuoteSearchState } from "../state";
+import { TOOLS, getTool, runTool } from "../tools/registry";
+import type { ApiCaller, ToolContext, ToolOutcome } from "../tools/types";
+import { zodToJsonSchema } from "./jsonSchema";
+import type { ChatMessage, ChatModel, ToolCall, ToolSpec } from "./model";
+import { SYSTEM_PROMPT, serializeState, summarizeHistory, type HistoryMessage } from "./prompt";
+import { AllowedNumbers, checkNumbers } from "./guard";
+import { ASK_USER, SET_MARKUP, agentOnlySpecs, askUserInput, setMarkupInput } from "./agentTools";
+
+export const DEFAULT_MAX_ITERATIONS = 6;
+export const DEFAULT_TURN_TIMEOUT_MS = 90_000;
+/** Tope de caracteres de un resultado de tool que vuelve al modelo. */
+export const MAX_TOOL_RESULT_CHARS = 14_000;
+const EPS = 1e-6;
+
+// ---------------------------------------------------------------- tipos
+
+export interface AgentTurnInput {
+  message: string;
+  trip: QuoteIntent;
+  state: QuoteSearchState;
+  history?: HistoryMessage[];
+  /** Tope de este pedido (US$, IA + proveedores). */
+  budgetUsd: number;
+  /** Markup actual de la opción activa (para el diff de set_markup). */
+  markupPercent?: number;
+  /** Llamadas pagas que la vendedora ya aprobó (un plan que superaba el tope). */
+  approvedPlan?: PlannedCall[];
+  /** "Hoy" YYYY-MM-DD. */
+  today: string;
+}
+
+export type AgentEvent =
+  | { type: "plan"; calls: PlannedCall[]; estimateUsd: number; budgetUsd: number; spentUsd: number; needsConfirmation: boolean }
+  | { type: "tool_start"; id: string; tool: string; args: unknown; estimateUsd: number }
+  | { type: "tool_end"; id: string; tool: string; ok: boolean; costUsd: number; ms: number; error?: string }
+  | { type: "text"; delta: string }
+  | { type: "pending"; change: PendingChange }
+  | { type: "ask"; question: string; options: string[] };
+
+export interface PendingChange {
+  title: string;
+  detail?: string;
+  action: ProposalAction;
+}
+
+export interface AgentDeps {
+  model: ChatModel;
+  api: ApiCaller;
+  signal?: AbortSignal;
+  emit?: (e: AgentEvent) => void;
+  /** Cada llamada al modelo (para el turnLog). */
+  onLlm?: (usage: LlmCallUsage | null, error?: unknown) => void;
+  now?: () => Date;
+  newId?: (prefix: string) => string;
+  maxIterations?: number;
+  timeoutMs?: number;
+}
+
+export interface AgentTurnResult {
+  text: string;
+  /** "ai": texto del modelo que pasó la guarda; "fallback": determinista. */
+  source: "ai" | "fallback";
+  state: QuoteSearchState;
+  pending: PendingChange[];
+  ask: { question: string; options: string[] } | null;
+  /** El plan que superaba el tope y quedó esperando el OK. */
+  blockedPlan: { calls: PlannedCall[]; estimateUsd: number } | null;
+  spent: { llmUsd: number; providerUsd: number; totalUsd: number };
+  accounting: AgentTurnAccounting;
+  /** Todas las tool calls del turno, en orden (lo que mira el banco). */
+  toolCalls: { name: string; args: unknown; ok: boolean; error?: string; output?: unknown }[];
+  /** Llamadas al modelo hechas. */
+  llmCalls: number;
+  /** Errores de tool calling del modelo (tool inexistente, JSON roto, args inválidos). */
+  toolCallErrors: number;
+  /** Por qué terminó el loop. */
+  stoppedBy: "answer" | "ask" | "budget" | "max_iterations" | "timeout" | "llm_error";
+}
+
+export class AgentAbortedError extends Error {
+  /** Lo que se alcanzó a gastar antes del "Detener" (va igual al turnLog). */
+  constructor(readonly accounting?: AgentTurnAccounting) {
+    super("aborted");
+    this.name = "AbortError";
+  }
+}
+
+// ---------------------------------------------------------------- tools expuestas
+
+let cachedSpecs: ToolSpec[] | null = null;
+
+/** Las tools que ve el modelo: el registry + las propias del agente. */
+export function agentToolSpecs(): ToolSpec[] {
+  cachedSpecs ??= [
+    ...TOOLS.map((t) => ({ name: t.name, description: t.description, parameters: zodToJsonSchema(t.input) })),
+    ...agentOnlySpecs(),
+  ];
+  return cachedSpecs;
+}
+
+// ---------------------------------------------------------------- utilidades
+
+const round4 = (n: number) => Math.round(n * 10000) / 10000;
+export const usd = (n: number) => `US$ ${Math.round(n).toLocaleString("es-AR")}`;
+const usdCents = (n: number) =>
+  `US$ ${n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function parseArgs(raw: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    const v = raw.trim() ? JSON.parse(raw) : {};
+    return { ok: true, value: v };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function clip(s: string, max = MAX_TOOL_RESULT_CHARS): string {
+  return s.length <= max ? s : `${s.slice(0, max)}… [recortado: usá query_flights con filtros o un límite menor]`;
+}
+
+function resultContent(o: ToolOutcome): string {
+  return clip(
+    JSON.stringify(
+      o.ok
+        ? { ok: true, output: o.output, ...(o.warnings.length ? { warnings: o.warnings } : {}) }
+        : { ok: false, error: { code: o.error.code, message: o.error.message } },
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- fallback determinista
+
+type Prices = { bookable?: { min?: number } | null; reference?: { min?: number } | null };
+type TopRow = { id?: string; priceUsd?: number | null; source?: string };
+
+function pricesLine(p: Prices | undefined): string {
+  const parts: string[] = [];
+  if (typeof p?.bookable?.min === "number") parts.push(`reservable desde ${usd(p.bookable.min)}`);
+  if (typeof p?.reference?.min === "number") parts.push(`referencia desde ${usd(p.reference.min)}`);
+  return parts.join(" · ");
+}
+
+function topLine(top: TopRow[] | undefined): string {
+  const first = top?.find((r) => r.id && typeof r.priceUsd === "number");
+  return first ? `Primero: ${first.id} (${usd(first.priceUsd as number)}, ${first.source === "bookable" ? "reservable" : "referencia"}).` : "";
+}
+
+/** Una línea por tool corrida, con los datos tal cual vinieron (sin redactar). */
+export function describeOutcome(c: AgentTurnResult["toolCalls"][number]): string {
+  if (!c.ok) return `No pude correr ${c.name}: ${c.error ?? "error"}.`;
+  const o = (c.output ?? {}) as Record<string, unknown>;
+  switch (c.name) {
+    case "search_flights":
+      return [`Busqué vuelos (${o.searchId}): ${o.itineraries} itinerarios.`, pricesLine(o.prices as Prices), topLine(o.top as TopRow[])]
+        .filter(Boolean)
+        .join(" ");
+    case "query_flights":
+      return [`Consulté el dataset: ${o.matched} de ${o.total} itinerarios cumplen.`, pricesLine(o.prices as Prices), topLine(o.top as TopRow[])]
+        .filter(Boolean)
+        .join(" ");
+    case "compare_options": {
+      const opts = (o.options as TopRow[] | undefined) ?? [];
+      return `Comparé: ${opts.map((r) => `${r.id} ${typeof r.priceUsd === "number" ? usd(r.priceUsd) : "sin precio"} (${r.source === "bookable" ? "reservable" : "referencia"})`).join(" · ")}.`;
+    }
+    case "update_search":
+      return `Te dejé para confirmar: ${((o.diff as string[]) ?? []).join(" · ") || "sin cambios"}.`;
+    case "get_state":
+      return "";
+    default:
+      return `${c.name}: listo.`;
+  }
+}
+
+function fallbackText(r: Pick<AgentTurnResult, "toolCalls" | "stoppedBy">): string {
+  const lines = r.toolCalls.map(describeOutcome).filter(Boolean);
+  const head =
+    r.stoppedBy === "timeout"
+      ? "Se me acabó el tiempo del turno; esto es lo que alcancé:"
+      : r.stoppedBy === "max_iterations"
+        ? "Llegué al máximo de pasos del turno; esto es lo que alcancé:"
+        : r.stoppedBy === "llm_error"
+          ? "La IA no respondió; esto es lo que alcancé:"
+          : "No pude redactar una respuesta con números verificados; te dejo los datos tal cual:";
+  if (!lines.length) {
+    return r.stoppedBy === "llm_error"
+      ? "La IA del copiloto no respondió. Probá de nuevo en un momento."
+      : "No pude armar una respuesta verificada. Probá reformular el pedido.";
+  }
+  return [head, ...lines].join("\n");
+}
+
+function blockedText(estimateUsd: number, capUsd: number, spentUsd: number, n: number): string {
+  const what = `${n} ${n === 1 ? "búsqueda paga" : "búsquedas pagas"}`;
+  if (capUsd <= EPS) return `Para esto necesito ${what} (unos ${usdCents(estimateUsd)}). Tenés el tope en "preguntar siempre": te lo dejo para confirmar.`;
+  return (
+    `Para esto necesito ${what} por unos ${usdCents(estimateUsd)}` +
+    `${spentUsd > EPS ? ` (ya van ${usdCents(spentUsd)} en este pedido)` : ""} y el tope por pedido es ${usdCents(capUsd)}. ` +
+    "No lo corrí: te lo dejo para confirmar."
+  );
+}
+
+// ---------------------------------------------------------------- loop
+
+export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Promise<AgentTurnResult> {
+  const emit = deps.emit ?? (() => {});
+  const now = deps.now ?? (() => new Date());
+  let seq = 0;
+  const stamp = now().getTime().toString(36);
+  const newId = deps.newId ?? ((p: string) => `${p}${stamp}${(++seq).toString(36)}`);
+  const maxIterations = deps.maxIterations ?? DEFAULT_MAX_ITERATIONS;
+
+  // Una sola señal para todo el turno: la del cliente + el timeout total.
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, deps.timeoutMs ?? DEFAULT_TURN_TIMEOUT_MS);
+  const onAbort = () => ctrl.abort();
+  if (deps.signal?.aborted) ctrl.abort();
+  else deps.signal?.addEventListener("abort", onAbort, { once: true });
+  const signal = ctrl.signal;
+  const userAborted = () => deps.signal?.aborted === true;
+
+  let state = input.state;
+  let llmUsd = 0;
+  let providerUsd = 0;
+  let llmCalls = 0;
+  let toolCallErrors = 0;
+  let iterations = 0;
+  let guard: AgentTurnAccounting["guard"] = "n/a";
+  const pending: PendingChange[] = [];
+  const toolCalls: AgentTurnResult["toolCalls"] = [];
+  const toolLog: AgentTurnAccounting["tools"] = [];
+  let ask: AgentTurnResult["ask"] = null;
+  let blockedPlan: AgentTurnResult["blockedPlan"] = null;
+  const approvedUsd = (input.approvedPlan ?? []).reduce((a, c) => a + c.estimateUsd, 0);
+  const capUsd = Math.max(0, input.budgetUsd) + approvedUsd;
+
+  const allowed = new AllowedNumbers();
+  allowed.addText(input.message);
+
+  const stateText = () => serializeState(input.trip, state, { capUsd: input.budgetUsd });
+  const history = summarizeHistory(input.history);
+  const messages: ChatMessage[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    {
+      role: "user",
+      content:
+        `Hoy es ${input.today}.\n` +
+        (history ? `Conversación reciente:\n${history}\n\n` : "") +
+        `Estado de la cotización (JSON):\n${stateText()}\n\nPedido de la vendedora:\n${input.message}`,
+    },
+  ];
+  allowed.addValue(JSON.parse(stateText()));
+
+  const ctxFor = (): ToolContext => ({
+    state,
+    trip: input.trip,
+    api: deps.api,
+    today: input.today,
+    now: now().toISOString(),
+    newId,
+    signal,
+  });
+
+  const accountingNow = (): AgentTurnAccounting => ({
+    budgetUsd: input.budgetUsd,
+    providerUsd: round4(providerUsd),
+    totalUsd: round4(llmUsd + providerUsd),
+    iterations,
+    tools: toolLog,
+    guard,
+    ...(blockedPlan ? { blockedPlanUsd: blockedPlan.estimateUsd } : {}),
+    pending: pending.length,
+    asked: ask !== null,
+  });
+
+  const finish = (text: string, source: AgentTurnResult["source"], stoppedBy: AgentTurnResult["stoppedBy"]): AgentTurnResult => {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener("abort", onAbort);
+    // Lo que se mostró queda registrado: "la segunda opción anterior" se resuelve por id.
+    if (source === "ai") {
+      const cited = rowsOf(state)
+        .map((r) => r.id)
+        .filter((id) => text.includes(id))
+        .sort((a, b) => text.indexOf(a) - text.indexOf(b))
+        .slice(0, 10);
+      if (cited.length) {
+        state = searchStateReducer(state, {
+          type: "ADD_DECISION",
+          decision: { id: newId("d"), at: now().toISOString(), by: "agent", text: `Mostré, en este orden: ${cited.join(", ")}`, itineraryIds: cited },
+        });
+      }
+    }
+    for (const chunk of text.match(/[\s\S]{1,48}(\s|$)/g) ?? [text]) emit({ type: "text", delta: chunk });
+    return {
+      text,
+      source,
+      state,
+      pending,
+      ask,
+      blockedPlan,
+      spent: { llmUsd: round4(llmUsd), providerUsd: round4(providerUsd), totalUsd: round4(llmUsd + providerUsd) },
+      accounting: accountingNow(),
+      toolCalls,
+      llmCalls,
+      toolCallErrors,
+      stoppedBy,
+    };
+  };
+
+  const checkAbort = () => {
+    if (userAborted()) {
+      clearTimeout(timer);
+      throw new AgentAbortedError(accountingNow());
+    }
+  };
+
+  /** Corre UNA tool call (ya aprobada por la política de gasto) y devuelve el contenido para el modelo. */
+  const execute = async (call: ToolCall, args: unknown): Promise<string> => {
+    if (call.name === SET_MARKUP) {
+      const parsed = setMarkupInput.safeParse(args);
+      if (!parsed.success) {
+        toolCallErrors++;
+        toolCalls.push({ name: call.name, args, ok: false, error: "invalid_args" });
+        return JSON.stringify({ ok: false, error: { code: "invalid_args", message: parsed.error.issues.map((i) => i.message).join("; ") } });
+      }
+      const before = input.markupPercent;
+      const diff = [`Markup: ${before !== undefined ? `${before}%` : "actual"} → ${parsed.data.percent}%`];
+      const change: PendingChange = { title: "Cambiar el markup", detail: diff.join(" · "), action: { kind: "set_markup", percent: parsed.data.percent, diff } };
+      pending.push(change);
+      emit({ type: "pending", change });
+      const output = { pending: true, diff, note: "Queda pendiente: la vendedora lo confirma. No se manda nada al cliente." };
+      toolCalls.push({ name: call.name, args, ok: true, output });
+      allowed.addValue(output);
+      return JSON.stringify({ ok: true, output });
+    }
+
+    const tool = getTool(call.name);
+    const estimateUsd = tool?.cost.kind === "paid" ? estimateOf(call.name, args) : 0;
+    emit({ type: "tool_start", id: call.id, tool: call.name, args, estimateUsd });
+    checkAbort();
+    const started = Date.now();
+    const outcome = await runTool(call.name, args, ctxFor());
+    const ms = Date.now() - started;
+    state = outcome.state;
+    providerUsd += outcome.spentUsd;
+    if (!outcome.ok && (outcome.error.code === "unknown_tool" || outcome.error.code === "invalid_args")) toolCallErrors++;
+    emit({
+      type: "tool_end",
+      id: call.id,
+      tool: call.name,
+      ok: outcome.ok,
+      costUsd: round4(outcome.spentUsd),
+      ms,
+      ...(outcome.ok ? {} : { error: outcome.error.message }),
+    });
+    toolLog.push({ name: call.name, ok: outcome.ok, costUsd: round4(outcome.spentUsd), ms, ...(outcome.ok ? {} : { error: outcome.error.code }) });
+    toolCalls.push({ name: call.name, args, ok: outcome.ok, ...(outcome.ok ? { output: outcome.output } : { error: outcome.error.message }) });
+    allowed.addValue(outcome.ok ? outcome.output : outcome.error.message);
+
+    if (outcome.ok && tool?.cost.kind === "quote-mutation") {
+      const o = outcome.output as {
+        proposal?: Extract<ProposalAction, { kind: "apply_intent" }>;
+        diff?: string[];
+        requirements?: { add: never[]; removeIds: string[] };
+        assumptions?: string[];
+        unchanged?: boolean;
+      };
+      if (o.proposal && !o.unchanged) {
+        const change: PendingChange = {
+          title: "Cambiar el pedido",
+          detail: (o.diff ?? []).join(" · "),
+          action: { ...o.proposal, requirements: o.requirements, assumptions: o.assumptions },
+        };
+        pending.push(change);
+        emit({ type: "pending", change });
+      }
+    }
+    return resultContent(outcome);
+  };
+
+  const estimateOf = (name: string, args: unknown): number => {
+    const tool = getTool(name);
+    if (!tool || tool.cost.kind !== "paid") return 0;
+    const p = (tool.input as z.ZodTypeAny).safeParse(args ?? {});
+    return p.success ? tool.cost.estimateUsd(p.data) : 0;
+  };
+
+  try {
+    // 1) Un plan aprobado se ejecuta tal cual, antes de volver a preguntarle al modelo.
+    if (input.approvedPlan?.length) {
+      const calls: ToolCall[] = input.approvedPlan.map((c, i) => ({ id: `approved_${i}`, name: c.tool, arguments: JSON.stringify(c.args) }));
+      messages.push({ role: "assistant", content: null, tool_calls: calls });
+      for (const [i, c] of calls.entries()) {
+        const content = await execute(c, input.approvedPlan[i].args);
+        messages.push({ role: "tool", tool_call_id: c.id, name: c.name, content });
+        checkAbort();
+      }
+      messages.push({ role: "user", content: "La vendedora aprobó y se corrió el plan de arriba. Analizá los resultados y respondé." });
+    }
+
+    let retriedGuard = false;
+    for (;;) {
+      checkAbort();
+      if (timedOut) return finish(fallbackText({ toolCalls, stoppedBy: "timeout" }), "fallback", "timeout");
+      const lastStep = iterations >= maxIterations - 1;
+      let res;
+      try {
+        llmCalls++;
+        res = await deps.model({ messages, tools: agentToolSpecs(), signal, toolChoice: lastStep || retriedGuard ? "none" : "auto" });
+        deps.onLlm?.(res.usage);
+        llmUsd += res.usage.costUsd ?? 0;
+      } catch (err) {
+        deps.onLlm?.(null, err);
+        checkAbort();
+        if (timedOut) return finish(fallbackText({ toolCalls, stoppedBy: "timeout" }), "fallback", "timeout");
+        return finish(fallbackText({ toolCalls, stoppedBy: "llm_error" }), "fallback", "llm_error");
+      }
+      iterations++;
+      checkAbort();
+
+      // El modelo planifica: tool calls.
+      if (res.toolCalls.length && !retriedGuard) {
+        const parsed = res.toolCalls.map((c) => ({ call: c, args: parseArgs(c.arguments) }));
+
+        // ask_user corta el turno: una sola pregunta, con opciones.
+        const askCall = parsed.find((p) => p.call.name === ASK_USER);
+        if (askCall) {
+          const a = askCall.args.ok ? askUserInput.safeParse(askCall.args.value) : null;
+          if (a?.success) {
+            ask = { question: a.data.question, options: a.data.options };
+            toolCalls.push({ name: ASK_USER, args: a.data, ok: true });
+            emit({ type: "ask", ...ask });
+            return finish(a.data.question, "ai", "ask");
+          }
+          toolCallErrors++;
+        }
+
+        // Política de gasto: el lote de llamadas pagas entra entero en el tope, o no corre.
+        const planned: PlannedCall[] = parsed
+          .filter((p) => p.args.ok && getTool(p.call.name)?.cost.kind === "paid")
+          .map((p) => ({ tool: p.call.name, args: (p.args as { value: Record<string, unknown> }).value, estimateUsd: estimateOf(p.call.name, (p.args as { value: unknown }).value) }));
+        const estimateUsd = round4(planned.reduce((a, c) => a + c.estimateUsd, 0));
+        const spentUsd = llmUsd + providerUsd;
+        const over = planned.length > 0 && spentUsd + estimateUsd > capUsd + EPS;
+        emit({ type: "plan", calls: planned, estimateUsd, budgetUsd: input.budgetUsd, spentUsd: round4(spentUsd), needsConfirmation: over });
+        if (over) {
+          blockedPlan = { calls: planned, estimateUsd };
+          const change: PendingChange = {
+            title: `Correr ${planned.length === 1 ? "la búsqueda" : `${planned.length} búsquedas`} (${usdCents(estimateUsd)})`,
+            detail: planned.map((c) => c.tool).join(" · "),
+            action: { kind: "agent_plan", request: input.message, calls: planned, estimateUsd, capUsd: input.budgetUsd },
+          };
+          pending.push(change);
+          emit({ type: "pending", change });
+          return finish(blockedText(estimateUsd, input.budgetUsd, round4(spentUsd), planned.length), "ai", "budget");
+        }
+
+        messages.push({ role: "assistant", content: res.content, tool_calls: res.toolCalls });
+        for (const p of parsed) {
+          let content: string;
+          if (!p.args.ok) {
+            toolCallErrors++;
+            toolCalls.push({ name: p.call.name, args: p.call.arguments, ok: false, error: "invalid_json" });
+            content = JSON.stringify({ ok: false, error: { code: "invalid_args", message: "Los argumentos no son JSON válido." } });
+          } else if (p.call.name === ASK_USER) {
+            content = JSON.stringify({ ok: false, error: { code: "invalid_args", message: "ask_user necesita question y 2 a 4 options." } });
+          } else {
+            content = await execute(p.call, p.args.value);
+          }
+          messages.push({ role: "tool", tool_call_id: p.call.id, name: p.call.name, content });
+          checkAbort();
+          if (timedOut) return finish(fallbackText({ toolCalls, stoppedBy: "timeout" }), "fallback", "timeout");
+        }
+        if (iterations >= maxIterations) return finish(fallbackText({ toolCalls, stoppedBy: "max_iterations" }), "fallback", "max_iterations");
+        continue;
+      }
+
+      // Respuesta final: guarda numérica (un reintento, después fallback).
+      const text = (res.content ?? "").trim();
+      if (!text) return finish(fallbackText({ toolCalls, stoppedBy: "answer" }), "fallback", "answer");
+      const verdict = checkNumbers(text, allowed.seal());
+      if (verdict.ok) {
+        guard = retriedGuard ? "retry" : "ok";
+        return finish(text, "ai", "answer");
+      }
+      if (retriedGuard) {
+        guard = "fallback";
+        return finish(fallbackText({ toolCalls, stoppedBy: "answer" }), "fallback", "answer");
+      }
+      retriedGuard = true;
+      messages.push({ role: "assistant", content: text });
+      messages.push({
+        role: "user",
+        content:
+          `Revisión automática: tu respuesta tiene números que no salen de los resultados de las herramientas ni del estado: ${verdict.unsupported.join(", ")}. ` +
+          "Reescribila usando SOLO números que aparezcan tal cual en esos resultados (o sacalos). No llames herramientas.",
+      });
+    }
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener("abort", onAbort);
+  }
+}

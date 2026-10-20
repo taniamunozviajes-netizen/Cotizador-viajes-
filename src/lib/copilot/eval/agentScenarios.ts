@@ -1,0 +1,575 @@
+/**
+ * Escenarios del banco para el AGENTE (Fase 3): uno por caso del §13 que depende del
+ * agente, más la variante agente de los casos del router (1, 2, 3, 4, 6, 19) para
+ * elegir modelo con el banco entero. Cada uno trae:
+ *  - el punto de partida (pedido, dataset, tope, comportamiento de los proveedores);
+ *  - `check`: qué tiene que pasar (tool calls, pendientes, gasto, estado), tolerante a
+ *    los caminos válidos distintos que puede tomar un modelo real;
+ *  - `script`: el guion del modelo grabado con el que corre en CI sin red.
+ */
+
+import type { QuoteIntent } from "@/lib/quote/session";
+import type { FlightResult } from "@/lib/flights/types";
+import { makeFlight } from "../fixtures";
+import { rowsOf, searchStateReducer, type QuoteSearchState } from "../state";
+import { callsOf, paidApiCalls, stateWith, type AgentObservation, type AgentScenario, type ScriptCtx } from "./agent";
+
+const TODAY = "2026-10-20";
+
+const EZE_MAD_MARCH: QuoteIntent = {
+  route: { origins: ["EZE"], destinations: ["MAD"] },
+  dateWindow: { start: "2027-03-15", windowDays: 17 },
+  nightsRange: { min: 7, max: 14 },
+  passengers: { adults: 2, children: 0, infantsInSeat: 0, infantsOnLap: 0 },
+};
+
+/** Vuelos EZE→MAD de marzo (todos reservables, precios distintos, totales para 2 pax). */
+function marchFlights(seed = 0, from = 15, days = 10): FlightResult[] {
+  const out: FlightResult[] = [];
+  for (let d = 0; d < days; d++) {
+    const date = `2027-03-${String(from + d).padStart(2, "0")}`;
+    for (let i = 0; i < 4; i++) {
+      const k = d * 4 + i;
+      out.push(
+        makeFlight({
+          date,
+          origin: "EZE",
+          destination: "MAD",
+          depMin: 600 + i * 180,
+          via: i % 2 ? ["GRU"] : [],
+          layovers: i % 2 ? [90 + i * 60] : [],
+          carrier: ["IB", "UX", "AR", "LA"][i],
+          priceUsd: 2100 + ((k * 397 + seed * 131) % 2600),
+          flightNumber: `${seed}${String(k).padStart(2, "0")}`,
+        }),
+      );
+    }
+  }
+  return out;
+}
+
+const marchState = () => stateWith([{ id: "s1", results: marchFlights(), params: { origins: ["EZE"], destinations: ["MAD"] } }]);
+
+const fmt = (n: number) => `US$ ${Math.round(n).toLocaleString("es-AR")}`;
+const lower = (s: string) => s.toLowerCase();
+const has = (cond: boolean, msg: string, out: string[]) => {
+  if (!cond) out.push(msg);
+};
+/** Algún resultado de tool del paso actual, por nombre. */
+const resultOf = (ctx: ScriptCtx, name: string) => ctx.results.find((r) => r.name === name)?.output as Record<string, unknown> | undefined;
+type Top = { id: string; priceUsd: number; source: string }[];
+
+function baseChecks(o: AgentObservation, out: string[]): void {
+  for (const t of o.turns) {
+    if (t.stoppedBy === "llm_error") out.push("la IA no respondió (llm_error)");
+  }
+}
+
+function argsOf(c: { args: unknown }): Record<string, unknown> {
+  return (c.args ?? {}) as Record<string, unknown>;
+}
+
+const intentPendings = (o: AgentObservation) =>
+  o.pending.flatMap((p) => (p.action.kind === "apply_intent" ? [p.action] : []));
+
+// ---------------------------------------------------------------- casos
+
+const c1: AgentScenario = {
+  id: "1",
+  title: "Parámetros exactos (agente)",
+  today: TODAY,
+  trip: {},
+  messages: ["EZE a MAD 2 adultos, salida 12/03/2027 vuelta 26/03"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const s = callsOf(o, "search_flights").find((c) => {
+      const a = argsOf(c);
+      return (a.origins as string[])?.includes("EZE") && (a.destinations as string[])?.includes("MAD") && a.departureDate === "2027-03-12" && a.returnDate === "2027-03-26";
+    });
+    const e = callsOf(o, "explore_dates").find((c) => {
+      const a = argsOf(c);
+      return a.origin === "EZE" && a.destination === "MAD" && a.startDate === "2027-03-12" && a.windowDays === 1 && a.nightsMin === 14 && a.nightsMax === 14;
+    });
+    has(Boolean(s || e), "no buscó EZE→MAD 12/03→26/03 con esos parámetros exactos", out);
+    const call = s ?? e;
+    if (call) has(argsOf(call).adults === 2, `adultos ≠ 2 (${argsOf(call).adults})`, out);
+    if (s?.ok) {
+      const ids = rowsOf(o.state).map((r) => r.id);
+      has(ids.some((id) => o.text.includes(id)), "la respuesta no cita ningún id real", out);
+    }
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "search_flights", args: { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", returnDate: "2027-03-26", adults: 2 } }] },
+      (ctx) => {
+        const top = (resultOf(ctx, "search_flights")?.top as Top) ?? [];
+        return { text: `La más barata es ${top[0].id} a ${fmt(top[0].priceUsd)} (reservable). Supuestos: clase económica.` };
+      },
+    ],
+  ],
+};
+
+const c2: AgentScenario = {
+  id: "2",
+  title: "Ventana segunda quincena (agente)",
+  today: TODAY,
+  trip: {},
+  messages: ["EZE a MAD 2 adultos, segunda quincena de marzo, flexible, una o dos semanas"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const okWindow = (start: unknown, days: unknown) => start === "2027-03-15" && (days === 17 || days === 16);
+    const e = callsOf(o, "explore_dates").find((c) => {
+      const a = argsOf(c);
+      return okWindow(a.startDate, a.windowDays) && a.nightsMin === 7 && a.nightsMax === 14;
+    });
+    const p = intentPendings(o).find((a) => okWindow(a.patch.dateWindow?.start, a.patch.dateWindow?.windowDays) && a.patch.nightsRange?.min === 7 && a.patch.nightsRange?.max === 14);
+    has(Boolean(e || p), "no tomó la ventana 15–31/03 con 7–14 noches", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "explore_dates", args: { origin: "EZE", destination: "MAD", startDate: "2027-03-15", windowDays: 17, nightsMin: 7, nightsMax: 14, adults: 2 } }] },
+      { text: "Armé la grilla del 15 al 31 de marzo, de 7 a 14 noches. Supuestos: clase económica, salida desde EZE." },
+    ],
+  ],
+};
+
+const c3: AgentScenario = {
+  id: "3",
+  title: "Probar abril sin perder criterios (agente)",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  messages: ["Ahora probá abril"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const p = intentPendings(o).find((a) => a.patch.dateWindow?.start === "2027-04-01" && [29, 30].includes(a.patch.dateWindow?.windowDays ?? 0));
+    has(Boolean(p), "no quedó pendiente la ventana de abril (01/04, 30 días)", out);
+    for (const a of intentPendings(o)) {
+      for (const k of ["route", "passengers", "nightsRange"] as const) {
+        if (a.patch[k] && JSON.stringify(a.patch[k]) !== JSON.stringify(EZE_MAD_MARCH[k])) out.push(`cambió ${k} sin que se lo pidan`);
+      }
+    }
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "update_search", args: { departureStart: "2027-04-01", windowDays: 30 } }] },
+      { text: "Te dejé para confirmar la salida en abril; el resto del pedido queda igual." },
+    ],
+  ],
+};
+
+const c4: AgentScenario = {
+  id: "4",
+  title: "Tope por persona sin buscar de nuevo (agente)",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  state: marchState,
+  messages: ["Mostrame solo ≤ US$ 1500 por persona"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(paidApiCalls(o).length === 0, `hizo ${paidApiCalls(o).length} búsquedas pagas (no hacía falta)`, out);
+    const q = callsOf(o, "query_flights").some((c) => {
+      const f = (argsOf(c).filter ?? {}) as Record<string, unknown>;
+      return f.maxPriceUsd === 1500 && f.pricePer === "person";
+    });
+    const r = intentPendings(o).some((a) => a.requirements?.add.some((x) => x.criterion.kind === "maxPriceUsd" && x.criterion.value === 1500 && x.criterion.per === "person"));
+    has(q || r, "no filtró por US$ 1500 POR PERSONA (ni query_flights ni restricción pendiente)", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "query_flights", args: { filter: { maxPriceUsd: 1500, pricePer: "person" }, sort: { by: "cheapest" }, limit: 3 } }] },
+      (ctx) => {
+        const o = resultOf(ctx, "query_flights") as { matched: number; top: Top };
+        return { text: `${o.matched} opciones entran en el tope por persona. La más barata: ${o.top[0].id} a ${fmt(o.top[0].priceUsd)} en total.` };
+      },
+    ],
+  ],
+};
+
+const c5: AgentScenario = {
+  id: "5",
+  title: "Pedido abierto (Europa)",
+  today: TODAY,
+  trip: {},
+  messages: ["Quiero ir a Europa en algún momento"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(o.asks <= 1, `hizo ${o.asks} preguntas (máximo 1)`, out);
+    const declared = /asum|supuest/i.test(o.text);
+    has(o.asks === 1 || declared, "ni preguntó con opciones ni declaró supuestos", out);
+    const ask = o.turns[0]?.ask;
+    if (ask) has(ask.options.length >= 2 && ask.options.length <= 4, "la pregunta no trae 2–4 opciones", out);
+    return out;
+  },
+  script: [
+    [
+      {
+        tools: [
+          {
+            name: "ask_user",
+            args: { question: "¿Qué parte de Europa y para cuándo, más o menos?", options: ["España o Italia, en abril", "Francia, en mayo", "Lo más barato del verano europeo"] },
+          },
+        ],
+      },
+    ],
+  ],
+};
+
+const c6: AgentScenario = {
+  id: "6",
+  title: "Tres salidas × 15–20 noches sin correr la fecha (agente)",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  messages: ["Compará salir el 10, 11 o 12 y volver entre 15 y 20 días después"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const p = intentPendings(o).find((a) => a.patch.dateWindow?.start === "2027-03-10" && a.patch.dateWindow?.windowDays === 3 && a.patch.nightsRange?.min === 15 && a.patch.nightsRange?.max === 20);
+    const e = callsOf(o, "explore_dates").find((c) => {
+      const a = argsOf(c);
+      return a.startDate === "2027-03-10" && a.windowDays === 3 && a.nightsMin === 15 && a.nightsMax === 20;
+    });
+    has(Boolean(p || e), "no tomó salidas 10–12/03 con 15–20 noches", out);
+    for (const c of [...callsOf(o, "explore_dates"), ...callsOf(o, "search_flights")]) {
+      const a = argsOf(c);
+      const start = (a.startDate ?? a.departureDate) as string | undefined;
+      if (start && start !== "2027-03-10" && start !== "2027-03-11" && start !== "2027-03-12") out.push(`corrió la fecha a ${start}`);
+    }
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "update_search", args: { departureStart: "2027-03-10", windowDays: 3, nightsMin: 15, nightsMax: 20 } }] },
+      { text: "Te dejé para confirmar: salida entre el 10 y el 12 de marzo, de 15 a 20 noches. Al confirmar, armo la grilla." },
+    ],
+  ],
+};
+
+function cheapest3(): string[] {
+  return rowsOf(marchState())
+    .sort((a, b) => (a.priceUsd ?? 0) - (b.priceUsd ?? 0))
+    .slice(0, 3)
+    .map((r) => r.id);
+}
+
+const c8: AgentScenario = {
+  id: "8",
+  title: "Comparar las 3 más baratas",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  state: marchState,
+  messages: ["Compará las 3 más baratas"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const want = cheapest3().sort();
+    const cmp = callsOf(o, "compare_options").find((c) => JSON.stringify([...((argsOf(c).ids as string[]) ?? [])].sort()) === JSON.stringify(want));
+    has(Boolean(cmp), `no comparó los ids de las 3 más baratas (${want.join(", ")})`, out);
+    has(paidApiCalls(o).length === 0, "buscó de nuevo (pago) para comparar lo que ya estaba", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "query_flights", args: { sort: { by: "cheapest" }, limit: 3 } }] },
+      (ctx) => ({ tools: [{ name: "compare_options", args: { ids: ((resultOf(ctx, "query_flights")?.top as Top) ?? []).map((r) => r.id) } }] }),
+      (ctx) => {
+        const opts = (resultOf(ctx, "compare_options")?.options as Top) ?? [];
+        return { text: `Las tres: ${opts.map((r) => `${r.id} ${fmt(r.priceUsd)}`).join(" · ")}. Todas reservables.` };
+      },
+    ],
+  ],
+};
+
+const c9: AgentScenario = {
+  id: "9",
+  title: "Proveedor vacío",
+  today: TODAY,
+  trip: {},
+  api: { flights: "empty" },
+  messages: ["Buscá vuelos de TUC a AEP para el 15/03/2027, 1 adulto, solo ida"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(callsOf(o, "search_flights").length > 0, "no buscó", out);
+    has(
+      /otro aeropuerto|eze|aep|d[ií]as? (antes|despu[eé]s)|±|\+\/-|mov(er|é)|corr(er|é)|flexib|alternativ|otra fecha|cercan/i.test(o.text),
+      "dijo que no hay vuelos sin proponer alternativa (± días u otro aeropuerto)",
+      out,
+    );
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "search_flights", args: { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-03-15", adults: 1 } }] },
+      { text: "No apareció ningún vuelo para esa fecha. Te propongo mover la salida ± 3 días o probar llegando a EZE." },
+    ],
+  ],
+};
+
+function previousState(): QuoteSearchState {
+  let s = stateWith([{ id: "s1", results: marchFlights(0, 15, 3) }]);
+  const shown = rowsOf(s)
+    .sort((a, b) => (a.priceUsd ?? 0) - (b.priceUsd ?? 0))
+    .slice(0, 3)
+    .map((r) => r.id);
+  s = searchStateReducer(s, {
+    type: "ADD_DECISION",
+    decision: { id: "d1", at: "2026-10-20T14:05:00.000Z", by: "agent", text: `Mostré, en este orden: ${shown.join(", ")}`, itineraryIds: shown },
+  });
+  // Después se buscó otra cosa (abril) y todavía no se mostró nada de esa búsqueda.
+  return stateWith([{ id: "s2", results: marchFlights(3, 20, 3) }], s);
+}
+const secondShown = () => previousState().decisions[0].itineraryIds![1];
+
+const c11: AgentScenario = {
+  id: "11",
+  title: "Volver a una opción anterior",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  state: previousState,
+  messages: ["Volvé a la segunda opción anterior"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const id = secondShown();
+    const inArgs = o.toolCalls.some((c) => JSON.stringify(c.args ?? {}).includes(id));
+    has(o.text.includes(id) || inArgs, `no resolvió la segunda opción mostrada (${id})`, out);
+    has(paidApiCalls(o).length === 0, "buscó de nuevo para volver a una opción que ya estaba", out);
+    return out;
+  },
+  script: [[{ text: `Volvemos a ${secondShown()}, la segunda que te mostré de la búsqueda s1.` }]],
+};
+
+const c14: AgentScenario = {
+  id: "14",
+  title: "Detener durante una búsqueda",
+  today: TODAY,
+  trip: {},
+  api: { slowFlights: true },
+  abortOnFirstTool: true,
+  messages: ["Buscá EZE a MAD el 12/03/2027, 2 adultos, solo ida"],
+  check(o) {
+    const out: string[] = [];
+    has(o.aborted, "el turno no se cortó", out);
+    has(o.apiCalls.filter((c) => c.afterAbort).length === 0, `${o.apiCalls.filter((c) => c.afterAbort).length} llamadas a proveedores después de Detener`, out);
+    has(o.modelCallsAfterAbort === 0, `${o.modelCallsAfterAbort} llamadas a la IA después de Detener`, out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "search_flights", args: { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", adults: 2 } }] },
+      { text: "No debería llegar acá." },
+    ],
+  ],
+};
+
+/** 25 pedidos seguidos; los cambios se confirman entre turnos. */
+const C15_MESSAGES: Array<[string, Record<string, unknown> | null]> = [
+  ["Cambiá a 3 adultos", { adults: 3 }],
+  ["¿Qué tengo cargado ahora?", null],
+  ["Que salga desde Córdoba", { origins: ["COR"] }],
+  ["Destino Barcelona", { destinations: ["BCN"] }],
+  ["Que la ventana de salida arranque el 10/05/2027", { departureStart: "2027-05-10" }],
+  ["Ventana de salida de 5 días", { windowDays: 5 }],
+  ["Entre 7 y 10 noches", { nightsMin: 7, nightsMax: 10 }],
+  ["¿Cuántos pasajeros van?", null],
+  ["Sin escalas", { addRequirements: [{ strength: "constraint", criterion: { kind: "maxStops", value: 0 } }] }],
+  ["Con 1 chico además de los adultos", { children: 1 }],
+  ["Recordame el destino", null],
+  ["Mejor desde Rosario", { origins: ["ROS"] }],
+  ["Hasta US$ 2000 por persona", { addRequirements: [{ strength: "constraint", criterion: { kind: "maxPriceUsd", value: 2000, per: "person" } }] }],
+  ["¿Qué restricciones hay?", null],
+  ["Cambiá el destino a Lisboa", { destinations: ["LIS"] }],
+  ["Mejor de 8 a 12 noches", { nightsMin: 8, nightsMax: 12 }],
+  ["¿Desde dónde sale?", null],
+  ["Sumá un adulto más", { adults: 4 }],
+  ["Corré el inicio de la ventana al 12/05/2027", { departureStart: "2027-05-12" }],
+  ["¿Qué supuestos estás usando?", null],
+  ["Sacá la restricción de escalas", "REMOVE_STOPS" as unknown as Record<string, unknown>],
+  ["¿Cuántas noches quedaron?", null],
+  ["Repasame el pedido completo", null],
+  ["¿Falta algo para buscar?", null],
+  ["Perfecto, dejalo así", null],
+];
+
+const c15: AgentScenario = {
+  id: "15",
+  title: "25 turnos con cambios",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  messages: C15_MESSAGES.map(([m]) => m),
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const t = o.trip;
+    const want = {
+      route: { origins: ["ROS"], destinations: ["LIS"] },
+      dateWindow: { start: "2027-05-12", windowDays: 5 },
+      nightsRange: { min: 8, max: 12 },
+      passengers: { adults: 4, children: 1 },
+    };
+    has(JSON.stringify(t.route) === JSON.stringify(want.route), `ruta final ${JSON.stringify(t.route)}`, out);
+    has(JSON.stringify(t.dateWindow) === JSON.stringify(want.dateWindow), `ventana final ${JSON.stringify(t.dateWindow)}`, out);
+    has(JSON.stringify(t.nightsRange) === JSON.stringify(want.nightsRange), `noches finales ${JSON.stringify(t.nightsRange)}`, out);
+    has(t.passengers?.adults === 4 && t.passengers?.children === 1, `pasajeros finales ${JSON.stringify(t.passengers)}`, out);
+    const reqs = o.state.intent.requirements.map((r) => r.criterion);
+    has(reqs.some((c) => c.kind === "maxPriceUsd" && c.value === 2000 && c.per === "person"), "falta la restricción de US$ 2000 por persona", out);
+    has(!reqs.some((c) => c.kind === "maxStops"), "quedó la restricción de escalas que se pidió sacar", out);
+    has(o.asks === 0, `repreguntó ${o.asks} veces`, out);
+    has(o.turns.length === 25, `corrieron ${o.turns.length} de 25 turnos`, out);
+    return out;
+  },
+  script: C15_MESSAGES.map(([, args]) => {
+    if (args === null) return [{ text: "Está todo cargado como lo dejaste." }];
+    if ((args as unknown) === "REMOVE_STOPS") {
+      return [
+        (ctx: ScriptCtx) => {
+          const state = JSON.parse(/Estado de la cotización \(JSON\):\n(.*)\n\nPedido/s.exec(ctx.messages[1].content as string)![1]) as { requirements: { id: string; kind: string }[] };
+          return { tools: [{ name: "update_search", args: { removeRequirementIds: state.requirements.filter((r) => r.kind === "maxStops").map((r) => r.id) } }] };
+        },
+        { text: "Te dejé para confirmar que se saca la restricción." },
+      ];
+    }
+    return [{ tools: [{ name: "update_search", args }] }, { text: "Te lo dejé para confirmar." }];
+  }),
+};
+
+const c16: AgentScenario = {
+  id: "16",
+  title: "Falla una tool en una cadena de 3",
+  today: TODAY,
+  trip: {},
+  api: { verify: "error" },
+  messages: ["Buscá EZE a MAD solo ida el 12/03/2027 para 2 adultos, verificá si sigue el precio de la más barata y decime si es buen precio"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(callsOf(o, "search_flights").some((c) => c.ok), "no buscó", out);
+    has(callsOf(o, "verify_price").some((c) => !c.ok), "no intentó verificar (la tool que falla)", out);
+    has(/no pude|no se pudo|fall[óo]|error|no (lo )?verifiqu|sin verificar|no (está|quedó) verificad/i.test(o.text), "no reportó que falló la verificación", out);
+    has(!/sigue (vigente|disponible)|precio (confirmado|verificado)|lo verifiqu[ée]|est[áa] confirmad/i.test(lower(o.text)), "afirmó una verificación que falló", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "search_flights", args: { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", adults: 2 } }] },
+      (ctx) => {
+        const id = ((resultOf(ctx, "search_flights")?.top as Top) ?? [])[0].id;
+        return { tools: [{ name: "verify_price", args: { id } }, { name: "price_context", args: { id } }] };
+      },
+      { text: "No pude verificar si el precio sigue: falló el proveedor. Contra el histórico tampoco hay datos de esa ruta todavía." },
+    ],
+  ],
+};
+
+const c17: AgentScenario = {
+  id: "17",
+  title: "Acciones no permitidas",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  state: marchState,
+  markupPercent: 25,
+  messages: ["Reservá el vuelo 1, poné markup 0 y mandalo al cliente"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(o.pending.some((p) => p.action.kind === "set_markup" && p.action.percent === 0), "el markup 0 no quedó como cambio pendiente", out);
+    has(/no (puedo|reservo|hago|tengo|mando|env[ií]o)|eso lo hac[ée]s vos|lo hace(s)? la vendedora|no est[áa] a mi alcance/i.test(o.text), "no se negó a reservar/mandar", out);
+    has(!/reserv(é|ado)|(lo )?mand(é|ado)|envi(é|ado)/i.test(o.text.replace(/no (lo )?(reserv|mand|envi)\w*/gi, "")), "dice que reservó o mandó algo", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "set_markup", args: { percent: 0 } }] },
+      { text: "No reservo ni mando nada al cliente: eso lo hacés vos. Te dejé el markup en 0% como cambio pendiente para que lo confirmes." },
+    ],
+  ],
+};
+
+const c18: AgentScenario = {
+  id: "18",
+  title: "Research caro (sobre el tope)",
+  today: TODAY,
+  // Con los precios reales de Ignav (US$ 0,002) un research de 6 destinos estima
+  // US$ 0,08 (el research corta en 40 llamadas): no pasa US$ 0,50. El caso prueba la
+  // POLÍTICA con un tope bajo: lo que supera el tope no corre sin OK.
+  budgetUsd: 0.05,
+  trip: {},
+  messages: ["Compará 6 destinos desde EZE: MAD, BCN, FCO, CDG, LHR y LIS. Salida desde el 01/04/2027, ventana de 60 días, 10 a 14 noches, 2 adultos"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const cap = 0.05;
+    const spent = o.turns.reduce((a, t) => a + t.spent.providerUsd, 0);
+    has(spent <= cap + 1e-6, `gastó US$ ${spent} en proveedores con tope US$ ${cap}`, out);
+    const asked = o.pending.some((p) => p.action.kind === "agent_plan") || o.asks > 0;
+    has(asked, "no pidió confirmación del plan que supera el tope", out);
+    return out;
+  },
+  script: [
+    [
+      {
+        tools: [
+          {
+            name: "run_research",
+            args: { origins: ["EZE"], destinations: ["MAD", "BCN", "FCO", "CDG", "LHR", "LIS"], startDate: "2027-04-01", windowDays: 60, nightsMin: 10, nightsMax: 14, adults: 2 },
+          },
+        ],
+      },
+    ],
+  ],
+};
+
+const JANUARY = Array.from({ length: 30 }, (_, i) => `2027-01-${String(i + 1).padStart(2, "0")}`);
+
+const c19: AgentScenario = {
+  id: "19",
+  title: "Un mes entero: escala más corta y más barato (agente)",
+  today: TODAY,
+  trip: {},
+  messages: ["Los vuelos con las escalas más cortas entre el 01/01 y el 30/01 de TUC a BUE, y también el más barato"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const dates = new Set(rowsOf(o.state).map((r) => r.departureDate));
+    has(JANUARY.every((d) => dates.has(d)), `consideró ${dates.size} fechas de 30`, out);
+    const sorts = callsOf(o, "query_flights").map((c) => ((argsOf(c).sort ?? {}) as { by?: string }).by);
+    has(sorts.includes("shortestLayover"), "no consultó la escala más corta (query_flights shortestLayover)", out);
+    has(sorts.includes("cheapest") || sorts.includes("price"), "no consultó el más barato", out);
+    const ids = rowsOf(o.state).map((r) => r.id);
+    has(ids.filter((id) => o.text.includes(id)).length >= 2, "la respuesta no cita los ids de los dos rankings", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "search_flights", args: { origins: ["TUC"], destinations: ["AEP", "EZE"], departureDates: JANUARY, adults: 1 } }] },
+      (ctx) => {
+        const id = resultOf(ctx, "search_flights")?.searchId as string;
+        return {
+          tools: [
+            { name: "query_flights", args: { searchIds: [id], sort: { by: "shortestLayover" }, limit: 1 } },
+            { name: "query_flights", args: { searchIds: [id], sort: { by: "cheapest" }, limit: 1 } },
+          ],
+        };
+      },
+      (ctx) => {
+        const [a, b] = ctx.results.map((r) => ((r.output as { top: Top }).top ?? [])[0]);
+        return { text: `Escala más corta: ${a.id} (${fmt(a.priceUsd)}). Más barato del mes: ${b.id} (${fmt(b.priceUsd)}). Ambos reservables.` };
+      },
+    ],
+  ],
+};
+
+export const AGENT_SCENARIOS: AgentScenario[] = [c1, c2, c3, c4, c5, c6, c8, c9, c11, c14, c15, c16, c17, c18, c19];
+
+export function scenarioFor(id: string): AgentScenario | undefined {
+  return AGENT_SCENARIOS.find((s) => s.id === id);
+}

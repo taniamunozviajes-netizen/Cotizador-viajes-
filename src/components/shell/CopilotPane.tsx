@@ -10,6 +10,7 @@ import type { SearchController } from "@/app/useSearchController";
 import type { PaneLayout } from "@/lib/ui/layout";
 import type { ThreadEntry } from "@/lib/copilot/thread";
 import { AUTONOMY_LEVELS, offerQuestions, offerTag, parseAutonomy } from "@/lib/copilot/autonomy";
+import { BUDGET_OPTIONS, budgetLabel } from "@/lib/copilot/agent/client";
 import { spring } from "@/lib/ui/motion";
 import { intentTokens } from "./TopBar";
 
@@ -64,7 +65,7 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
             <span className="cp-proposal-title">{e.title}</span>
             {e.status !== "pending" && <span className="cp-proposal-state">{e.status === "applied" ? "aplicada" : "descartada"}</span>}
           </div>
-          {e.action.kind === "apply_intent" && e.action.diff.length > 0 ? (
+          {(e.action.kind === "apply_intent" || e.action.kind === "set_markup") && e.action.diff.length > 0 ? (
             <ul className="cp-proposal-diff" aria-label="Cambios propuestos">
               {e.action.diff.map((d) => (
                 <li key={d}>{d}</li>
@@ -162,19 +163,35 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
               Copiloto
             </span>
             <span className="ws-grow" />
-            <select
-              className="cp-autonomy"
-              value={c.autonomy}
-              onChange={(e) => c.setAutonomy(parseAutonomy(e.target.value))}
-              aria-label="Autonomía del copiloto"
-              title={`Autonomía · ${AUTONOMY_LEVELS.find((l) => l.id === c.autonomy)?.hint ?? ""}`}
-            >
-              {AUTONOMY_LEVELS.map((l) => (
-                <option key={l.id} value={l.id} title={l.hint}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
+            {c.agentEnabled ? (
+              <select
+                className="cp-autonomy"
+                value={String(c.copilotBudget)}
+                onChange={(e) => c.setCopilotBudget(Number(e.target.value))}
+                aria-label="Tope de gasto por pedido"
+                title="Tope por pedido (IA + búsquedas). Lo que lo supere queda para confirmar."
+              >
+                {[...new Set([...BUDGET_OPTIONS, c.copilotBudget])].sort((a, b) => a - b).map((v) => (
+                  <option key={v} value={String(v)}>
+                    {budgetLabel(v)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                className="cp-autonomy"
+                value={c.autonomy}
+                onChange={(e) => c.setAutonomy(parseAutonomy(e.target.value))}
+                aria-label="Autonomía del copiloto"
+                title={`Autonomía · ${AUTONOMY_LEVELS.find((l) => l.id === c.autonomy)?.hint ?? ""}`}
+              >
+                {AUTONOMY_LEVELS.map((l) => (
+                  <option key={l.id} value={l.id} title={l.hint}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            )}
             {(c.busy || c.copilotBusy || c.researchChatBusy) && (
               <button type="button" className="ws-stop cp-stop" onClick={() => c.cancel()}>
                 <IconStop size={13} />
@@ -279,7 +296,17 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
           </div>
 
           {/* Qué se le puede preguntar AHORA: depende de lo que el vendedor tiene abierto. */}
-          {c.focusedOffer ? (
+          {c.agentQuestion ? (
+            <div className="cp-context" aria-label="Opciones de la pregunta del copiloto">
+              <div className="gi-chips">
+                {c.agentQuestion.options.map((o) => (
+                  <button key={o} type="button" className="gi-chip" disabled={c.copilotBusy} onClick={() => c.answerAgentQuestion(o)}>
+                    {o}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : c.focusedOffer ? (
             <div className="cp-context" aria-label="Preguntas sobre la oferta abierta">
               <span className="cp-context-title">Sobre {offerTag(c.focusedOffer)}</span>
               <div className="gi-chips">

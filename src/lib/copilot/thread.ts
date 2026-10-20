@@ -12,6 +12,7 @@
 import type { QuoteIntent } from "@/lib/quote/session";
 import { refineIntent } from "@/lib/quote/refineIntent";
 import { extractRouteFromCities } from "@/lib/ai/cityIata";
+import type { Requirement } from "./state";
 
 export type WorkspaceTarget = "destinations" | "dates" | "flights" | "hotels";
 
@@ -26,7 +27,30 @@ export type ProposalAction =
    * Aplicar un ajuste del pedido que toca fechas u origen (T1.3): `diff` es lo que se
    * muestra ("Salida: 15/03 → 01/04"), `patch` lo que se aplica al confirmar.
    */
-  | { kind: "apply_intent"; patch: Partial<QuoteIntent>; diff: string[]; needsSearch: boolean };
+  | {
+      kind: "apply_intent";
+      patch: Partial<QuoteIntent>;
+      diff: string[];
+      needsSearch: boolean;
+      /** Requisitos del cliente que el agente propone sumar o quitar (Fase 3). */
+      requirements?: { add: Requirement[]; removeIds: string[] };
+      /** Supuestos que el agente declaró y quedan registrados al confirmar. */
+      assumptions?: string[];
+    }
+  /** Cambiar el markup de la opción activa (tool `set_markup` del agente): siempre se confirma. */
+  | { kind: "set_markup"; percent: number; diff: string[] }
+  /**
+   * Plan del agente que supera el tope por pedido (T3.3): no se ejecutó. Al confirmar,
+   * se vuelve a pedir el turno con estas llamadas aprobadas.
+   */
+  | { kind: "agent_plan"; request: string; calls: PlannedCall[]; estimateUsd: number; capUsd: number };
+
+/** Una llamada paga que el agente quiso hacer y quedó esperando el OK. */
+export interface PlannedCall {
+  tool: string;
+  args: Record<string, unknown>;
+  estimateUsd: number;
+}
 
 interface Base {
   id: string;
@@ -188,6 +212,8 @@ export function entryId(prefix: string, now: string): string {
   return `${prefix}-${Date.parse(now) || Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((d): d is string => typeof d === "string") : []);
+
 /** Lee un hilo persistido sin confiar en él (datos viejos o rotos → vacío). */
 export function sanitizeThread(raw: unknown): CopilotThread | undefined {
   if (!raw || typeof raw !== "object") return undefined;
@@ -216,6 +242,25 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
         const diff = Array.isArray(a.diff) ? a.diff.filter((d): d is string => typeof d === "string") : [];
         const patch = a.patch && typeof a.patch === "object" ? (a.patch as Partial<QuoteIntent>) : {};
         action = { kind: "apply_intent", patch, diff, needsSearch: a.needsSearch === true };
+      } else if (kind === "set_markup") {
+        const a = x.action as { percent?: unknown; diff?: unknown };
+        if (typeof a.percent === "number" && Number.isFinite(a.percent)) {
+          action = { kind: "set_markup", percent: a.percent, diff: strings(a.diff) };
+        }
+      } else if (kind === "agent_plan") {
+        const a = x.action as { request?: unknown; calls?: unknown; estimateUsd?: unknown; capUsd?: unknown };
+        const calls = (Array.isArray(a.calls) ? a.calls : [])
+          .filter((c): c is PlannedCall => !!c && typeof c.tool === "string" && !!c.args && typeof c.args === "object")
+          .map((c) => ({ tool: c.tool, args: c.args, estimateUsd: typeof c.estimateUsd === "number" ? c.estimateUsd : 0 }));
+        if (typeof a.request === "string" && calls.length) {
+          action = {
+            kind: "agent_plan",
+            request: a.request,
+            calls,
+            estimateUsd: typeof a.estimateUsd === "number" ? a.estimateUsd : 0,
+            capUsd: typeof a.capUsd === "number" ? a.capUsd : 0,
+          };
+        }
       }
       if (!action) continue;
       const status = x.status === "applied" || x.status === "dismissed" ? x.status : "dismissed"; // lo pendiente vence

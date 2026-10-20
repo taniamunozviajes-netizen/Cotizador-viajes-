@@ -260,6 +260,8 @@ export type SearchStateAction =
   | { type: "UPSERT_REQUIREMENT"; requirement: Requirement }
   | { type: "REMOVE_REQUIREMENT"; id: string }
   | { type: "ADD_SPEND"; usd: number }
+  /** El estado que devuelve un turno del agente (Fase 3: el orquestador corre en el server). */
+  | { type: "REPLACE"; state: QuoteSearchState }
   | { type: "CLEAR" };
 
 const capTail = <T>(list: T[], max: number) => (list.length > max ? list.slice(list.length - max) : list);
@@ -293,6 +295,8 @@ export function searchStateReducer(s: QuoteSearchState, a: SearchStateAction): Q
       return { ...s, intent: { ...s.intent, requirements: s.intent.requirements.filter((r) => r.id !== a.id) } };
     case "ADD_SPEND":
       return { ...s, budgetSpentUsd: round4(s.budgetSpentUsd + Math.max(0, a.usd)) };
+    case "REPLACE":
+      return sanitizeSearchState(a.state) ?? s;
     case "CLEAR":
       return EMPTY_SEARCH_STATE;
     default:

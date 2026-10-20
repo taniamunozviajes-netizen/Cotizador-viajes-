@@ -306,6 +306,18 @@ export function openRouterConfig() {
   };
 }
 
+/**
+ * Copiloto agente (Fase 3). `COPILOT_AGENT=1` prende el endpoint con tool calling;
+ * apagado (default) queda el router viejo. El tope por pedido sale del panel → env → US$ 0,50.
+ */
+export function copilotConfig() {
+  const s = getSettings();
+  return {
+    agentEnabled: str("COPILOT_AGENT") === "1",
+    budgetUsd: s.copilotBudgetUsd ?? num("COPILOT_BUDGET_USD", 0.5),
+  };
+}
+
 /** Configuración de negocio de la agencia. Override del panel → env → default. */
 export function agencyConfig() {
   const s = getSettings();

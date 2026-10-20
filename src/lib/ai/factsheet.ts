@@ -224,13 +224,13 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
  * preferir fallback correcto antes que arriesgar un número inventado.
  */
 export function validateNumbers(text: string, allowed: Set<number>): boolean {
+  return numbersInText(text).every((n) => allowed.has(n));
+}
+
+/** Los números que `validateNumbers` verifica en un texto (sin ids ni separadores de miles). */
+export function numbersInText(text: string): number[] {
   // Ignora identificadores alfanuméricos como códigos de vuelo o modelos (f1, CM952, A320, B737)
   const textNoIds = text.replace(/\b[A-Za-z]+\d+\b|\b\d+[A-Za-z]+\b/g, "");
   const cleaned = textNoIds.replace(/[.,](?=\d{3}\b)/g, ""); // quita separadores de miles
-  const nums = cleaned.match(/\b\d+\b/g);
-  if (!nums) return true;
-  for (const n of nums) {
-    if (!allowed.has(Number(n))) return false;
-  }
-  return true;
+  return (cleaned.match(/\b\d+\b/g) ?? []).map(Number);
 }

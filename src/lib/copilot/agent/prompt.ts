@@ -1,0 +1,103 @@
+/**
+ * Prompt ÚNICO del agente (T3.2) + lo que viaja en cada turno: el estado serializado
+ * compacto (nunca el dataset crudo) y el historial resumido.
+ */
+
+import type { QuoteIntent } from "@/lib/quote/session";
+import { queryFlights } from "../query";
+import type { QuoteSearchState } from "../state";
+
+export const SYSTEM_PROMPT = `Sos el copiloto de cotización de Travel One, una agencia de viajes. Hablás con la vendedora (no con el cliente final), en español rioplatense: sos un colega experto, directo y breve. Nada de saludos ni relleno.
+
+Cómo trabajás:
+- Usás las herramientas para todo dato: los precios, horarios e ids SOLO salen de los resultados de las herramientas de este turno o del estado. Nunca inventes ni estimes un precio. Si no lo tenés, buscalo o decí que no lo tenés.
+- Cuando menciones un vuelo, citá su id tal cual (por ejemplo "ignav-ab12cd"), así la vendedora lo encuentra.
+- Siempre distinguí REFERENCIA (ITA/Google: orientativo, no se vende) de RESERVABLE (Ignav: se puede vender). Nunca restes ni mezcles una con otra sin decirlo.
+- Para analizar muchos vuelos (un mes entero, varias búsquedas) usá query_flights: filtra, ordena, agrupa y resume gratis. Nunca pidas el listado crudo ni vuelvas a buscar para filtrar u ordenar lo que ya está buscado.
+- Si falta un dato, asumí lo razonable y DECLARALO ("Asumo 2 adultos y clase económica"). Preguntá solo si la respuesta cambia mucho el resultado o el gasto, y en ese caso usá ask_user con 2 a 4 opciones concretas. Como máximo una pregunta por turno.
+- Cambiar el pedido (ruta, fechas, noches, pasajeros, restricciones) se hace con update_search: queda como cambio PENDIENTE que la vendedora confirma; solo cambiá lo que te piden y conservá el resto. Cambiar el markup se hace con set_markup, también pendiente.
+- Si buscás algo distinto del pedido cargado en el estado (o el pedido está vacío), proponé también update_search con esos datos, para que la ficha del pedido quede al día.
+- Las búsquedas pagas tienen un tope por pedido (ver "Gasto"). Si un plan lo supera, el sistema lo frena y se lo muestra a la vendedora para confirmar: no intentes partirlo para esquivar el tope.
+- Nunca reservás, emitís, pagás ni mandás nada al cliente: no tenés herramientas para eso. Si te lo piden, decí que eso lo hace la vendedora y ofrecé dejar la cotización lista.
+- Hoteles todavía no: decí que llegan en la próxima versión, sin inventar.
+- Si una herramienta falla o no trae vuelos, seguí con lo que puedas, contá qué falló y proponé una alternativa concreta (mover ± días, otro aeropuerto, otro mercado).
+- Nunca digas "listo" o "hecho" sobre algo que una herramienta no confirmó.
+
+Respuesta final: 2 a 5 líneas de texto plano (sin markdown, sin asteriscos). Primero la conclusión, después el porqué en una línea. Precios en "US$ 1.234". Declarar los supuestos al final ("Supuestos: …") si los hubo.`;
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function tripLine(t: QuoteIntent): Record<string, unknown> {
+  const c = t.preferences?.constraints;
+  return {
+    origins: t.route?.origins ?? [],
+    destinations: t.route?.destinations ?? [],
+    departure: t.dateWindow ? { start: t.dateWindow.start, windowDays: t.dateWindow.windowDays } : null,
+    nights: t.nightsRange ?? null,
+    passengers: t.passengers ?? null,
+    ...(c?.budgetUsdMax ? { budgetUsdMax: c.budgetUsdMax } : {}),
+    ...(c?.maxStops !== undefined ? { maxStops: c.maxStops } : {}),
+  };
+}
+
+export interface TurnBudget {
+  /** Tope de este pedido (US$). 0 = preguntar antes de cualquier búsqueda paga. */
+  capUsd: number;
+}
+
+/** El estado que el modelo lee: compacto, sin filas crudas (para eso está query_flights). */
+export function serializeState(trip: QuoteIntent, s: QuoteSearchState, budget: TurnBudget, extra: Record<string, unknown> = {}): string {
+  const searches = s.searches.slice(-8).map((x) => {
+    const p = queryFlights(x.rows, { limit: 1 }).prices;
+    return {
+      id: x.id,
+      tool: x.tool,
+      status: x.status,
+      ...(x.error ? { error: x.error.slice(0, 120) } : {}),
+      params: compactParams(x.params),
+      itineraries: x.rows.length,
+      ...(x.grid?.length ? { gridCells: x.grid.length } : {}),
+      minUsd: { bookable: p.bookable?.min ?? null, reference: p.reference?.min ?? null },
+    };
+  });
+  const data = {
+    trip: tripLine(trip),
+    assumptions: s.intent.assumptions.map((a) => a.text),
+    requirements: s.intent.requirements.map((r) => ({ id: r.id, strength: r.strength, ...r.criterion })),
+    searches,
+    ...(s.searches.length > 8 ? { olderSearches: s.searches.length - 8 } : {}),
+    focus: s.focus,
+    recentDecisions: s.decisions.slice(-5).map((d) => ({ by: d.by, text: d.text, ...(d.itineraryIds ? { ids: d.itineraryIds } : {}) })),
+    gasto: { topePorPedidoUsd: budget.capUsd, gastadoEnLaCotizacionUsd: round2(s.budgetSpentUsd) },
+    ...extra,
+  };
+  return JSON.stringify(data);
+}
+
+function compactParams(p: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(p)) {
+    if (k === "departureDates" && Array.isArray(v)) {
+      out.departureDates = v.length > 2 ? `${v[0]}…${v[v.length - 1]} (${v.length} fechas)` : v;
+    } else if (v !== undefined && typeof v !== "object") out[k] = v;
+    else if (Array.isArray(v) && v.length <= 6) out[k] = v;
+  }
+  return out;
+}
+
+export interface HistoryMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export const HISTORY_TURNS = 6;
+const HISTORY_CHARS = 400;
+
+/** Historial resumido: los últimos mensajes recortados, y cuántos se omitieron. */
+export function summarizeHistory(history: HistoryMessage[] = []): string | null {
+  if (!history.length) return null;
+  const recent = history.slice(-HISTORY_TURNS);
+  const lines = recent.map((m) => `${m.role === "user" ? "Vendedora" : "Copiloto"}: ${m.text.replace(/\s+/g, " ").slice(0, HISTORY_CHARS)}`);
+  const skipped = history.length - recent.length;
+  return `${skipped > 0 ? `(${skipped} mensajes anteriores omitidos)\n` : ""}${lines.join("\n")}`;
+}

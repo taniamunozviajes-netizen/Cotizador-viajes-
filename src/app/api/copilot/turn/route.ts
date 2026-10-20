@@ -1,0 +1,118 @@
+/**
+ * POST /api/copilot/turn — un pedido al copiloto agente (Fase 3), por SSE.
+ *
+ * Solo con `COPILOT_AGENT=1` (si no, 404 y la UI sigue con el router viejo). El
+ * cliente manda el pedido, la intención de la cotización, el estado estructurado del
+ * copiloto y el historial reciente; el server corre el loop de tool calling y emite:
+ *
+ *   event: plan        → las llamadas pagas que el modelo quiere hacer, con su costo
+ *   event: tool_start  → arranca una tool
+ *   event: tool_end    → terminó (ok/error, costo, ms)
+ *   event: pending     → un cambio pendiente (diff del pedido, markup, plan sobre el tope)
+ *   event: ask         → una pregunta con opciones
+ *   event: text        → el texto de la respuesta, en partes (ya pasó la guarda numérica)
+ *   event: done        → estado nuevo + gasto + fuente de la respuesta
+ *   event: error       → no se pudo correr el turno
+ *
+ * Cortar la conexión ("Detener") aborta el modelo y los proveedores en vuelo.
+ * Toda la contabilidad (IA + proveedores + tope) queda en `.metrics/ai-turns.jsonl`.
+ */
+
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { copilotConfig } from "@/lib/config";
+import { todayInAgencyTz } from "@/lib/dates";
+import { startAiTurn } from "@/lib/ai/turnLog";
+import { withRequest } from "@/lib/requestContext";
+import { sseResponse } from "@/lib/sse";
+import { EMPTY_SEARCH_STATE, sanitizeSearchState } from "@/lib/copilot/state";
+import { inProcessApi } from "@/lib/copilot/tools/api";
+import { agentModelId, openRouterChatModel } from "@/lib/copilot/agent/model";
+import { AgentAbortedError, runAgentTurn } from "@/lib/copilot/agent/orchestrator";
+import type { QuoteIntent } from "@/lib/quote/session";
+
+const bodySchema = z.object({
+  message: z.string().trim().min(1).max(2000),
+  trip: z.record(z.unknown()).default({}),
+  state: z.unknown().optional(),
+  history: z
+    .array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(4000) }))
+    .max(40)
+    .optional(),
+  markupPercent: z.number().min(0).max(100).optional(),
+  approvedPlan: z
+    .array(z.object({ tool: z.string().min(1).max(40), args: z.record(z.unknown()), estimateUsd: z.number().min(0).max(5) }))
+    .max(10)
+    .optional(),
+});
+
+export const POST = withRequest("copilot/turn", async (req, rc) => {
+  const cfg = copilotConfig();
+  if (!cfg.agentEnabled) {
+    return NextResponse.json({ error: { code: "agent_disabled", message: "El copiloto agente está apagado (COPILOT_AGENT)." } }, { status: 404 });
+  }
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return NextResponse.json({ error: { code: "bad_request", message: "El cuerpo del pedido no es JSON válido." } }, { status: 400 });
+  }
+  const parsed = bodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: { code: "validation_error", message: "Pedido inválido para el copiloto.", details: parsed.error.flatten().fieldErrors } },
+      { status: 422 },
+    );
+  }
+  const body = parsed.data;
+  const state = sanitizeSearchState(body.state) ?? EMPTY_SEARCH_STATE;
+
+  return sseResponse(rc.signal, async (send, signal) => {
+    const turn = startAiTurn(rc.requestId, rc.route, { signal, log: rc.log });
+    try {
+      const result = await runAgentTurn(
+        {
+          message: body.message,
+          trip: body.trip as QuoteIntent,
+          state,
+          history: body.history,
+          budgetUsd: cfg.budgetUsd,
+          markupPercent: body.markupPercent,
+          approvedPlan: body.approvedPlan,
+          today: todayInAgencyTz(),
+        },
+        {
+          model: openRouterChatModel(),
+          api: inProcessApi,
+          signal,
+          emit: (e) => {
+            const { type, ...data } = e;
+            send(type, data);
+          },
+          onLlm: (usage, error) => turn.record(usage, error),
+        },
+      );
+      turn.finish({ outcome: `${result.source}:${result.stoppedBy}`, agent: result.accounting });
+      send("done", {
+        text: result.text,
+        source: result.source,
+        stoppedBy: result.stoppedBy,
+        state: result.state,
+        pending: result.pending,
+        ask: result.ask,
+        spent: result.spent,
+        budgetUsd: cfg.budgetUsd,
+        model: agentModelId(),
+      });
+    } catch (err) {
+      if (err instanceof AgentAbortedError || signal.aborted) {
+        turn.finish({ outcome: "aborted", error: "aborted", agent: err instanceof AgentAbortedError ? err.accounting : undefined });
+        rc.log.info("copilot.turn.cancelled");
+        return;
+      }
+      turn.finish({ error: err });
+      rc.log.error("copilot.turn", { status: "error", error: err });
+      send("error", { error: { code: "agent_error", message: "El copiloto no pudo completar el pedido." } });
+    }
+  });
+});
