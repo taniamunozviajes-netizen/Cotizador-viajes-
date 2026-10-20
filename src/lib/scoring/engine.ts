@@ -7,8 +7,8 @@
  *   2) calcula un SUB-SCORE 0..1 por criterio (1 = mejor) normalizando sobre el
  *      conjunto (min-max), todo en USD;
  *   3) combina con los pesos (Σ pesoᵢ·subScoreᵢ) → score global 0..1;
- *   4) produce 4 rankings NOMBRADOS y reproducibles: Cheapest, Best Value,
- *      Best Schedule y Best Overall (argmax bajo el perfil activo).
+ *   4) produce rankings NOMBRADOS y reproducibles: Cheapest, Best Value,
+ *      Best Schedule, Shortest Layover y Best Overall (argmax bajo el perfil activo).
  *
  * "Best Overall" NO es una opinión de la IA: es el argmax del score. La IA solo lo
  * EXPLICA después. El precio sigue siendo fundamental (peso alto por defecto) y la
@@ -25,6 +25,7 @@ import type {
   ScoreOptions,
   Weights,
 } from "./types";
+import { totalBudgetProfile } from "./budget";
 import {
   DEFAULT_PREMIUM_UPLIFT,
   SCHEDULE_WEIGHTS,
@@ -182,7 +183,9 @@ export function score(
   opts: ScoreOptions = {},
 ): RankingResult {
   const uplift = opts.premiumUplift ?? DEFAULT_PREMIUM_UPLIFT;
-  const considered = candidates.filter((c) => passesConstraints(c, profile));
+  // El presupuesto por persona se compara como total del grupo (el precio lo es).
+  const filterProfile = totalBudgetProfile(profile, opts.payingPax ?? 1);
+  const considered = candidates.filter((c) => passesConstraints(c, filterProfile));
   const filteredOutCount = candidates.length - considered.length;
 
   if (considered.length === 0) {
@@ -192,6 +195,7 @@ export function score(
       cheapestWithBaggage: null,
       bestValue: null,
       bestSchedule: null,
+      shortestLayover: null,
       bestOverall: null,
       consideredCount: 0,
       filteredOutCount,
@@ -230,6 +234,12 @@ export function score(
   const bestOverall = argmaxBy(scored, (x) => x.overall);
   const bestValue = argmaxBy(scored, (x) => weightedOverall(x.subScores, VALUE_WEIGHTS));
   const bestSchedule = argmaxBy(scored, (x) => weightedOverall(x.subScores, SCHEDULE_WEIGHTS));
+  // Escala más corta: la "escala más larga" ascendente (argmax del negativo), y a
+  // igual espera gana el más barato (lo resuelve argmaxBy). Sin dato, no participa.
+  const shortestLayover = argmaxBy(
+    scored.filter((x) => typeof x.candidate.longestLayoverHours === "number"),
+    (x) => -(x.candidate.longestLayoverHours as number),
+  );
 
   return {
     ranked,
@@ -237,6 +247,7 @@ export function score(
     cheapestWithBaggage,
     bestValue,
     bestSchedule,
+    shortestLayover,
     bestOverall,
     consideredCount: considered.length,
     filteredOutCount,

@@ -25,6 +25,7 @@ const candidateSchema = z.object({
   overnight: z.boolean(),
   selfTransfer: z.boolean(),
   confidence: z.enum(["estimated", "confirmed"]).optional(),
+  longestLayoverHours: z.number().min(0).nullable().optional(),
   hotelStars: z.number().nullable().optional(),
   hotelPriceUsd: z.number().nullable().optional(),
 });

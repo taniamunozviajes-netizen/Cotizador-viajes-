@@ -25,6 +25,7 @@ import { applyWeekdayPhrase, parseWeekdayPhrase } from "@/lib/quote/constraints"
 import { z } from "zod";
 import type { LLMCaller } from "./explain";
 import {
+  applyBudgetPer,
   constraintsSchema,
   extractJson,
   heuristicProfile,
@@ -104,7 +105,7 @@ const SYSTEM_PROMPT = [
   '{"route":{"origins":["COR"],"destinations":["MAD"]},"dateWindow":{"start":"2026-10-10","windowDays":6},"nightsRange":{"min":7,"max":10},"passengers":{"adults":2,"children":0,"infantsInSeat":0,"infantsOnLap":0},"weights":{"price":60,"duration":15,"stops":15,"schedule":10,"hotel":0},"constraints":{"maxLayoverHours":null,"budgetUsdMax":5000,"noSelfTransfer":false,"noOvernight":false}}',
   "REGLAS:",
   "- route: proponé el código IATA de aeropuerto de cada ciudad (ej. Madrid→MAD, Córdoba→COR). Si NO estás seguro del código, dejá el array VACÍO (el humano lo completa). Nunca inventes un IATA dudoso.",
-  "- dateWindow.start: primera fecha posible de salida (YYYY-MM-DD). windowDays: cuántos días de salida abarca el pedido (ej. 'entre el 10 y 15 de octubre' → start 2026-10-10, windowDays 6). Si el pedido es ABIERTO ('desde el 10', sin fin), usá windowDays 30 (nunca 0).",
+  "- dateWindow.start: primera fecha posible de salida (YYYY-MM-DD). windowDays: cuántos días de salida abarca el pedido (ej. 'entre el 10 y 15 de octubre' → start 2026-10-10, windowDays 6). Una fecha exacta ('salgo el 12/03') → windowDays 1. Si el pedido es ABIERTO ('desde el 10', sin fin), usá windowDays 30 (nunca 0).",
   "- nightsRange: rango de noches de estadía ('7 a 10 noches' → min 7, max 10).",
   "- passengers: cantidad por tipo. Adultos 18+, niños 2-11, bebés <2.",
   "- weights: porcentajes 0-100 según prioridad (price alto = prioriza precio barato).",
@@ -169,7 +170,9 @@ export function heuristicIntent(brief: string): ParsedIntent {
   // --- Fecha ISO explícita (única fecha que NO se inventa) ---
   const isoStart = brief.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (isoStart) {
-    intent.dateWindow = { start: isoStart[1], windowDays: 30 };
+    // Con noches es el inicio de una grilla (30 días para explorar); sin noches es un
+    // solo ida en ESA fecha (si no, el plan recorrería 30 días de búsquedas pagas).
+    intent.dateWindow = { start: isoStart[1], windowDays: intent.nightsRange ? 30 : 1 };
   }
 
   // --- Ruta: IATAs explícitos (ej. "COR a MAD") + nombres de ciudad conocidos
@@ -304,7 +307,7 @@ HOY es ${today}. Un mes sin año es la PRÓXIMA ocurrencia de ese mes desde hoy;
         // su esquema): así "no puede salir un domingo" nunca depende del modelo.
         const finalProfile = {
           ...base,
-          constraints: applyWeekdayPhrase(base.constraints ?? {}, parseWeekdayPhrase(brief)),
+          constraints: applyBudgetPer(applyWeekdayPhrase(base.constraints ?? {}, parseWeekdayPhrase(brief)), brief),
         };
         const intent = intentFromLlm(parsed, finalProfile, brief, today);
         return { intent, profile: finalProfile, source: "ai" };

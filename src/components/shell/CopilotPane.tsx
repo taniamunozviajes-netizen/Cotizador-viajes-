@@ -64,7 +64,15 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
             <span className="cp-proposal-title">{e.title}</span>
             {e.status !== "pending" && <span className="cp-proposal-state">{e.status === "applied" ? "aplicada" : "descartada"}</span>}
           </div>
-          {e.detail && <p className="cp-proposal-detail">{e.detail}</p>}
+          {e.action.kind === "apply_intent" && e.action.diff.length > 0 ? (
+            <ul className="cp-proposal-diff" aria-label="Cambios propuestos">
+              {e.action.diff.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+          ) : (
+            e.detail && <p className="cp-proposal-detail">{e.detail}</p>
+          )}
           {e.status === "pending" && (
             <div className="cp-proposal-actions">
               <button
@@ -167,7 +175,7 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
                 </option>
               ))}
             </select>
-            {c.busy && (
+            {(c.busy || c.copilotBusy || c.researchChatBusy) && (
               <button type="button" className="ws-stop cp-stop" onClick={() => c.cancel()}>
                 <IconStop size={13} />
                 Detener

@@ -215,6 +215,8 @@ export const multiFlightSearchSchema = flightSearchSchema
     destinations: iataList,
     flexOutDays: z.number().int().min(0).max(3).default(0),
     flexReturnDays: z.number().int().min(0).max(3).default(0),
+    /** Solo ida con ventana: una búsqueda por cada fecha (tope = combinaciones). */
+    departureDates: z.array(isoDate).min(1).max(60).optional(),
     /**
      * Proveedores a consultar (ids). Opcional: si se omite, se usa la config
      * del server (FLIGHTS_PROVIDERS). Ver flightProviderById.
@@ -234,6 +236,8 @@ export function multiParamsFromInput(
     destinations: input.destinations,
     departureDate: input.departureDate,
     returnDate: input.returnDate,
+    // Una ventana de fechas es solo ida (con vuelta, cada fecha sería otra estadía).
+    departureDates: input.returnDate ? undefined : input.departureDates,
     flexOutDays: input.flexOutDays,
     flexReturnDays: input.flexReturnDays,
     adults: input.adults,

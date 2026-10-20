@@ -9,6 +9,7 @@
 
 import type { FlightResult } from "@/lib/flights/types";
 import type { Constraints } from "@/lib/scoring/types";
+import { budgetLabel } from "@/lib/scoring/budget";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import type { QuoteIntent } from "./session";
 
@@ -176,7 +177,7 @@ export function constraintChips(intent: QuoteIntent): ConstraintChip[] {
   if (typeof k.budgetUsdMax === "number") {
     chips.push({
       id: "budgetUsdMax",
-      label: `≤ US$ ${k.budgetUsdMax.toLocaleString("es-AR")}`,
+      label: budgetLabel(k) ?? "",
       remove: (i) => without(i, "budgetUsdMax"),
     });
   }

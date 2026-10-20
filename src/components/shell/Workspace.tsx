@@ -201,6 +201,14 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
           </div>
         )}
         {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
+        {c.resultsStale && (
+          <div className="ws-stale" role="status">
+            <b>Resultados desactualizados.</b> Son de antes del ajuste ({c.resultsStale}).{" "}
+            <button type="button" className="link-btn" onClick={c.searchCurrentIntent} disabled={c.busy}>
+              Buscar con el pedido actual
+            </button>
+          </div>
+        )}
 
         {/* Los paneles quedan MONTADOS y se ocultan: cambiar de pestaña no pierde el
             formulario a medio llenar, los filtros ni el scroll. */}
@@ -318,6 +326,7 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
               hotel={c.selectedHotel}
               onSelect={c.selectFlight}
               profile={c.session.intent.preferences}
+              payingPax={Math.max(1, c.session.pax.adults + c.session.pax.children + c.session.pax.infantsInSeat)}
             />
             <FlightResults
               pax={Math.max(1, c.session.pax.adults + c.session.pax.children + c.session.pax.infantsInSeat)}

@@ -53,6 +53,12 @@ export interface FlightFormValues {
   useApify: boolean;
   /** Punto de venta (market) de Ignav. Define región de tarifas y moneda. */
   market: string;
+  /**
+   * Solo ida con ventana (lo arma el copiloto): una búsqueda por cada fecha. Solo
+   * vale mientras la primera coincida con `departureDate` (si el vendedor cambia la
+   * fecha a mano, se ignora y se busca la fecha puntual).
+   */
+  departureDates?: string[];
 }
 
 interface Props {

@@ -67,6 +67,7 @@ describe("alternativesFor", () => {
           cheapestWithBaggage: null,
           bestValue: null,
           bestSchedule: null,
+          shortestLayover: null,
           bestOverall: ranked[0],
           consideredCount: 3,
           filteredOutCount: 0,

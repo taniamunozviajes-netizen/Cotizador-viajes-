@@ -166,6 +166,7 @@ export const relaxFiltersStrategy: StrategyDescriptor = {
       weights: ctx.intent.preferences!.weights,
       constraints: {
         budgetUsdMax: k?.budgetUsdMax ?? null,
+        budgetPer: k?.budgetPer,
         maxStops: k?.maxStops ?? null,
         // blandos removidos
       },

@@ -210,6 +210,7 @@ export default function TripBrief({
   }
 
   const budget = intent.preferences?.constraints?.budgetUsdMax ?? null;
+  const briefPlan = planSearch(intent, { market: defaultMarket });
 
   return (
     <div className="tb">
@@ -314,13 +315,32 @@ export default function TripBrief({
               }
             />
             <ChipInput
-              wide
               label="Presupuesto (US$)"
               type="number"
               value={budget != null ? String(budget) : ""}
               onChange={setBudget}
               placeholder="—"
             />
+            <label className="tb-field">
+              <span className="tb-field-label">Presupuesto es</span>
+              <select
+                value={intent.preferences?.constraints?.budgetPer ?? "total"}
+                onChange={(e) =>
+                  patchIntent({
+                    preferences: {
+                      weights: intent.preferences?.weights ?? { ...DEFAULT_WEIGHTS },
+                      constraints: {
+                        ...intent.preferences?.constraints,
+                        budgetPer: e.target.value === "person" ? "person" : "total",
+                      },
+                    },
+                  })
+                }
+              >
+                <option value="total">Total del grupo</option>
+                <option value="person">Por persona</option>
+              </select>
+            </label>
           </div>
 
           {startPast && (
@@ -341,11 +361,16 @@ export default function TripBrief({
             <span className="tb-hint">
               {willResearch
                 ? "Compara destinos: explora fechas y aeropuertos"
-                : planSearch(intent, { market: defaultMarket }).shape === "month"
+                : briefPlan.shape === "month"
                   ? "Grilla de salida × noches"
-                  : "Búsqueda puntual"}
+                  : briefPlan.shape === "days"
+                    ? `Solo ida · ${briefPlan.flight.departureDates?.length ?? 1} fechas, una búsqueda por día`
+                    : "Búsqueda puntual"}
             </span>
           </div>
+
+          {/* Qué se va a recorrer y qué se asumió (ventana de solo ida, aeropuertos de la ciudad). */}
+          {!willResearch && briefPlan.notice && <p className="tb-note">{briefPlan.notice}</p>}
 
           {/* Repregunta de clarificación (una) antes de gastar. Editá los campos para
               responderla, o "Buscar igual" para ignorarla y disparar. */}

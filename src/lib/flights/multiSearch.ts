@@ -24,6 +24,11 @@ export interface MultiSearchParams {
   destinations: string[];
   departureDate: string;
   returnDate?: string;
+  /**
+   * Fechas de ida explícitas (solo ida con ventana: una búsqueda por día). Si viene,
+   * reemplaza a `departureDate` ± `flexOutDays`.
+   */
+  departureDates?: string[];
   /** ± días de flexibilidad en la ida (0 = fecha exacta). */
   flexOutDays: number;
   /** ± días de flexibilidad en la vuelta (0 = fecha exacta). Sólo round-trip. */
@@ -101,13 +106,16 @@ export function buildSearchCombos(
 ): { combos: FlightSearchParams[]; planned: number; capped: boolean } {
   const origins = cleanCodes(params.origins);
   const destinations = cleanCodes(params.destinations);
-  const outOffsets = centeredOffsets(params.flexOutDays);
+  // Fechas de ida: las explícitas (en orden) o la pedida ± flex (las más cercanas primero).
+  const outDates = params.departureDates?.length
+    ? [...new Set(params.departureDates)]
+    : centeredOffsets(params.flexOutDays).map((off) => shiftDate(params.departureDate, off));
   const retOffsets = params.returnDate ? centeredOffsets(params.flexReturnDays) : [0];
 
   const combos: FlightSearchParams[] = [];
   // Orden: fechas primero (para conservar las más cercanas al recortar), luego
   // aeropuertos.
-  for (const outOff of outOffsets) {
+  for (const outDate of outDates) {
     for (const retOff of retOffsets) {
       for (const origin of origins) {
         for (const destination of destinations) {
@@ -115,7 +123,7 @@ export function buildSearchCombos(
           combos.push({
             origin,
             destination,
-            departureDate: shiftDate(params.departureDate, outOff),
+            departureDate: outDate,
             returnDate: params.returnDate
               ? shiftDate(params.returnDate, retOff)
               : undefined,

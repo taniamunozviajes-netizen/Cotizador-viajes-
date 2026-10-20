@@ -160,3 +160,25 @@ describe("runMultiSearch", () => {
     expect(results).toHaveLength(1);
   });
 });
+
+describe("buildSearchCombos — fechas explícitas (solo ida con ventana)", () => {
+  it("una combinación por fecha y par de aeropuertos, en el orden de las fechas", () => {
+    const { combos, planned } = buildSearchCombos({
+      ...base,
+      origins: ["TUC"],
+      destinations: ["AEP", "EZE"],
+      departureDates: ["2027-01-01", "2027-01-02", "2027-01-03"],
+      flexOutDays: 3,
+    });
+    expect(planned).toBe(6);
+    expect(combos.map((c) => `${c.departureDate}:${c.destination}`)).toEqual([
+      "2027-01-01:AEP",
+      "2027-01-01:EZE",
+      "2027-01-02:AEP",
+      "2027-01-02:EZE",
+      "2027-01-03:AEP",
+      "2027-01-03:EZE",
+    ]);
+    expect(combos.every((c) => c.returnDate === undefined)).toBe(true);
+  });
+});

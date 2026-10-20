@@ -30,7 +30,7 @@ import { nextClarification } from "@/lib/ai/clarify";
 import { intentTokens } from "@/components/shell/TopBar";
 import type { HotelFormValues } from "@/components/HotelResults";
 import type { ResearchStep, DirectorPlan } from "@/lib/quote/researchDirector";
-import { refineIntent } from "@/lib/quote/refineIntent";
+import { clarifyText, refineTurn, type RefineProposal } from "@/lib/copilot/refineTurn";
 import { constraintChips } from "@/lib/quote/constraints";
 import {
   AUTONOMY_KEY,
@@ -87,7 +87,7 @@ import { todayInAgencyTz } from "@/lib/dates";
 /** Default de margen de agencia (base del QuoteSession y del panel de hoteles). */
 export const DEFAULT_MARKUP = 25;
 
-type OpKind = "flights" | "research" | "hotels" | "insights";
+type OpKind = "flights" | "research" | "hotels" | "insights" | "copilot";
 
 /** Toma el primer código IATA de un campo separado por comas. */
 function firstCode(s: string): string {
@@ -152,11 +152,14 @@ export function useSearchController() {
     return c.signal;
   }, []);
   const cancel = useCallback((kind?: OpKind) => {
-    const kinds: OpKind[] = kind ? [kind] : ["flights", "research", "hotels", "insights"];
+    const kinds: OpKind[] = kind ? [kind] : ["flights", "research", "hotels", "insights", "copilot"];
     for (const k of kinds) aborters.current[k]?.abort();
   }, []);
   useEffect(() => () => cancel(), [cancel]);
   const [searchEpoch, setSearchEpoch] = useState(0);
+  // Tras un ajuste que cambia lo que se busca, lo que está en pantalla es de ANTES:
+  // se marca (con qué cambió) hasta la próxima búsqueda. null = al día.
+  const [resultsStale, setResultsStale] = useState<string | null>(null);
 
   // Deshacer: el último cambio de la cotización (agregar, reemplazar o quitar) se puede
   // revertir durante unos segundos. Sin confirmaciones modales.
@@ -713,6 +716,7 @@ export function useSearchController() {
     const seq = (searchSeq.current += 1); // invalida referencias pendientes
     const signal = begin("flights");
     setSearchEpoch((n) => n + 1);
+    setResultsStale(null);
     setError(null);
     setFlightLoading(true);
     setRefLoading(false);
@@ -799,6 +803,11 @@ export function useSearchController() {
           returnDate: v.roundTrip && v.returnDate ? v.returnDate : undefined,
           flexOutDays: v.flexOutDays,
           flexReturnDays: v.roundTrip ? v.flexReturnDays : 0,
+          // Solo ida con ventana: una búsqueda por día (si la lista sigue siendo la del plan).
+          departureDates:
+            !v.roundTrip && v.departureDates && v.departureDates.length > 1 && v.departureDates[0] === v.departureDate
+              ? v.departureDates
+              : undefined,
         };
 
         // 1) Vuelos RESERVABLES (Ignav + LiteAPI si está activo): se muestran
@@ -933,22 +942,26 @@ export function useSearchController() {
     void runResearchStream(intent, researchDirected);
   }
 
-  // Chat del research. Dos caminos, decididos por `refineIntent`:
-  //   - AJUSTE reconocido ("sin escalas", "bajá a USD 4000", "sumá FCO") → aplica al
-  //     intent y RE-CORRE el bot conservando el modo IA-dirige.
-  //   - Cualquier otra cosa (pregunta / pedido de análisis: "¿qué me conviene?") → la
-  //     IA ANALIZA los resultados actuales y responde en el hilo (no re-corre).
+  // Un ajuste escrito en el hilo. La decisión es de `refineTurn` (pura, la misma que
+  // usa el banco de evaluación):
+  //   - entendido y sin tocar fechas/origen → se aplica ya;
+  //   - toca fechas u origen → propuesta con el diff, se aplica con "Aplicar";
+  //   - quedó un número/fecha sin interpretar → no se toca nada y se repregunta;
+  //   - no es un ajuste (pregunta: "¿qué me conviene?") → la IA analiza el research.
   function handleRefine(phrase: string) {
-    const current = session.intent;
-    const { intent, changes, understood } = refineIntent(current, phrase);
-    if (understood) {
-      dispatch({ type: "SET_INTENT", intent }); // refleja el cambio en los chips
-      // Los días de la semana los aplica la UI (grilla rayada, vuelos ocultos): no hace
-      // falta re-correr el bot (pago) por eso. Tampoco si todavía no hay research.
-      const onlyDays = changes.every((c) => /^(no sale|no vuelve|puede salir|puede volver)/.test(c));
-      const rerun = Boolean(research) && !onlyDays;
-      say("assistant", `Apliqué: ${changes.join(" · ")}.${rerun ? " Re-buscando…" : ""}`, "rules");
-      if (rerun) void runResearchStream(intent, researchDirected); // conserva el modo
+    const turn = refineTurn(session.intent, phrase);
+    if (turn.kind === "clarify") {
+      say("assistant", clarifyText(turn), "rules");
+      if (turn.partial) proposeIntentChange(turn.partial, "¿Aplico lo que entendí?");
+      return;
+    }
+    if (turn.kind === "confirm") {
+      say("assistant", "Ese ajuste cambia fechas u origen: revisá el cambio y aplicalo si está bien.", "rules");
+      proposeIntentChange(turn, "Cambiar el pedido");
+      return;
+    }
+    if (turn.kind === "applied") {
+      applyRefine(turn.patch, turn.changes, turn.needsSearch);
       return;
     }
     // No es un ajuste → es una pregunta → la IA explica sobre los campeones actuales.
@@ -963,9 +976,49 @@ export function useSearchController() {
     void explainResearchChat(phrase, research);
   }
 
+  /** Propuesta confirmable de un cambio del pedido, con el diff a la vista. */
+  function proposeIntentChange(p: RefineProposal, title: string) {
+    const lines = p.diff.length ? p.diff : p.changes;
+    propose({
+      title,
+      detail: lines.join(" · "),
+      action: { kind: "apply_intent", patch: p.patch, diff: lines, needsSearch: p.needsSearch },
+      target: p.patch.dateWindow || p.patch.nightsRange ? "dates" : "flights",
+    });
+  }
+
+  /**
+   * Aplica un ajuste del pedido (directo o confirmado) y se ocupa de lo que queda en
+   * pantalla: re-corre el research si lo hay; si hay grilla o vuelos y el cambio
+   * altera lo que se busca, los marca desactualizados y propone la búsqueda (H5).
+   */
+  function applyRefine(patch: Partial<QuoteIntent>, changes: string[], needsSearch: boolean) {
+    const intent: QuoteIntent = { ...session.intent, ...patch };
+    dispatch({ type: "SET_INTENT", intent: patch }); // refleja el cambio en los chips
+    if (patch.passengers) dispatch({ type: "SET_PAX", pax: patch.passengers });
+    const text = changes.join(" · ");
+    if (research) {
+      // Los días de la semana los aplica la UI (grilla rayada, vuelos ocultos): no hace
+      // falta re-correr el bot (pago) por eso.
+      const onlyDays = changes.every((c) => /^(no sale|no vuelve|puede salir|puede volver)/.test(c));
+      say("assistant", `Apliqué: ${text}.${onlyDays ? "" : " Re-buscando…"}`, "rules");
+      if (!onlyDays) void runResearchStream(intent, researchDirected); // conserva el modo
+      return;
+    }
+    const onScreen = Boolean(discovery || calendar || matrix || flights.length);
+    if (needsSearch && onScreen) {
+      setResultsStale(text);
+      say("assistant", `Apliqué: ${text}. Lo que está en pantalla es de antes del cambio.`, "rules");
+      proposeSearch(intent);
+      return;
+    }
+    say("assistant", `Apliqué: ${text}.`, "rules");
+  }
+
   // Pide a la IA que analice/recomiende sobre los campeones del research (sin re-correr
   // el bot). La guarda anti-alucinación (solo números del FactSheet) vive en el server.
   async function explainResearchChat(question: string, current: ResearchResponse) {
+    const signal = begin("copilot");
     setResearchChatBusy(true);
     try {
       const { text } = await postJson<{ text: string; source: string }>("/api/ai/explain-research", {
@@ -978,10 +1031,10 @@ export function useSearchController() {
           confidence: c.scored.candidate.confidence ?? null,
           opportunity: c.opportunity ?? false,
         })),
-      });
+      }, signal);
       say("assistant", text, "ai");
-    } catch {
-      say("assistant", "No pude analizarlo ahora. Probá de nuevo.");
+    } catch (e) {
+      say("assistant", isAbort(e) ? "Detenido." : "No pude analizarlo ahora. Probá de nuevo.", "rules");
     } finally {
       setResearchChatBusy(false);
     }
@@ -1031,6 +1084,7 @@ export function useSearchController() {
     const signal = begin("research");
     researchRunId.current = entryId("run", new Date().toISOString());
     setSearchEpoch((n) => n + 1);
+    setResultsStale(null);
     setError(null);
     setResearch(null);
     setResearchSteps([]);
@@ -1244,8 +1298,13 @@ export function useSearchController() {
       return;
     }
     proposeOrRun(intent, {
-      title: plan.shape === "month" ? "Buscar la grilla de fechas" : "Buscar vuelos",
-      detail: plan.estimatedCost.note,
+      title:
+        plan.shape === "month"
+          ? "Buscar la grilla de fechas"
+          : plan.shape === "days"
+            ? `Buscar vuelos de solo ida, ${plan.flight.departureDates?.length ?? 1} fechas`
+            : "Buscar vuelos",
+      detail: plan.notice ? `${plan.notice} ${plan.estimatedCost.note}` : plan.estimatedCost.note,
       action: { kind: "search_intent" },
       target: plan.shape === "month" ? "dates" : "flights",
     });
@@ -1264,10 +1323,11 @@ export function useSearchController() {
 
   /** Lo escrito es un pedido: la IA lo interpreta (y propone destinos si es abierto). */
   async function interpretBrief(brief: string) {
+    const signal = begin("copilot");
     setCopilotBusy(true);
     setCopilotPhase("interpretando");
     try {
-      const data = await postJson<{ intent?: QuoteIntent; source?: string; aiConfigured?: boolean }>("/api/ai/parse-intent", { brief });
+      const data = await postJson<{ intent?: QuoteIntent; source?: string; aiConfigured?: boolean }>("/api/ai/parse-intent", { brief }, signal);
       if (!data.intent) throw new Error("sin intent");
       const i = data.intent;
       let route = i.route;
@@ -1275,7 +1335,10 @@ export function useSearchController() {
       if (!route?.destinations?.length) {
         // Ya no lee el pedido: ahora tiende cables buscando adónde podría ir.
         setCopilotPhase("planeando");
-        const sug = await postJson<{ iatas?: string[] }>("/api/ai/suggest-destinations", { brief }).catch(() => null);
+        const sug = await postJson<{ iatas?: string[] }>("/api/ai/suggest-destinations", { brief }, signal).catch((e) => {
+          if (isAbort(e)) throw e;
+          return null;
+        });
         if (sug?.iatas?.length) {
           route = { origins: i.route?.origins ?? [], destinations: sug.iatas };
           suggested = true;
@@ -1305,8 +1368,12 @@ export function useSearchController() {
       const clar = nextClarification(next);
       if (clar) say("assistant", `Antes de buscar: ${clar.question}`, basic ? "rules" : "ai");
       proposeSearch({ ...session.intent, ...next });
-    } catch {
-      say("assistant", "No pude interpretar el pedido. Probá de nuevo o completalo a mano en “Pedido del cliente”.");
+    } catch (e) {
+      say(
+        "assistant",
+        isAbort(e) ? "Detenido: no cambié el pedido." : "No pude interpretar el pedido. Probá de nuevo o completalo a mano en “Pedido del cliente”.",
+        "rules",
+      );
     } finally {
       setCopilotBusy(false);
     }
@@ -1315,6 +1382,7 @@ export function useSearchController() {
   /** Pregunta sobre los vuelos en pantalla: la IA analiza las opciones reales. */
   async function explainFlightsChat(question: string) {
     if (!flights.length) return;
+    const signal = begin("copilot");
     setCopilotBusy(true);
     try {
       const candidates = candidatesFromFlights(flights).slice(0, 20);
@@ -1322,10 +1390,10 @@ export function useSearchController() {
         candidates,
         weights: { ...DEFAULT_WEIGHTS },
         question,
-      });
+      }, signal);
       say("assistant", res.text, res.source === "ai" ? "ai" : "rules");
-    } catch {
-      say("assistant", "No pude analizar las opciones ahora. Probá de nuevo.");
+    } catch (e) {
+      say("assistant", isAbort(e) ? "Detenido." : "No pude analizar las opciones ahora. Probá de nuevo.", "rules");
     } finally {
       setCopilotBusy(false);
     }
@@ -1334,6 +1402,7 @@ export function useSearchController() {
   /** Pregunta sobre la grilla: la IA responde con sus datos y, si conviene, propone el bot. */
   async function askGrid(question: string) {
     if (!discovery) return;
+    const signal = begin("copilot");
     setCopilotBusy(true);
     setCopilotPhase("componiendo");
     try {
@@ -1342,7 +1411,7 @@ export function useSearchController() {
         destination,
         options: topGridOptions(discovery),
         message: question,
-      });
+      }, signal);
       // La IA suele redactar "Despliego el bot…": acá solo PROPONE, el texto no debe mentir.
       const text = d.action === "deploy_bot" ? d.text.replace(/^(te )?(despliego|desplego|voy a desplegar|lanzo)\s+/i, "Te propongo desplegar ") : d.text;
       say("assistant", text, "ai");
@@ -1354,8 +1423,8 @@ export function useSearchController() {
           target: "dates",
         });
       }
-    } catch {
-      say("assistant", "No pude analizarlo ahora. Probá de nuevo.");
+    } catch (e) {
+      say("assistant", isAbort(e) ? "Detenido." : "No pude analizarlo ahora. Probá de nuevo.", "rules");
     } finally {
       setCopilotBusy(false);
     }
@@ -1472,6 +1541,8 @@ export function useSearchController() {
     } else if (action.kind === "compare_structures") {
       const f = flights.find((x) => x.id === action.offerId);
       if (f) void compareOfferStructures(f);
+    } else if (action.kind === "apply_intent") {
+      applyRefine(action.patch, action.diff, action.needsSearch);
     }
   }
   function dismissProposal(id: string) {
@@ -1571,6 +1642,12 @@ export function useSearchController() {
     dismissProposal,
     copilotBusy,
     copilotPhase,
+    resultsStale,
+    /** Busca con el pedido actual (lo que pide el aviso de resultados desactualizados). */
+    searchCurrentIntent: () => {
+      const missing = searchIntent(session.intent);
+      if (missing.length) say("assistant", `No puedo buscar todavía: falta ${missing.join(" y ")}.`, "rules");
+    },
     researchDirected,
     researchPlan,
     researchChatBusy,

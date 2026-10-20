@@ -130,3 +130,22 @@ describe("contexto histórico en el FactSheet (F7)", () => {
     expect(validateNumbers(templateExplanation(sheet), allowedNumbers(sheet))).toBe(true);
   });
 });
+
+describe("FactSheet — escala más corta", () => {
+  it("la expone con sus minutos citables y la menciona el fallback", () => {
+    const base = { durationMinutes: 600, stops: 1, overnight: false, selfTransfer: false };
+    const r = score(
+      [
+        { id: "barata", priceUsd: 300, longestLayoverHours: 7.5, ...base },
+        { id: "corta", priceUsd: 420, longestLayoverHours: 0.75, ...base },
+      ],
+      { weights: { ...DEFAULT_WEIGHTS, price: 100, duration: 0, stops: 0, schedule: 0, hotel: 0, risk: 0 } },
+    );
+    const fs = buildFactSheet(r);
+    expect(fs.shortestLayover).toMatchObject({ id: "corta", priceUsd: 420, longestLayoverMinutes: 45 });
+    expect(fs.cheapest?.longestLayoverMinutes).toBe(450);
+    const text = templateExplanation(fs);
+    expect(text).toContain("escala más corta espera 45m y cuesta USD 420");
+    expect(validateNumbers(text, allowedNumbers(fs))).toBe(true);
+  });
+});

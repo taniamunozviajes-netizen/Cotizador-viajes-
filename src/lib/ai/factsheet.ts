@@ -26,6 +26,8 @@ export interface FactPick {
   durationMinutes: number | null;
   premium: boolean;
   confidence: "estimated" | "confirmed" | null;
+  /** Escala más larga en minutos (0 = directo); null si no se conoce. */
+  longestLayoverMinutes: number | null;
 }
 
 /** Conjunto CERRADO de hechos que la IA puede citar. */
@@ -37,6 +39,8 @@ export interface FactSheet {
   bestOverall: FactPick | null;
   bestValue: FactPick | null;
   bestSchedule: FactPick | null;
+  /** Escala más corta (la menor "escala más larga"; desempate por precio). */
+  shortestLayover: FactPick | null;
   /**
    * F7: contexto histórico del precio, si se consultó. Entra al factsheet para que
    * la IA pueda decir "está bajo respecto del histórico" — pero SOLO con estos
@@ -56,6 +60,8 @@ function pickOf(sc: ScoredCandidate | null): FactPick | null {
     durationMinutes: sc.candidate.durationMinutes,
     premium: sc.premium,
     confidence: sc.candidate.confidence ?? null,
+    longestLayoverMinutes:
+      typeof sc.candidate.longestLayoverHours === "number" ? Math.round(sc.candidate.longestLayoverHours * 60) : null,
   };
 }
 
@@ -69,6 +75,7 @@ export function buildFactSheet(r: RankingResult, priceContext?: PriceContext | n
     bestOverall: pickOf(r.bestOverall),
     bestValue: pickOf(r.bestValue),
     bestSchedule: pickOf(r.bestSchedule),
+    shortestLayover: pickOf(r.shortestLayover ?? null),
     // Solo entra si hay muestra real: un contexto "none" no aporta nada citable.
     priceContext: priceContext && priceContext.source !== "none" ? priceContext : null,
   };
@@ -79,6 +86,7 @@ export function durationLabel(min: number | null): string {
   if (typeof min !== "number") return "";
   const h = Math.floor(min / 60);
   const m = min % 60;
+  if (h === 0) return `${m}m`;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
@@ -125,8 +133,9 @@ export function templateExplanation(fs: FactSheet): string {
     cheap.durationMinutes ? `, ${durationLabel(cheap.durationMinutes)}` : ""
   }${confLabel(cheap.confidence) ? `, ${confLabel(cheap.confidence)}` : ""}).`;
 
+  const layover = layoverPart(fs);
   if (!best || best.id === cheap.id) {
-    return `${cheapPart} Es también la mejor opción según las prioridades actuales.${contextPart(fs.priceContext)}`;
+    return `${cheapPart} Es también la mejor opción según las prioridades actuales.${layover}${contextPart(fs.priceContext)}`;
   }
 
   const bestPart =
@@ -138,7 +147,14 @@ export function templateExplanation(fs: FactSheet): string {
         }.`
       : `La mejor en general (USD ${best.priceUsd}) es ${stopsLabel(best.stops)}.`;
 
-  return `${cheapPart} ${bestPart}${contextPart(fs.priceContext)}`;
+  return `${cheapPart} ${bestPart}${layover}${contextPart(fs.priceContext)}`;
+}
+
+/** Frase de la escala más corta, solo si es otra opción que la más barata y tiene escala. */
+function layoverPart(fs: FactSheet): string {
+  const s = fs.shortestLayover;
+  if (!s || !fs.cheapest || s.id === fs.cheapest.id || !s.longestLayoverMinutes) return "";
+  return ` La de escala más corta espera ${durationLabel(s.longestLayoverMinutes)} y cuesta USD ${s.priceUsd}.`;
 }
 
 /**
@@ -156,10 +172,11 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
     allow.add(p.priceUsd);
     allow.add(p.deltaVsCheapestUsd);
     allow.add(p.stops);
-    if (typeof p.durationMinutes === "number") {
-      allow.add(p.durationMinutes);
-      allow.add(Math.floor(p.durationMinutes / 60));
-      allow.add(p.durationMinutes % 60);
+    for (const m of [p.durationMinutes, p.longestLayoverMinutes]) {
+      if (typeof m !== "number") continue;
+      allow.add(m);
+      allow.add(Math.floor(m / 60));
+      allow.add(m % 60);
     }
   };
   add(fs.cheapest);
@@ -167,6 +184,7 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
   add(fs.bestOverall);
   add(fs.bestValue);
   add(fs.bestSchedule);
+  add(fs.shortestLayover ?? null);
 
   // Deltas relativos entre opciones (diferencias de precio y duración comparadas por la IA)
   const picks = [
@@ -175,6 +193,7 @@ export function allowedNumbers(fs: FactSheet): Set<number> {
     fs.bestOverall,
     fs.bestValue,
     fs.bestSchedule,
+    fs.shortestLayover ?? null,
   ].filter((p): p is FactPick => p !== null);
 
   for (let i = 0; i < picks.length; i++) {

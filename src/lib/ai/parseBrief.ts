@@ -89,6 +89,18 @@ export function profileFromLlm(parsed: {
   return { weights: resolveWeights(wOverride), constraints };
 }
 
+/** "por persona", "por cabeza", "c/u", "cada uno": el presupuesto es por pasajero. */
+export const PER_PERSON = /\bpor\s+(persona|cabeza|pasajero|pax|adulto)\b|\bc\/u\b|\bcada\s+uno\b|\bper\s*c[aá]pita\b/i;
+
+/**
+ * Marca el presupuesto como por persona si el texto lo dice. Determinista (no depende
+ * del LLM, igual que los días de la semana).
+ */
+export function applyBudgetPer(c: Constraints, text: string): Constraints {
+  if (typeof c.budgetUsdMax !== "number" || !PER_PERSON.test(text)) return c;
+  return { ...c, budgetPer: "person" };
+}
+
 /** Acota constraints a rangos sanos; descarta lo inválido. */
 export function sanitizeConstraints(c?: Record<string, unknown> | null): Constraints {
   const out: Constraints = {};
@@ -166,7 +178,7 @@ export function heuristicProfile(brief: string): PreferenceProfile {
   }
 
   // Días de la semana ("no puede salir un domingo"): determinista, lo lee siempre.
-  return { weights: w, constraints: applyWeekdayPhrase(c, parseWeekdayPhrase(brief)) };
+  return { weights: w, constraints: applyBudgetPer(applyWeekdayPhrase(c, parseWeekdayPhrase(brief)), brief) };
 }
 
 /**

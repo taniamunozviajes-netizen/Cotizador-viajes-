@@ -6,6 +6,7 @@
  */
 
 import { flightQualityOf } from "@/lib/flights/cellQuality";
+import { longestLayoverMinutes } from "@/lib/flights/itinerary";
 import { riskLevelOf, type TripStructure } from "@/lib/flights/tripStructure";
 import type { FlightResult } from "@/lib/flights/types";
 import type { ScoreCandidate } from "./types";
@@ -15,6 +16,12 @@ function flightUsd(r: FlightResult): number | null {
   if (typeof r.priceUsd === "number") return r.priceUsd;
   const cur = (r.currency || "").trim().toUpperCase();
   return cur === "" || cur === "USD" ? r.price : null;
+}
+
+/** Escala más larga en horas (2 decimales); 0 si es directo; null si falta el dato. */
+function layoverHours(r: FlightResult): number | null {
+  const m = longestLayoverMinutes(r);
+  return m === null ? null : Math.round((m / 60) * 100) / 100;
 }
 
 /** Parte de hotel de un paquete (ya en USD). El caller la arma/convierte. */
@@ -40,6 +47,7 @@ export function candidateFromFlight(r: FlightResult, hotel?: HotelLeg): ScoreCan
     stops: q.stops,
     overnight: q.overnight,
     selfTransfer: q.selfTransfer,
+    longestLayoverHours: layoverHours(r),
     hotelStars: hotel?.stars ?? undefined,
     hotelPriceUsd: hotelUsd ?? undefined,
     confidence: r.confidence,
@@ -60,6 +68,8 @@ export function candidateFromStructure(s: TripStructure): ScoreCandidate | null 
 
   const qualities = s.legs.map((l) => flightQualityOf(l.offer));
   const durations = qualities.map((q) => q.durationMinutes).filter((d): d is number => d !== null);
+  // La espera más larga de toda la combinación (incluye los tramos sueltos).
+  const layovers = s.legs.map((l) => layoverHours(l.offer));
 
   return {
     id: s.id,
@@ -69,6 +79,7 @@ export function candidateFromStructure(s: TripStructure): ScoreCandidate | null 
     stops: qualities.reduce((acc, q) => acc + q.stops, 0),
     overnight: qualities.some((q) => q.overnight),
     selfTransfer: s.conditions.selfTransfer,
+    longestLayoverHours: layovers.some((h) => h === null) ? null : Math.max(0, ...(layovers as number[])),
     riskLevel: riskLevelOf(s),
     // Una estructura con un tramo sin verificar NO es un precio confirmado.
     confidence: s.sellable ? "confirmed" : "estimated",

@@ -30,6 +30,7 @@ import {
 import { rankLadder, type LadderMoveInfo } from "@/lib/ai/rankLadder";
 import { makeChooseNextLever } from "@/lib/ai/chooseNextMove";
 import { callOpenRouter } from "@/lib/ai/openrouter";
+import { payingPaxOf, totalBudgetProfile, totalBudgetUsd } from "@/lib/scoring/budget";
 import { ResearchBudget, DEFAULT_RESEARCH_BUDGET, type ResearchBudgetLimits } from "./researchBudget";
 import type { QuoteIntent } from "./session";
 
@@ -197,7 +198,7 @@ function makeRankMoves(intent: QuoteIntent): DirectorOptions["rankMoves"] {
       {
         origins: intent.route?.origins ?? [],
         destinations: intent.route?.destinations ?? [],
-        budgetUsdMax: intent.preferences?.constraints?.budgetUsdMax ?? null,
+        budgetUsdMax: totalBudgetUsd(intent.preferences?.constraints, payingPaxOf(intent.passengers)),
       },
       callOpenRouter,
     );
@@ -217,10 +218,13 @@ export async function runResearchWithDirector(
   cb: RunResearchCallbacks = {},
 ): Promise<DirectorResult> {
   // Restricciones sin pesos (ej. solo "sin nocturnos") no deben dejar el ranking sin pesos.
-  const profile: PreferenceProfile = {
-    ...intent.preferences,
-    weights: { ...DEFAULT_WEIGHTS, ...intent.preferences?.weights },
-  };
+  const profile: PreferenceProfile = totalBudgetProfile(
+    {
+      ...intent.preferences,
+      weights: { ...DEFAULT_WEIGHTS, ...intent.preferences?.weights },
+    },
+    payingPaxOf(intent.passengers),
+  );
   const limits = opts.limits ?? DEFAULT_RESEARCH_BUDGET;
   const budget = new ResearchBudget(limits, opts.now);
   const runMove = makeMoveExecutor(providers, agency, opts.perMoveMs, opts.ctx);

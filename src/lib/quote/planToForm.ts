@@ -45,7 +45,8 @@ const BASE: FlightFormValues = {
 
 /**
  * Convierte el plan en valores del formulario. Modo "month" → calendario ITA
- * (ventana × noches); modo "search" → búsqueda puntual. Multi-aeropuerto se pasa
+ * (ventana × noches); modo "days" → solo ida, una búsqueda por fecha; modo "search"
+ * → búsqueda puntual. Multi-aeropuerto se pasa
  * como lista separada por coma (lo que el SearchForm ya entiende).
  */
 export function planToFormValues(plan: SearchPlan): FlightFormValues {
@@ -75,6 +76,11 @@ export function planToFormValues(plan: SearchPlan): FlightFormValues {
       nightsMin: f.nightsMin ?? BASE.nightsMin,
       nightsMax: f.nightsMax ?? BASE.nightsMax,
     };
+  }
+
+  if (plan.shape === "days") {
+    // Solo ida, una búsqueda por cada fecha de la ventana.
+    return { ...common, mode: "search", roundTrip: false, returnDate: "", departureDates: f.departureDates };
   }
 
   // Forma "search": búsqueda puntual (con vuelta si el plan la trae).

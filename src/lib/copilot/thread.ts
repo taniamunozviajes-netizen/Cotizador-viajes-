@@ -21,7 +21,12 @@ export type ProposalAction =
   /** Desplegar el bot sobre la grilla actual (más fechas y aeropuertos). */
   | { kind: "deploy_bot" }
   /** Comparar ida y vuelta contra comprar los tramos por separado (F6/F7-UI). */
-  | { kind: "compare_structures"; offerId: string };
+  | { kind: "compare_structures"; offerId: string }
+  /**
+   * Aplicar un ajuste del pedido que toca fechas u origen (T1.3): `diff` es lo que se
+   * muestra ("Salida: 15/03 → 01/04"), `patch` lo que se aplica al confirmar.
+   */
+  | { kind: "apply_intent"; patch: Partial<QuoteIntent>; diff: string[]; needsSearch: boolean };
 
 interface Base {
   id: string;
@@ -129,12 +134,15 @@ export interface RouteContext {
   hasResearch: boolean;
   hasGrid: boolean;
   hasFlights?: boolean;
+  /** "Hoy" para resolver meses sin año (tests). */
+  today?: string;
 }
 
 /**
  * A dónde va lo que escribió el vendedor en la única caja del copiloto:
  *  - sin destino todavía → es el pedido: interpretarlo;
- *  - un ajuste reconocible ("sin escalas", "no sale domingo") → aplicarlo;
+ *  - un ajuste reconocible ("sin escalas", "no sale domingo") → aplicarlo (o pedir
+ *    confirmación / repreguntar si quedó algo sin entender: ver `refineTurn`);
  *  - hay comparación de destinos → la IA la analiza;
  *  - hay grilla → la IA analiza la grilla (y puede proponer el bot);
  *  - hay vuelos en pantalla → la IA explica las opciones de vuelo;
@@ -146,7 +154,8 @@ export function routeInput(text: string, ctx: RouteContext): CopilotRoute {
   // Tres o más señales de pedido ("Roma, 2 adultos, octubre, 7 noches") es un pedido
   // nuevo aunque contenga partes que también serían ajustes.
   if (briefSignals(text) >= 3) return "interpret";
-  if (refineIntent(ctx.intent, text).understood) return "refine";
+  const r = refineIntent(ctx.intent, text, { today: ctx.today });
+  if (r.understood || r.partial) return "refine";
   if (ctx.hasResearch) return "explain-research";
   if (ctx.hasGrid) return "grid-chat";
   if (ctx.hasFlights) return "explain-flights";
@@ -202,6 +211,11 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
         action = { kind };
       } else if (kind === "compare_structures" && typeof act?.offerId === "string") {
         action = { kind: "compare_structures", offerId: act.offerId };
+      } else if (kind === "apply_intent") {
+        const a = x.action as { patch?: unknown; diff?: unknown; needsSearch?: unknown };
+        const diff = Array.isArray(a.diff) ? a.diff.filter((d): d is string => typeof d === "string") : [];
+        const patch = a.patch && typeof a.patch === "object" ? (a.patch as Partial<QuoteIntent>) : {};
+        action = { kind: "apply_intent", patch, diff, needsSearch: a.needsSearch === true };
       }
       if (!action) continue;
       const status = x.status === "applied" || x.status === "dismissed" ? x.status : "dismissed"; // lo pendiente vence

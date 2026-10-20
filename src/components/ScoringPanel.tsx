@@ -115,6 +115,8 @@ interface Props {
    * Cuando cambia (nueva interpretación), re-siembra.
    */
   profile?: PreferenceProfile | null;
+  /** Pasajeros que pagan: un presupuesto "por persona" se compara contra el total del grupo. */
+  payingPax?: number;
 }
 
 /**
@@ -123,7 +125,7 @@ interface Props {
  * Mejor valor / Mejores horarios / Mejor en general). El cálculo es del sistema; acá
  * solo se ajustan prioridades y se ven los resultados.
  */
-export default function ScoringPanel({ results, hotel, onSelect, profile, selectedId }: Props) {
+export default function ScoringPanel({ results, hotel, onSelect, profile, selectedId, payingPax = 1 }: Props) {
   const [weights, setWeights] = useState({
     price: profile?.weights.price ?? DEFAULT_WEIGHTS.price,
     duration: profile?.weights.duration ?? DEFAULT_WEIGHTS.duration,
@@ -173,8 +175,8 @@ export default function ScoringPanel({ results, hotel, onSelect, profile, select
 
   // El peso `hotel` solo cuenta cuando hay hotel (si no, no penaliza a los vuelos solos).
   const scored = useMemo(
-    () => score(candidates, { weights: { ...weights, hotel: hotel ? weights.hotel : 0 }, constraints }),
-    [candidates, weights, constraints, hotel],
+    () => score(candidates, { weights: { ...weights, hotel: hotel ? weights.hotel : 0 }, constraints }, { payingPax }),
+    [candidates, weights, constraints, hotel, payingPax],
   );
 
   const byId = useMemo(() => new Map(results.map((r) => [r.id, r])), [results]);
@@ -215,6 +217,7 @@ export default function ScoringPanel({ results, hotel, onSelect, profile, select
       : []),
     { title: "Mejor valor", sc: scored.bestValue },
     { title: "Mejores horarios", sc: scored.bestSchedule },
+    { title: "Escala más corta", sc: scored.shortestLayover },
   ];
   const rows: { titles: string[]; sc: ScoredCandidate; f: FlightResult }[] = [];
   for (const { title, sc } of named) {
@@ -230,7 +233,7 @@ export default function ScoringPanel({ results, hotel, onSelect, profile, select
   const filterChips: string[] = [];
   if (typeof k.maxStops === "number") filterChips.push(k.maxStops === 0 ? "directo" : `≤ ${k.maxStops} escalas`);
   if (typeof k.maxLayoverHours === "number") filterChips.push(`escala ≤ ${k.maxLayoverHours} h`);
-  if (typeof k.budgetUsdMax === "number") filterChips.push(`≤ ${usd(k.budgetUsdMax)}`);
+  if (typeof k.budgetUsdMax === "number") filterChips.push(`≤ ${usd(k.budgetUsdMax)}${k.budgetPer === "person" ? " por persona" : ""}`);
   if (k.noSelfTransfer) filterChips.push("sin autoconexión");
   if (k.noOvernight) filterChips.push("sin nocturno");
 

@@ -10,7 +10,7 @@
  */
 
 import { routeInput, type CopilotRoute } from "../thread";
-import { refineIntent } from "@/lib/quote/refineIntent";
+import { refineTurn } from "../refineTurn";
 import { planSearch, type SearchPlan } from "@/lib/quote/planSearch";
 import type { QuoteIntent } from "@/lib/quote/session";
 import { parseIntent } from "@/lib/ai/parseIntent";
@@ -40,9 +40,9 @@ export interface Observation {
 
 const MARKET = { market: "US" };
 
-/** Fechas de salida que recorre un plan (hoy: solo la de inicio). */
+/** Fechas de salida que recorre un plan. */
 export function planDates(plan: SearchPlan): string[] {
-  const dates = (plan.flight as { departureDates?: string[] }).departureDates;
+  const dates = plan.flight.departureDates;
   return dates?.length ? dates : plan.flight.departureDate ? [plan.flight.departureDate] : [];
 }
 
@@ -54,6 +54,7 @@ export async function runCase(c: EvalCase): Promise<Observation> {
     hasGrid: Boolean(c.state.hasGrid),
     hasFlights: Boolean(c.state.hasFlights),
     hasResearch: Boolean(c.state.hasResearch),
+    today: c.today,
   });
 
   let applied: QuoteIntent = intent0;
@@ -62,9 +63,20 @@ export async function runCase(c: EvalCase): Promise<Observation> {
   let needsSearch: boolean | null = null;
 
   if (route === "refine") {
-    const r = refineIntent(intent0, c.input);
-    applied = r.intent;
-    changes = r.changes;
+    // La misma decisión que toma la UI: aplicar, pedir confirmación (diff) o repreguntar.
+    const turn = refineTurn(intent0, c.input, { today: c.today });
+    if (turn.kind === "applied") {
+      applied = { ...intent0, ...turn.patch };
+      changes = turn.changes;
+      needsSearch = turn.needsSearch;
+    } else if (turn.kind === "confirm") {
+      pending = { ...intent0, ...turn.patch };
+      changes = turn.changes;
+      needsSearch = turn.needsSearch;
+    } else if (turn.kind === "clarify") {
+      pending = turn.partial ? { ...intent0, ...turn.partial.patch } : null;
+      needsSearch = false;
+    }
   } else if (route === "interpret") {
     const json = JSON.stringify(c.llmIntent ?? {});
     const r = await parseIntent(c.input, async () => json, { today: c.today });

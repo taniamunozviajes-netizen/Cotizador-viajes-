@@ -25,6 +25,11 @@ export interface Constraints {
   maxLayoverHours?: number | null;
   /** Presupuesto máximo en USD. */
   budgetUsdMax?: number | null;
+  /**
+   * Cómo leer `budgetUsdMax`: "person" = por pasajero que paga, "total" = el grupo.
+   * Ausente = "total". El motor compara totales: ver `totalBudgetProfile`.
+   */
+  budgetPer?: "person" | "total";
   /** Excluir itinerarios con autoconexión (self-transfer). */
   noSelfTransfer?: boolean;
   /** Excluir vuelos nocturnos (red-eye / cruzan medianoche). */
@@ -60,7 +65,7 @@ export interface ScoreCandidate {
   overnight: boolean;
   /** Requiere autoconexión. */
   selfTransfer: boolean;
-  /** Escala más larga en horas (para `maxLayoverHours`), si se conoce. */
+  /** Escala más larga en horas (0 = directo), si se conoce. Filtra `maxLayoverHours` y ordena `shortestLayover`. */
   longestLayoverHours?: number | null;
   /** Estrellas del hotel (paquete), 0..5. */
   hotelStars?: number | null;
@@ -90,7 +95,7 @@ export interface ScoredCandidate {
   premium: boolean;
 }
 
-/** Resultado del ranking: las 4 vistas nombradas + metadatos. Todo reproducible. */
+/** Resultado del ranking: las vistas nombradas + metadatos. Todo reproducible. */
 export interface RankingResult {
   /** Candidatos que pasaron las restricciones, ordenados por `overall` desc. */
   ranked: ScoredCandidate[];
@@ -102,6 +107,11 @@ export interface RankingResult {
   bestValue: ScoredCandidate | null;
   /** Mejores horarios/menos escalas (perfil "schedule"). */
   bestSchedule: ScoredCandidate | null;
+  /**
+   * Escala más corta: menor "escala más larga" del itinerario (un directo = 0 h),
+   * desempate por precio. Solo entre los que informan la duración de sus escalas.
+   */
+  shortestLayover: ScoredCandidate | null;
   /** Mejor general bajo el perfil ACTIVO (argmax del score). No es opinión: es cálculo. */
   bestOverall: ScoredCandidate | null;
   /** Cuántos candidatos pasaron las restricciones. */
@@ -113,6 +123,11 @@ export interface RankingResult {
 
 /** Opciones del motor. */
 export interface ScoreOptions {
+  /**
+   * Pasajeros que pagan: convierte un presupuesto "por persona" a total antes de
+   * filtrar (el precio del candidato es el total del grupo). Default 1.
+   */
+  payingPax?: number;
   /**
    * Cap de sobreprecio (fracción): una opción cuesta "premium" si su priceUsd supera
    * a la más barata en más de este factor. Default 0.25 (+25%, decisión de la sesión).

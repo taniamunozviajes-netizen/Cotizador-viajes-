@@ -267,3 +267,34 @@ describe("score — riesgo de estructura (risk)", () => {
     expect(byId.c1.subScores.risk).toBe(0);
   });
 });
+
+describe("score — escala más corta (shortestLayover)", () => {
+  const L = (id: string, priceUsd: number, longestLayoverHours: number | null | undefined): ScoreCandidate => ({
+    id, priceUsd, durationMinutes: 600, stops: 1, overnight: false, selfTransfer: false, longestLayoverHours,
+  });
+
+  it("la menor escala más larga gana, aunque sea más cara que la más barata", () => {
+    const r = score([L("larga", 300, 7.5), L("corta", 420, 0.75), L("media", 350, 2)], def);
+    expect(r.shortestLayover?.candidate.id).toBe("corta");
+    expect(r.cheapest?.candidate.id).toBe("larga");
+  });
+
+  it("a igual espera desempata por precio", () => {
+    const r = score([L("cara", 500, 1), L("barata", 400, 1)], def);
+    expect(r.shortestLayover?.candidate.id).toBe("barata");
+  });
+
+  it("sin dato de escalas no participa; sin ninguno con dato → null", () => {
+    expect(score([L("sin", 100, null), L("con", 900, 3)], def).shortestLayover?.candidate.id).toBe("con");
+    expect(score([L("a", 100, null), L("b", 200, undefined)], def).shortestLayover).toBeNull();
+  });
+
+  it("un directo (0 h) es la escala más corta", () => {
+    expect(score([L("dir", 800, 0), L("esc", 300, 1)], def).shortestLayover?.candidate.id).toBe("dir");
+  });
+
+  it("maxLayoverHours ahora filtra con la escala real del vuelo", () => {
+    const r = score([L("larga", 300, 7.5), L("corta", 420, 0.75)], { ...def, constraints: { maxLayoverHours: 4 } });
+    expect(r.ranked.map((x) => x.candidate.id)).toEqual(["corta"]);
+  });
+});

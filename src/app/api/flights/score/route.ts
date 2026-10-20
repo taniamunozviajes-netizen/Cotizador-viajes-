@@ -23,6 +23,7 @@ const candidateSchema = z.object({
   overnight: z.boolean().default(false),
   selfTransfer: z.boolean().default(false),
   confidence: z.enum(["estimated", "confirmed"]).optional(),
+  longestLayoverHours: z.number().min(0).nullable().optional(),
   hotelStars: z.number().nullable().optional(),
   hotelPriceUsd: z.number().nullable().optional(),
 });
@@ -32,6 +33,7 @@ const constraintsSchema = z
     maxStops: z.number().nullable(),
     maxLayoverHours: z.number().nullable(),
     budgetUsdMax: z.number().nullable(),
+    budgetPer: z.enum(["person", "total"]),
     noSelfTransfer: z.boolean(),
     noOvernight: z.boolean(),
   })

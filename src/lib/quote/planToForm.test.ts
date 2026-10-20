@@ -38,3 +38,16 @@ describe("planToFormValues", () => {
     expect(form.departureDate).toBe("2026-11-01");
   });
 });
+
+describe("planToFormValues — solo ida con ventana", () => {
+  it("plan days → búsqueda de solo ida con la lista de fechas", () => {
+    const form = planToFormValues(
+      planSearch({ route: { origins: ["TUC"], destinations: ["BUE"] }, dateWindow: { start: "2027-01-01", windowDays: 30 } }, AGENCY),
+    );
+    expect(form.mode).toBe("search");
+    expect(form.roundTrip).toBe(false);
+    expect(form.destination).toBe("AEP, EZE");
+    expect(form.departureDate).toBe("2027-01-01");
+    expect(form.departureDates).toHaveLength(30);
+  });
+});

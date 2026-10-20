@@ -2536,6 +2536,9 @@ button.mx-cell.has-sellable { height: auto; min-height: 40px; padding-top: 4px; 
 .mx-detail-refs { color: var(--text-2); }
 .ws-sidecar-warn { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 12.5px; line-height: 1.5; }
 .ws-sidecar-warn code { font-size: 12px; }
+.ws-stale { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: 12.5px; line-height: 1.5; }
+.ws-stale .link-btn { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.cp-proposal-diff { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; }
 .ws-sidecar-warn .link-btn { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .mx-sources .is-bad { color: var(--danger, #b42318); }
 .mx-sources-warn { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 12.5px; line-height: 1.5; }

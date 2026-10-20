@@ -24,6 +24,7 @@ import type { CabinClass, FlightSearchParams } from "@/lib/flights/types";
 import { shiftDate } from "@/lib/flights/cheapest";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import type { PreferenceProfile } from "@/lib/scoring/types";
+import { payingPaxOf, totalBudgetProfile } from "@/lib/scoring/budget";
 import { planResearch, type ResearchMove } from "@/lib/quote/planResearch";
 import { buildResearchPool, type PooledItinerary, type ResearchChampion } from "@/lib/quote/researchPool";
 import { enrichChampionsWithHotel } from "@/lib/quote/researchHotel";
@@ -57,6 +58,7 @@ const constraintsSchema = z
     maxStops: z.number().int().min(0).nullable().optional(),
     maxLayoverHours: z.number().min(0).nullable().optional(),
     budgetUsdMax: z.number().min(0).nullable().optional(),
+    budgetPer: z.enum(["person", "total"]).optional(),
     noSelfTransfer: z.boolean().optional(),
     noOvernight: z.boolean().optional(),
     excludeDepartureWeekdays: z.array(z.number().int().min(0).max(6)).optional(),
@@ -231,10 +233,14 @@ export const POST = withRequest("quote/research", async (req, rc) => {
   }
 
   // Restricciones sin pesos (ej. solo "sin nocturnos") no deben dejar el ranking sin pesos.
-  const profile: PreferenceProfile = {
-    ...intent.preferences,
-    weights: { ...DEFAULT_WEIGHTS, ...intent.preferences?.weights },
-  };
+  // El presupuesto por persona se lleva a total del grupo (lo que cuesta el vuelo).
+  const profile: PreferenceProfile = totalBudgetProfile(
+    {
+      ...intent.preferences,
+      weights: { ...DEFAULT_WEIGHTS, ...intent.preferences?.weights },
+    },
+    payingPaxOf(intent.passengers),
+  );
   const inputs: PooledItinerary[] = [];
   const trace: TraceStep[] = [];
 
