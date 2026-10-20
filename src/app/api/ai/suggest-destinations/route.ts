@@ -10,7 +10,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { suggestDestinations } from "@/lib/ai/suggestDestinations";
-import { callOpenRouter } from "@/lib/ai/openrouter";
+import { runAiTurn } from "@/lib/ai/turnLog";
 import { openRouterConfig } from "@/lib/config";
 import { withRequest } from "@/lib/requestContext";
 
@@ -19,7 +19,7 @@ const bodySchema = z.object({
   max: z.number().int().min(1).max(10).optional(),
 });
 
-export const POST = withRequest("ai/suggest-destinations", async (req) => {
+export const POST = withRequest("ai/suggest-destinations", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -47,10 +47,8 @@ export const POST = withRequest("ai/suggest-destinations", async (req) => {
   // JSON estructurado corto → un poco más de tokens que la narración de explain.
   const cfg = openRouterConfig();
   const aiConfigured = cfg.useMock || Boolean(cfg.apiKey);
-  const caller = aiConfigured
-    ? (system: string, user: string) => callOpenRouter(system, user, { maxTokens: 120 })
-    : undefined;
-
-  const result = await suggestDestinations(parsed.data.brief, caller, parsed.data.max);
+  const result = await runAiTurn(rc, (turn) =>
+    suggestDestinations(parsed.data.brief, aiConfigured ? turn.llm({ maxTokens: 120 }) : undefined, parsed.data.max),
+  );
   return NextResponse.json({ ...result, aiConfigured });
 });

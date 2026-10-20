@@ -273,14 +273,19 @@ function intentFromLlm(
 /** Intentos del LLM antes de rendirse a la heurística (resiliencia ante fallos transitorios). */
 const LLM_ATTEMPTS = 2;
 
-export async function parseIntent(brief: string, callLLM?: LLMCaller): Promise<ParsedIntent> {
+export interface ParseIntentOptions {
+  /** "Hoy" (YYYY-MM-DD) en la zona de la agencia. Inyectable para tests; default: el reloj real. */
+  today?: string;
+}
+
+export async function parseIntent(brief: string, callLLM?: LLMCaller, opts: ParseIntentOptions = {}): Promise<ParsedIntent> {
   if (callLLM) {
     // Reintenta ante fallos TRANSITORIOS (timeout/5xx/JSON truncado ocasional): el
     // LLM es confiable ~7s, pero una llamada lenta o rota no debe degradar a
     // heurística sin darle una segunda chance. Recién si TODOS fallan, heurística.
     for (let attempt = 0; attempt < LLM_ATTEMPTS; attempt++) {
       try {
-        const today = todayInAgencyTz();
+        const today = opts.today ?? todayInAgencyTz();
         const raw = await callLLM(
           `${SYSTEM_PROMPT}
 
@@ -301,7 +306,7 @@ HOY es ${today}. Un mes sin año es la PRÓXIMA ocurrencia de ese mes desde hoy;
           ...base,
           constraints: applyWeekdayPhrase(base.constraints ?? {}, parseWeekdayPhrase(brief)),
         };
-        const intent = intentFromLlm(parsed, finalProfile, brief);
+        const intent = intentFromLlm(parsed, finalProfile, brief, today);
         return { intent, profile: finalProfile, source: "ai" };
       } catch {
         // LLM caído / JSON inválido / formato inválido → reintenta; si es el último, heurística.

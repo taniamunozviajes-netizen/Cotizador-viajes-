@@ -13,7 +13,7 @@ import { score } from "@/lib/scoring/engine";
 import { resolveScoreDefaults } from "@/lib/scoring/config";
 import { resolveWeights } from "@/lib/scoring/weights";
 import { explain } from "@/lib/ai/explain";
-import { callOpenRouter } from "@/lib/ai/openrouter";
+import { runAiTurn } from "@/lib/ai/turnLog";
 import type { ScoreCandidate } from "@/lib/scoring/types";
 import { withRequest } from "@/lib/requestContext";
 
@@ -35,7 +35,7 @@ const bodySchema = z.object({
   question: z.string().max(500).optional(),
 });
 
-export const POST = withRequest("ai/explain", async (req) => {
+export const POST = withRequest("ai/explain", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -66,6 +66,6 @@ export const POST = withRequest("ai/explain", async (req) => {
     premiumUplift: defaults.premiumUplift,
   });
 
-  const result = await explain(ranking, callOpenRouter, parsed.data.question);
+  const result = await runAiTurn(rc, (turn) => explain(ranking, turn.llm(), parsed.data.question));
   return NextResponse.json({ text: result.text, source: result.source });
 });

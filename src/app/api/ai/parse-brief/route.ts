@@ -10,14 +10,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseBrief } from "@/lib/ai/parseBrief";
-import { callOpenRouter } from "@/lib/ai/openrouter";
+import { runAiTurn } from "@/lib/ai/turnLog";
 import { withRequest } from "@/lib/requestContext";
 
 const bodySchema = z.object({
   brief: z.string().min(1).max(1000),
 });
 
-export const POST = withRequest("ai/parse-brief", async (req) => {
+export const POST = withRequest("ai/parse-brief", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -42,7 +42,7 @@ export const POST = withRequest("ai/parse-brief", async (req) => {
     );
   }
 
-  const { profile, source } = await parseBrief(parsed.data.brief, callOpenRouter);
+  const { profile, source } = await runAiTurn(rc, (turn) => parseBrief(parsed.data.brief, turn.llm()));
   return NextResponse.json({
     weights: profile.weights,
     constraints: profile.constraints ?? {},

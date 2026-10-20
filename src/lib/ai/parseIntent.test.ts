@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { heuristicIntent, parseIntent } from "./parseIntent";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 
+/** Reloj fijo: los ejemplos usan octubre de 2026 y no deben vencer con el calendario real. */
+const TEST_TODAY = "2026-10-01";
+
 const FULL_BRIEF =
   "Córdoba a Madrid, 2 adultos, entre el 10 y 15 de octubre, 7 a 10 noches, barato sin escalas largas, ~USD 5000";
 
@@ -73,7 +76,7 @@ describe("parseIntent", () => {
       weights: { price: 60 },
       constraints: { budgetUsdMax: 5000 },
     });
-    const r = await parseIntent(FULL_BRIEF, async () => json);
+    const r = await parseIntent(FULL_BRIEF, async () => json, { today: TEST_TODAY });
     expect(r.source).toBe("ai");
     expect(r.intent.route).toEqual({ origins: ["COR"], destinations: ["MAD"] });
     expect(r.intent.dateWindow).toEqual({ start: "2026-10-10", windowDays: 6 });
@@ -92,7 +95,7 @@ describe("parseIntent", () => {
       dateWindow: { start: "2026-10-10", windowDays: 0 },
       nightsRange: { min: 7, max: 10 },
     });
-    const r = await parseIntent("COR a MAD y BCN, desde el 10 de octubre, 7 a 10 noches", async () => json);
+    const r = await parseIntent("COR a MAD y BCN, desde el 10 de octubre, 7 a 10 noches", async () => json, { today: TEST_TODAY });
     expect(r.source).toBe("ai");
     expect(r.intent.dateWindow).toEqual({ start: "2026-10-10", windowDays: 30 });
     expect(r.intent.route?.destinations).toEqual(["MAD", "BCN"]);

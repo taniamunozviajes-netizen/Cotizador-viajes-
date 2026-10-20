@@ -9,7 +9,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { explainGrid, type GridOption } from "@/lib/ai/explainGrid";
-import { callOpenRouter } from "@/lib/ai/openrouter";
+import { runAiTurn } from "@/lib/ai/turnLog";
 import { withRequest } from "@/lib/requestContext";
 
 const optionSchema = z.object({
@@ -28,7 +28,7 @@ const bodySchema = z.object({
   question: z.string().max(500).optional(),
 });
 
-export const POST = withRequest("ai/explain-grid", async (req) => {
+export const POST = withRequest("ai/explain-grid", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -53,11 +53,12 @@ export const POST = withRequest("ai/explain-grid", async (req) => {
     );
   }
 
-  const result = await explainGrid(
+  const result = await runAiTurn(rc, (turn) =>
+    explainGrid(
     parsed.data.destination,
     parsed.data.options as GridOption[],
-    callOpenRouter,
+    turn.llm(),
     parsed.data.question,
-  );
+  ));
   return NextResponse.json({ text: result.text, source: result.source });
 });

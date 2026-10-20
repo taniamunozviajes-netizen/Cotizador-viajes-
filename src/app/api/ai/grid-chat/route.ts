@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { routeGridChat } from "@/lib/ai/gridChat";
 import type { GridOption } from "@/lib/ai/explainGrid";
-import { callOpenRouter } from "@/lib/ai/openrouter";
+import { runAiTurn } from "@/lib/ai/turnLog";
 import { withRequest } from "@/lib/requestContext";
 
 const optionSchema = z.object({
@@ -31,7 +31,7 @@ const bodySchema = z.object({
   message: z.string().min(1).max(500),
 });
 
-export const POST = withRequest("ai/grid-chat", async (req) => {
+export const POST = withRequest("ai/grid-chat", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -56,11 +56,12 @@ export const POST = withRequest("ai/grid-chat", async (req) => {
     );
   }
 
-  const result = await routeGridChat(
+  const result = await runAiTurn(rc, (turn) =>
+    routeGridChat(
     parsed.data.destination,
     parsed.data.options as GridOption[],
     parsed.data.message,
-    callOpenRouter,
-  );
+    turn.llm(),
+  ));
   return NextResponse.json(result);
 });

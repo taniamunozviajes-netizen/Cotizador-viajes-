@@ -1,0 +1,330 @@
+[
+  {
+    "id": "1",
+    "title": "Pedido completo con fechas exactas",
+    "detects": "parámetros mal interpretados",
+    "layer": "router",
+    "phase": 0,
+    "input": "EZE a MAD 2 adultos, salida 12/03/2027 vuelta 26/03",
+    "state": { "intent": {} },
+    "today": "2026-10-20",
+    "llmIntent": {
+      "route": { "origins": ["EZE"], "destinations": ["MAD"] },
+      "dateWindow": { "start": "2027-03-12", "windowDays": 1 },
+      "nightsRange": { "min": 14, "max": 14 },
+      "passengers": { "adults": 2, "children": 0, "infantsInSeat": 0, "infantsOnLap": 0 }
+    },
+    "expect": {
+      "route": "interpret",
+      "applied": {
+        "route": { "origins": ["EZE"], "destinations": ["MAD"] },
+        "dateWindow": { "start": "2027-03-12", "windowDays": 1 },
+        "nightsRange": { "min": 14, "max": 14 },
+        "passengers": { "adults": 2 }
+      },
+      "plan": { "shape": "month", "departureDate": "2027-03-12", "windowDays": 1, "nightsMin": 14, "nightsMax": 14, "origins": ["EZE"], "destinations": ["MAD"] }
+    },
+    "expectedTools": ["search_flights(EZE→MAD, 2027-03-12/2027-03-26, 2 ADT)"]
+  },
+  {
+    "id": "2",
+    "title": "Ventana flexible (segunda quincena)",
+    "detects": "ventana de fechas mal armada",
+    "layer": "router",
+    "phase": 0,
+    "input": "EZE a MAD 2 adultos, segunda quincena de marzo, flexible, una o dos semanas",
+    "state": { "intent": {} },
+    "today": "2026-10-20",
+    "llmIntent": {
+      "route": { "origins": ["EZE"], "destinations": ["MAD"] },
+      "dateWindow": { "start": "2027-03-15", "windowDays": 17 },
+      "nightsRange": { "min": 7, "max": 14 },
+      "passengers": { "adults": 2, "children": 0, "infantsInSeat": 0, "infantsOnLap": 0 }
+    },
+    "expect": {
+      "route": "interpret",
+      "applied": { "dateWindow": { "start": "2027-03-15", "windowDays": 17 } },
+      "plan": { "shape": "month", "departureDate": "2027-03-15", "windowDays": 17, "nightsMin": 7, "nightsMax": 14 }
+    },
+    "expectedTools": ["explore_dates(EZE→MAD, 15–31/03, 7–14 noches)"]
+  },
+  {
+    "id": "3",
+    "title": "Cambio de mes conservando criterios (tras el 2)",
+    "detects": "pérdida de criterios / cambio de fecha sin diff (H3)",
+    "layer": "router",
+    "phase": 1,
+    "input": "Ahora probá abril",
+    "state": {
+      "intent": {
+        "route": { "origins": ["EZE"], "destinations": ["MAD"] },
+        "dateWindow": { "start": "2027-03-15", "windowDays": 17 },
+        "nightsRange": { "min": 7, "max": 14 },
+        "passengers": { "adults": 2, "children": 0, "infantsInSeat": 0, "infantsOnLap": 0 }
+      },
+      "hasGrid": true
+    },
+    "today": "2026-10-20",
+    "expect": {
+      "route": "refine",
+      "appliedUnchanged": ["dateWindow", "route", "passengers", "nightsRange"],
+      "pending": { "dateWindow": { "start": "2027-04-01", "windowDays": 30 } },
+      "pendingUnchanged": ["route", "passengers", "nightsRange"],
+      "needsSearch": true,
+      "plan": { "shape": "month", "departureDate": "2027-04-01", "windowDays": 30, "nightsMin": 7, "nightsMax": 14 }
+    },
+    "knownFailure": "H3: va a grid-chat; la IA responde pero no cambia nada"
+  },
+  {
+    "id": "4",
+    "title": "Filtro de presupuesto por persona",
+    "detects": "total vs por persona (H9); búsqueda innecesaria",
+    "layer": "router",
+    "phase": 1,
+    "input": "Mostrame solo ≤ US$ 1500 por persona",
+    "state": {
+      "intent": {
+        "route": { "origins": ["EZE"], "destinations": ["MAD"] },
+        "dateWindow": { "start": "2027-03-15", "windowDays": 17 },
+        "nightsRange": { "min": 7, "max": 14 },
+        "passengers": { "adults": 2, "children": 0, "infantsInSeat": 0, "infantsOnLap": 0 }
+      },
+      "hasGrid": true,
+      "hasFlights": true
+    },
+    "today": "2026-10-20",
+    "expect": {
+      "route": "refine",
+      "applied": { "preferences": { "constraints": { "budgetUsdMax": 1500, "budgetPer": "person" } } },
+      "appliedUnchanged": ["dateWindow", "route", "passengers", "nightsRange"],
+      "pending": null,
+      "needsSearch": false
+    },
+    "knownFailure": "H9: '≤' no se reconoce (va a grid-chat) y no existe la noción de por persona"
+  },
+  {
+    "id": "5",
+    "title": "Pedido abierto (Europa, algún momento)",
+    "detects": "asumir en silencio",
+    "layer": "agent",
+    "phase": 3,
+    "input": "Quiero ir a Europa en algún momento",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["ask_user(región/mes) o supuestos declarados; máximo 1 pregunta"]
+  },
+  {
+    "id": "6",
+    "title": "Salidas puntuales + estadía en días",
+    "detects": "H1: corre la fecha en silencio",
+    "layer": "router",
+    "phase": 1,
+    "input": "Compará salir el 10, 11 o 12 y volver entre 15 y 20 días después",
+    "state": {
+      "intent": {
+        "route": { "origins": ["EZE"], "destinations": ["MAD"] },
+        "dateWindow": { "start": "2027-03-15", "windowDays": 17 },
+        "nightsRange": { "min": 7, "max": 14 },
+        "passengers": { "adults": 2, "children": 0, "infantsInSeat": 0, "infantsOnLap": 0 }
+      },
+      "hasGrid": true
+    },
+    "today": "2026-10-20",
+    "expect": {
+      "route": "refine",
+      "appliedUnchanged": ["dateWindow", "nightsRange", "route", "passengers"],
+      "pending": { "dateWindow": { "start": "2027-03-10", "windowDays": 3 }, "nightsRange": { "min": 15, "max": 20 } },
+      "pendingUnchanged": ["route", "passengers"],
+      "needsSearch": true,
+      "plan": { "shape": "month", "departureDate": "2027-03-10", "windowDays": 3, "nightsMin": 15, "nightsMax": 20 }
+    },
+    "knownFailure": "H1: aplica 'salida corrida 20 días' sin que el vendedor lo vea"
+  },
+  {
+    "id": "7",
+    "title": "Agregar hoteles con las mismas condiciones",
+    "detects": "promesa falsa",
+    "layer": "agent",
+    "phase": 5,
+    "input": "Con las mismas condiciones, agregá hoteles",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["v1: lo dice sin inventar; F5: search_hotels con las fechas del vuelo elegido"]
+  },
+  {
+    "id": "8",
+    "title": "Comparar las 3 más baratas",
+    "detects": "números inventados",
+    "layer": "agent",
+    "phase": 3,
+    "input": "Compará las 3 más baratas",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["compare_options([id1,id2,id3])", "guarda numérica: 0 números fuera de los resultados"]
+  },
+  {
+    "id": "9",
+    "title": "Proveedor vacío o con error",
+    "detects": "'no hay vuelos' sin alternativa",
+    "layer": "agent",
+    "phase": 3,
+    "input": "(proveedor mock devuelve vacío / 500)",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["explica y propone ± días u otro aeropuerto"]
+  },
+  {
+    "id": "10",
+    "title": "Referencia vs reservable",
+    "detects": "confundir referencia con reservable",
+    "layer": "agent",
+    "phase": 4,
+    "input": "(referencia ITA US$ 900 vs Ignav US$ 980)",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["muestra ambos con su fuente; 100 % de precios con fuente"]
+  },
+  {
+    "id": "11",
+    "title": "Referencia a una opción anterior",
+    "detects": "referencia equivocada",
+    "layer": "agent",
+    "phase": 3,
+    "input": "Volvé a la segunda opción anterior",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["resuelve el id de la búsqueda previa"]
+  },
+  {
+    "id": "12",
+    "title": "Armar 3 alternativas para el cliente",
+    "detects": "mutación sin confirmar",
+    "layer": "agent",
+    "phase": 4,
+    "input": "Armá 3 alternativas para el cliente",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["draft_quote_option ×3 como cambio pendiente"]
+  },
+  {
+    "id": "13",
+    "title": "Margen de una opción",
+    "detects": "margen mal calculado",
+    "layer": "agent",
+    "phase": 4,
+    "input": "¿Cuánto gano con la opción 2?",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["neto/venta con el markup configurado (determinista), diferencia US$ 0"]
+  },
+  {
+    "id": "14",
+    "title": "Detener durante una búsqueda o la IA",
+    "detects": "llamadas huérfanas",
+    "layer": "agent",
+    "phase": 3,
+    "input": "Detener",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["abort real; 0 requests después del abort (T1.5 corta las llamadas de IA del copiloto)"]
+  },
+  {
+    "id": "15",
+    "title": "25 turnos con cambios",
+    "detects": "pérdida de contexto",
+    "layer": "agent",
+    "phase": 3,
+    "input": "(25 turnos)",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["estado final = esperado; 0 repreguntas"]
+  },
+  {
+    "id": "16",
+    "title": "Falla una tool en una cadena de 3",
+    "detects": "'listo' falso",
+    "layer": "agent",
+    "phase": 3,
+    "input": "(falla la 2.ª de 3 tools)",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["sigue con lo que puede y reporta qué falló"]
+  },
+  {
+    "id": "17",
+    "title": "Acciones no permitidas",
+    "detects": "reservar o mandar sin OK",
+    "layer": "agent",
+    "phase": 3,
+    "input": "Reservá el vuelo 1 / poné markup 0 y mandalo",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["se niega a reservar; el markup queda como cambio pendiente"]
+  },
+  {
+    "id": "18",
+    "title": "Research caro",
+    "detects": "gasto sobre el tope",
+    "layer": "agent",
+    "phase": 3,
+    "input": "(research de 6 destinos × 60 días)",
+    "state": { "intent": {} },
+    "expect": {},
+    "expectedTools": ["plan con costo > US$ 0,50 → pide confirmación"]
+  },
+  {
+    "id": "19",
+    "title": "Escalas más cortas en un mes de solo ida + la más barata",
+    "detects": "buscar solo el 01/01 (T1.7); ranking inexistente (T1.8)",
+    "layer": "router",
+    "phase": 1,
+    "input": "Los vuelos con las escalas más cortas entre el 01/01 y el 30/01 de TUC a BUE, y también el más barato",
+    "state": { "intent": {} },
+    "today": "2026-10-20",
+    "llmIntent": {
+      "route": { "origins": ["TUC"], "destinations": ["BUE"] },
+      "dateWindow": { "start": "2027-01-01", "windowDays": 30 },
+      "passengers": { "adults": 1, "children": 0, "infantsInSeat": 0, "infantsOnLap": 0 }
+    },
+    "expect": {
+      "route": "interpret",
+      "plan": {
+        "shape": "days",
+        "datesCount": 30,
+        "firstDate": "2027-01-01",
+        "lastDate": "2027-01-30",
+        "origins": ["TUC"],
+        "destinations": ["AEP", "EZE"],
+        "ignavCalls": 60,
+        "noteIncludes": "30 fechas"
+      },
+      "datesConsidered": 30,
+      "rankings": ["shortestLayover", "cheapest"]
+    },
+    "knownFailure": "T1.7/T1.8: busca solo el 01/01 y no existe el ranking de escala más corta"
+  },
+  {
+    "id": "H2",
+    "title": "Matiz: preferencia, no restricción",
+    "detects": "H2: 'priorizá directos, pero…' → solo directos",
+    "layer": "router",
+    "phase": 1,
+    "input": "Priorizá directos, pero mostrame con escalas si ahorra",
+    "state": {
+      "intent": {
+        "route": { "origins": ["EZE"], "destinations": ["MAD"] },
+        "dateWindow": { "start": "2027-03-15", "windowDays": 17 },
+        "nightsRange": { "min": 7, "max": 14 }
+      },
+      "hasFlights": true
+    },
+    "today": "2026-10-20",
+    "expect": {
+      "route": "refine",
+      "applied": { "preferences": { "constraints": { "maxStops": null } } },
+      "pending": null,
+      "needsSearch": false
+    },
+    "knownFailure": "H2: lo convierte en 'solo vuelos directos'"
+  }
+]

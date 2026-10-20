@@ -16,8 +16,7 @@ import { z } from "zod";
 import { parseIntent } from "@/lib/ai/parseIntent";
 import { detectRouteShape, unsupportedMessage } from "@/lib/ai/multiCity";
 import { unservedStore } from "@/lib/ai/unservedStore";
-import { callOpenRouter } from "@/lib/ai/openrouter";
-import type { LLMCaller } from "@/lib/ai/explain";
+import { runAiTurn } from "@/lib/ai/turnLog";
 import { openRouterConfig } from "@/lib/config";
 import { withRequest } from "@/lib/requestContext";
 
@@ -26,14 +25,13 @@ import { withRequest } from "@/lib/requestContext";
  * tokens (un brief largo/complejo trunca los 220 default de `explain` → JSON roto →
  * heurística) y más timeout (Novita/Kimi puede tardar en respuestas más largas).
  */
-const intentLLM: LLMCaller = (system, user) =>
-  callOpenRouter(system, user, { maxTokens: 900, timeoutMs: 30_000 });
+const INTENT_LLM_OPTS = { maxTokens: 900, timeoutMs: 30_000 };
 
 const bodySchema = z.object({
   brief: z.string().min(1).max(1000),
 });
 
-export const POST = withRequest("ai/parse-intent", async (req) => {
+export const POST = withRequest("ai/parse-intent", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -64,7 +62,7 @@ export const POST = withRequest("ai/parse-intent", async (req) => {
   const cfg = openRouterConfig();
   const aiConfigured = !!cfg.apiKey && !cfg.useMock;
 
-  const { intent, profile, source } = await parseIntent(parsed.data.brief, intentLLM);
+  const { intent, profile, source } = await runAiTurn(rc, (turn) => parseIntent(parsed.data.brief, turn.llm(INTENT_LLM_OPTS)));
 
   // ¿Pidió un viaje por etapas? El sistema todavía no arma multi-city en un solo
   // ticket, y hasta ahora eso se degradaba en silencio: el pedido se interpretaba

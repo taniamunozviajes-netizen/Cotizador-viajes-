@@ -10,7 +10,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { explainResearch, type ChampionInput } from "@/lib/ai/explainResearch";
-import { callOpenRouter } from "@/lib/ai/openrouter";
+import { runAiTurn } from "@/lib/ai/turnLog";
 import { withRequest } from "@/lib/requestContext";
 
 const championSchema = z.object({
@@ -28,7 +28,7 @@ const bodySchema = z.object({
   question: z.string().max(500).optional(),
 });
 
-export const POST = withRequest("ai/explain-research", async (req) => {
+export const POST = withRequest("ai/explain-research", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -53,10 +53,11 @@ export const POST = withRequest("ai/explain-research", async (req) => {
     );
   }
 
-  const result = await explainResearch(
+  const result = await runAiTurn(rc, (turn) =>
+    explainResearch(
     parsed.data.champions as ChampionInput[],
-    callOpenRouter,
+    turn.llm(),
     parsed.data.question,
-  );
+  ));
   return NextResponse.json({ text: result.text, source: result.source });
 });
