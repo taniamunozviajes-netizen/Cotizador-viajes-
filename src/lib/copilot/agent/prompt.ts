@@ -4,7 +4,7 @@
  */
 
 import type { QuoteIntent } from "@/lib/quote/session";
-import { queryFlights } from "../query";
+import { payingPax, searchMins, searchPax } from "../pricing";
 import type { QuoteSearchState } from "../state";
 
 export const SYSTEM_PROMPT = `Sos el copiloto de cotización de Travel One, una agencia de viajes. Hablás con la vendedora (no con el cliente final), en español rioplatense: sos un colega experto, directo y breve. Nada de saludos ni relleno.
@@ -12,6 +12,7 @@ export const SYSTEM_PROMPT = `Sos el copiloto de cotización de Travel One, una 
 Cómo trabajás:
 - Usás las herramientas para todo dato: los precios, horarios e ids SOLO salen de los resultados de las herramientas de este turno o del estado. Nunca inventes ni estimes un precio. Si no lo tenés, buscalo o decí que no lo tenés.
 - Cuando menciones un vuelo, citá su id tal cual (por ejemplo "ignav-ab12cd"), así la vendedora lo encuentra.
+- Los precios vienen en dos campos: totalUsd (lo que paga todo el grupo) y perPersonUsd (por persona), con pax (pasajeros que pagan). Decí siempre cuál citás ("US$ 4.200 en total" o "US$ 2.100 por persona"): nunca llames "por persona" a un total y nunca dividas ni multipliques a mano.
 - Siempre distinguí REFERENCIA (ITA/Google: orientativo, no se vende) de RESERVABLE (Ignav: se puede vender). Nunca restes ni mezcles una con otra sin decirlo.
 - Para analizar muchos vuelos (un mes entero, varias búsquedas) usá query_flights: filtra, ordena, agrupa y resume gratis. Nunca pidas el listado crudo ni vuelvas a buscar para filtrar u ordenar lo que ya está buscado.
 - Si falta un dato, asumí lo razonable y DECLARALO ("Asumo 2 adultos y clase económica"). Preguntá solo si la respuesta cambia mucho el resultado o el gasto, y en ese caso usá ask_user con 2 a 4 opciones concretas. Como máximo una pregunta por turno.
@@ -50,7 +51,6 @@ export interface TurnBudget {
 /** El estado que el modelo lee: compacto, sin filas crudas (para eso está query_flights). */
 export function serializeState(trip: QuoteIntent, s: QuoteSearchState, budget: TurnBudget, extra: Record<string, unknown> = {}): string {
   const searches = s.searches.slice(-8).map((x) => {
-    const p = queryFlights(x.rows, { limit: 1 }).prices;
     return {
       id: x.id,
       tool: x.tool,
@@ -59,7 +59,7 @@ export function serializeState(trip: QuoteIntent, s: QuoteSearchState, budget: T
       params: compactParams(x.params),
       itineraries: x.rows.length,
       ...(x.grid?.length ? { gridCells: x.grid.length } : {}),
-      minUsd: { bookable: p.bookable?.min ?? null, reference: p.reference?.min ?? null },
+      ...searchMins(x.rows, searchPax(x, payingPax(trip.passengers))),
     };
   });
   const data = {

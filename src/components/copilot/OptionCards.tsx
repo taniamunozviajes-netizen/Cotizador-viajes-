@@ -44,6 +44,23 @@ export function SourceBadge({ source, provider }: { source: OptionRow["source"];
   );
 }
 
+/**
+ * El precio de una tarjeta: el TOTAL del grupo y, con más de un pasajero, el por persona
+ * debajo ("US$ 2.100 por persona · 2 pax"). Nunca uno sin decir cuál es.
+ */
+export function PriceLabel({ totalUsd, perPersonUsd, pax, empty = "s/precio" }: { totalUsd: number | null; perPersonUsd?: number | null; pax?: number; empty?: string }) {
+  if (totalUsd === null) return <>{empty}</>;
+  if (!pax || pax <= 1 || typeof perPersonUsd !== "number") return <>{money(totalUsd, "USD")}</>;
+  return (
+    <>
+      {money(totalUsd, "USD")} <span className="cp-price-basis">total</span>
+      <span className="cp-price-pp">
+        {money(perPersonUsd, "USD")} por persona · {pax} pax
+      </span>
+    </>
+  );
+}
+
 function layoverText(r: OptionRow): string {
   if (r.stops === 0) return "Directo";
   const parts = r.layovers.map((l) => `${l.airport || "?"} ${l.minutes === null ? "s/d" : formatDuration(l.minutes)}`);
@@ -86,7 +103,9 @@ export function OptionCard({
   return (
     <article className="cp-card" data-source={row.source} data-in-quote={inQuote || undefined} aria-label={`${row.route} ${row.departureDate}`}>
       <header className="cp-card-head">
-        <span className="cp-card-price">{row.priceUsd === null ? "s/precio" : money(row.priceUsd, "USD")}</span>
+        <span className="cp-card-price">
+          <PriceLabel totalUsd={row.priceUsd} perPersonUsd={row.perPersonUsd} pax={row.pax} />
+        </span>
         <SourceBadge source={row.source} provider={row.provider} />
       </header>
       <div className="cp-card-line">
@@ -170,7 +189,9 @@ function CompareTable({ rows, onClose }: { rows: OptionRow[]; onClose: () => voi
                     <span className="cp-card-id">{r.id}</span>
                     <SourceBadge source={r.source} provider={r.provider} />
                   </th>
-                  <td>{r.priceUsd === null ? "—" : money(r.priceUsd, "USD")}</td>
+                  <td>
+                    <PriceLabel totalUsd={r.priceUsd} perPersonUsd={r.perPersonUsd} pax={r.pax} empty="—" />
+                  </td>
                   <td>{delta === null ? "—" : delta === 0 ? "el más barato" : `+${money(delta, "USD")}`}</td>
                   <td>{layoverText(r)}</td>
                   <td>{formatDuration(r.durationMinutes)}</td>

@@ -68,7 +68,7 @@ describe("tools expuestas al modelo", () => {
     const flights = Array.from({ length: 300 }, (_, i) => makeFlight({ date: "2027-03-12", origin: "EZE", destination: "MAD", priceUsd: 900 + i, flightNumber: `9${i}` }));
     const s = serializeState(TRIP, stateWith([{ id: "s1", results: flights }]), { capUsd: 0.5 });
     expect(s.length).toBeLessThan(2000);
-    expect(JSON.parse(s).searches[0]).toMatchObject({ id: "s1", itineraries: 300, minUsd: { bookable: 900 } });
+    expect(JSON.parse(s).searches[0]).toMatchObject({ id: "s1", itineraries: 300, pax: 2, minTotalUsd: { bookable: 900 }, minPerPersonUsd: { bookable: 450 } });
     expect(SYSTEM_PROMPT).toMatch(/query_flights/);
     expect(summarizeHistory(Array.from({ length: 10 }, (_, i) => ({ role: "user" as const, text: `m${i}` })))).toMatch(/^\(4 mensajes anteriores omitidos\)/);
   });
@@ -201,8 +201,19 @@ describe("guarda numérica (T3.5)", () => {
     expect(checkNumbers("Otra a USD 1.500 y otra a $ 77.", allowed)).toEqual({ ok: false, unsupported: [1500, 77] });
     // Solo se vigilan los montos: fechas y conteos derivados no son precios.
     expect(checkNumbers("Ventana del 10/05/27 al 16/05, 27 opciones.", allowed).ok).toBe(true);
-    a.addPax(2);
-    expect(checkNumbers("US$ 657 por persona.", a.seal()).ok).toBe(true);
+    // El por persona no se calcula en la guarda: tiene que venir explícito de una tool.
+    expect(checkNumbers("US$ 657 por persona.", a.seal()).ok).toBe(false);
+    a.addValue({ totalUsd: 1314, perPersonUsd: 657, pax: 2 });
+    expect(checkNumbers("US$ 1.314 en total, US$ 657 por persona.", a.seal()).ok).toBe(true);
+  });
+
+  it("las diferencias solo se permiten entre montos del mismo tipo (total con total)", () => {
+    const a = new AllowedNumbers();
+    a.addValue({ top: [{ totalUsd: 2000, perPersonUsd: 1000 }, { totalUsd: 2400, perPersonUsd: 1200 }] });
+    const allowed = a.seal();
+    expect(checkNumbers("La otra sale US$ 400 más en total (US$ 200 más por persona).", allowed).ok).toBe(true);
+    // 2400 − 1000 mezcla total con por persona: no es un dato.
+    expect(checkNumbers("Diferencia de US$ 1.400.", allowed).ok).toBe(false);
   });
 
   it("si el texto inventa un precio, reintenta una vez y después cae al fallback determinista", async () => {
@@ -264,8 +275,8 @@ describe("Fase 4: lo que el hilo muestra además del texto", () => {
       [
         { tools: [{ name: "get_quote", args: {} }] },
         (ctx) => {
-          const t = (ctx.results[0].output as { options: { totals: { marginUsd: number; totalUsd: number } }[] }).options[0].totals;
-          return { text: `Ganás US$ ${t.marginUsd} sobre US$ ${t.totalUsd}.` };
+          const t = (ctx.results[0].output as { options: { totals: { marginTotalUsd: number; totalUsd: number } }[] }).options[0].totals;
+          return { text: `Ganás US$ ${t.marginTotalUsd} sobre US$ ${t.totalUsd}.` };
         },
       ],
       { quote },

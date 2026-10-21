@@ -10,18 +10,16 @@ import { intentDiff, intentPatch } from "@/lib/quote/refineIntent";
 import type { ProposalAction } from "../thread";
 import { findRow, rowsOf, type FlightRow, type Requirement } from "../state";
 import { criterionLabel } from "../presentation";
-import { filterFromRequirements, queryFlights, sortRows } from "../query";
+import { MAX_RESULT_CHARS, filterFromRequirements, queryFlights, sortRows } from "../query";
 import { checkDates, checkIata, checkPax, emptyGuard } from "../guards";
+import { explicitPrices, explicitRow, payingPax, perPerson, rowPax, searchMins, searchPax } from "../pricing";
 import { flightFilter, groupBy, iata, isoDate, paxFields, requirementCriterion, sortSpec } from "./schemas";
 import { ToolError, defineTool } from "./types";
 
 /** Tope de gasto por pedido (IA + proveedores), decisión de la usuaria. */
 export const REQUEST_BUDGET_USD = 0.5;
 
-const payingPaxOf = (trip: QuoteIntent) => {
-  const p = trip.passengers;
-  return p ? Math.max(1, p.adults + p.children + p.infantsInSeat) : 1;
-};
+const payingPaxOf = (trip: QuoteIntent) => payingPax(trip.passengers);
 
 // ---------------------------------------------------------------- get_state
 
@@ -43,7 +41,6 @@ export const getState = defineTool({
         assumptions: s.intent.assumptions,
         requirements: s.intent.requirements,
         searches: s.searches.map((x) => {
-          const prices = queryFlights(x.rows, { limit: 1 }).prices;
           return {
             id: x.id,
             tool: x.tool,
@@ -54,7 +51,7 @@ export const getState = defineTool({
             sources: x.sources,
             itineraries: x.rows.length,
             gridCells: x.grid?.length,
-            minUsd: { bookable: prices.bookable?.min ?? null, reference: prices.reference?.min ?? null },
+            ...searchMins(x.rows, searchPax(x, payingPaxOf(ctx.trip))),
             costUsd: x.costUsd,
             truncated: x.truncated,
           };
@@ -111,7 +108,30 @@ export const queryFlightsTool = defineTool({
       topPerGroup: a.topPerGroup,
       payingPax: payingPaxOf(ctx.trip),
     });
-    return { state: ctx.state, output: { appliedFilter: filter, ...result } };
+    // Precios al modelo: total del grupo y por persona, con los pax de la búsqueda de cada fila.
+    const fallback = payingPaxOf(ctx.trip);
+    const paxOfId = (id: string) => {
+      const r = findRow(ctx.state, id);
+      return r ? rowPax(ctx.state, r, fallback) : fallback;
+    };
+    const paxSet = new Set(rows.map((r) => rowPax(ctx.state, r, fallback)));
+    const statsPax = paxSet.size === 1 ? [...paxSet][0] : paxSet.size === 0 ? fallback : null;
+    let output = {
+      appliedFilter: filter,
+      ...result,
+      pax: statsPax ?? [...paxSet].sort(),
+      prices: explicitPrices(result.prices, statsPax),
+      ...(result.groups ? { groups: result.groups.map((g) => ({ ...g, prices: explicitPrices(g.prices, statsPax, true) })) } : {}),
+      top: result.top.map((r) => explicitRow(r, paxOfId(r.id))),
+      ...(statsPax === null ? { note: "Las búsquedas tienen pasajeros distintos: el por persona va en cada fila del top." } : {}),
+    };
+    // Con los dos precios explícitos el resultado crece: se recorta igual que en el motor.
+    while (JSON.stringify(output).length > MAX_RESULT_CHARS) {
+      if (output.top.length > 3) output = { ...output, top: output.top.slice(0, Math.ceil(output.top.length * 0.8)), truncated: true };
+      else if (output.groups && output.groups.length > 5) output = { ...output, groups: output.groups.slice(0, Math.ceil(output.groups.length * 0.8)), truncated: true };
+      else break;
+    }
+    return { state: ctx.state, output };
   },
 });
 
@@ -142,12 +162,17 @@ export const compareOptions = defineTool({
     }
     const options = found.map((r) => {
       const min = minBySource.get(r.source);
+      const pax = rowPax(ctx.state, r, payingPaxOf(ctx.trip));
+      const delta = r.priceUsd !== null && min !== undefined ? Math.round((r.priceUsd - min) * 100) / 100 : null;
       return {
         id: r.id,
         source: r.source,
         provider: r.provider,
-        priceUsd: r.priceUsd,
-        deltaVsCheapestSameSourceUsd: r.priceUsd !== null && min !== undefined ? Math.round((r.priceUsd - min) * 100) / 100 : null,
+        totalUsd: r.priceUsd,
+        perPersonUsd: r.priceUsd === null ? null : perPerson(r.priceUsd, pax),
+        pax,
+        deltaVsCheapestSameSourceTotalUsd: delta,
+        deltaVsCheapestSameSourcePerPersonUsd: delta === null ? null : perPerson(delta, pax),
         departureDate: r.departureDate,
         returnDate: r.returnDate,
         departureTime: r.departureTime,

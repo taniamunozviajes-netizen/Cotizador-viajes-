@@ -329,6 +329,9 @@ function optionRowFrom(v: unknown): OptionRow | null {
     offerId: strOr(v.offerId, v.id),
     searchId: strOr(v.searchId, ""),
     pricedAt: strOr(v.pricedAt, ""),
+    // Las tarjetas guardadas antes del ajuste 2 no traen el por persona: sin dato, 1 pasajero.
+    perPersonUsd: numOrNull(v.perPersonUsd ?? (typeof v.pax === "number" ? null : v.priceUsd)),
+    pax: Math.max(1, numOr(v.pax, 1)),
   };
 }
 
@@ -341,7 +344,7 @@ function whyFrom(v: unknown): WhyInfo | undefined {
   );
   const prices = (Array.isArray(v.prices) ? v.prices : []).filter(isRec).flatMap((p) =>
     typeof p.id === "string"
-      ? [{ id: p.id, priceUsd: numOrNull(p.priceUsd), source: p.source === "bookable" ? ("bookable" as const) : ("reference" as const), provider: strOr(p.provider, ""), at: strOr(p.at, "") }]
+      ? [{ id: p.id, priceUsd: numOrNull(p.priceUsd), perPersonUsd: numOrNull(p.perPersonUsd ?? p.priceUsd), pax: Math.max(1, numOr(p.pax, 1)), source: p.source === "bookable" ? ("bookable" as const) : ("reference" as const), provider: strOr(p.provider, ""), at: strOr(p.at, "") }]
       : [],
   );
   return { criteria, prices, assumptions: strings(v.assumptions) };

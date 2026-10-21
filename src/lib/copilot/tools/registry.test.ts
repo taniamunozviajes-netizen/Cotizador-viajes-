@@ -136,6 +136,13 @@ describe("search_flights + query_flights (todos los vuelos de un mes)", () => {
     expect(out.groupCount).toBe(30);
     expect(out.top.every((t) => t.stops === 0)).toBe(true);
     expect(JSON.stringify(out).length).toBeLessThanOrEqual(MAX_RESULT_CHARS + 200);
+    // Ajuste 2: el modelo nunca ve un priceUsd suelto, sino el total y el por persona (2 adultos).
+    const row = out.top[0] as unknown as Record<string, unknown>;
+    expect(row.priceUsd).toBeUndefined();
+    expect(row.pax).toBe(2);
+    expect(row.perPersonUsd).toBe(Math.round(((row.totalUsd as number) / 2) * 100) / 100);
+    const stats = (out as unknown as { prices: { bookable: { totalUsd: { min: number }; perPersonUsd: { min: number } } } }).prices.bookable;
+    expect(stats.perPersonUsd.min).toBe(Math.round((stats.totalUsd.min / 2) * 100) / 100);
 
     // Lo explícito pisa la restricción; y se puede pedir sin restricciones.
     const loose = await runTool("query_flights", { applyConstraints: false, limit: 3 }, ctxOf(api, state));
@@ -187,12 +194,17 @@ describe("compare_options, verify_price y compare_structures resuelven ids del d
     const r = await runTool("compare_options", { ids: [...ids, "inexistente"] }, ctxOf(api, s.state));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    const out = r.output as { options: Array<{ source: string; priceUsd: number; deltaVsCheapestSameSourceUsd: number }>; mixedSources: boolean; notFound: string[] };
+    const out = r.output as {
+      options: Array<{ source: string; totalUsd: number; perPersonUsd: number; pax: number; deltaVsCheapestSameSourceTotalUsd: number }>;
+      mixedSources: boolean;
+      notFound: string[];
+    };
     expect(out.mixedSources).toBe(true);
     expect(out.notFound).toEqual(["inexistente"]);
     const ref = out.options.find((o) => o.source === "reference");
-    expect(ref?.deltaVsCheapestSameSourceUsd).toBe(0);
-    expect(out.options.find((o) => o.priceUsd === 1100)?.deltaVsCheapestSameSourceUsd).toBe(120);
+    expect(ref?.deltaVsCheapestSameSourceTotalUsd).toBe(0);
+    expect(out.options.find((o) => o.totalUsd === 1100)?.deltaVsCheapestSameSourceTotalUsd).toBe(120);
+    expect(out.options.every((o) => o.perPersonUsd === Math.round((o.totalUsd / o.pax) * 100) / 100)).toBe(true);
   });
 
   it("verify_price manda la oferta cruda guardada y registra el costo; id inexistente → not_found", async () => {

@@ -10,6 +10,7 @@ import { DEFAULT_RESEARCH_BUDGET } from "@/lib/quote/researchBudget";
 import { MAX_MARKETS } from "@/lib/flights/compareMarkets";
 import { buildSearchRecord, findOffer, findRow, searchStateReducer, type GridCell, type NewSearch, type QuoteSearchState } from "../state";
 import { queryFlights } from "../query";
+import { explicitPrices, explicitRow, explicitUsd, payingPax, searchPax } from "../pricing";
 import { checkDates, checkIata, checkPax, emptyGuard, type GuardResult } from "../guards";
 import { cabinClass, iata, isoDate, market, paxFields } from "./schemas";
 import { ToolError, defineTool, type ToolContext } from "./types";
@@ -155,8 +156,9 @@ export const searchFlights = defineTool({
         sources: rec.sources,
         combosFailed: data.combosFailed ?? 0,
         truncated: rec.truncated,
-        prices: q.prices,
-        top: q.top,
+        pax: payingPax(pax),
+        prices: explicitPrices(q.prices, payingPax(pax)),
+        top: q.top.map((r) => explicitRow(r, payingPax(pax))),
         hint: "Analizá el dataset con query_flights (searchIds: [searchId]); no vuelvas a buscar para filtrar u ordenar.",
       },
     };
@@ -262,11 +264,12 @@ export const exploreDates = defineTool({
       warnings,
       output: {
         searchId: id,
-        ...summary,
+        pax: payingPax(pax),
+        ...(explicitUsd(summary, payingPax(pax)) as typeof summary),
         cellsWithPrice: grid.filter((c) => c.source === "reference" && c.priceUsd !== null).length,
         verifiedCells: grid.filter((c) => c.source === "bookable").length,
         totalCells: data.cells?.length ?? 0,
-        note: "El mínimo de referencia es ESTIMADO (no vendible); los vendibles verificados van aparte.",
+        note: "El mínimo de referencia es ESTIMADO (no vendible); los vendibles verificados van aparte. Precios: total del grupo (totalUsd) y por persona (perPersonUsd).",
       },
     };
   },
@@ -293,7 +296,10 @@ export const verifyPrice = defineTool({
       costUsd: IGNAV_USD,
       summary: { itineraryId: a.id, outcome: data.outcome ?? null },
     });
-    return { state, spentUsd: IGNAV_USD, output: { searchId: id, itineraryId: a.id, ...(data.outcome ?? {}) } };
+    // Al modelo: el resultado sin la oferta cruda, con el precio anterior y el actual en total y por persona.
+    const { offer: _verified, ...outcome } = data.outcome ?? {};
+    const pax = payingPax(body.pax);
+    return { state, spentUsd: IGNAV_USD, output: { searchId: id, itineraryId: a.id, pax, ...(explicitUsd(outcome, pax) as Record<string, unknown>) } };
   },
 });
 
@@ -321,7 +327,8 @@ export const compareMarkets = defineTool({
       costUsd,
       summary: { itineraryId: a.id, result: (data.result ?? data) as Record<string, unknown> },
     });
-    return { state, spentUsd: costUsd, output: { searchId: id, itineraryId: a.id, result: data.result ?? data } };
+    const pax = payingPax(body.pax);
+    return { state, spentUsd: costUsd, output: { searchId: id, itineraryId: a.id, pax, result: explicitUsd(data.result ?? data, pax) } };
   },
 });
 
@@ -360,7 +367,8 @@ export const compareStructures = defineTool({
       ...(a.minSavingUsd !== undefined ? { minSavingUsd: a.minSavingUsd } : {}),
     };
     const data = await ctx.api("/api/flights/compare-structures", body, ctx.signal);
-    return { state: ctx.state, output: data };
+    const pax = payingPax(ctx.trip.passengers);
+    return { state: ctx.state, output: { pax, ...(explicitUsd(data, pax) as Record<string, unknown>) } };
   },
 });
 
@@ -402,9 +410,15 @@ export const priceContext = defineTool({
       ...(a.minPoints ? { minPoints: a.minPoints } : {}),
     };
     const data = (await ctx.api("/api/flights/price-context", body, ctx.signal)) as { context?: unknown };
+    const pax = row ? searchPax(ctx.state.searches.find((s) => s.id === row.searchId), payingPax(ctx.trip.passengers)) : payingPax(ctx.trip.passengers);
     return {
       state: ctx.state,
-      output: { priceUsd, ...(row ? { itineraryId: row.id, priceSource: row.source } : {}), context: data.context ?? data },
+      output: {
+        ...(explicitUsd({ priceUsd }, pax) as Record<string, unknown>),
+        pax,
+        ...(row ? { itineraryId: row.id, priceSource: row.source } : {}),
+        context: explicitUsd(data.context ?? data, pax),
+      },
     };
   },
 });
@@ -476,11 +490,16 @@ export const runResearch = defineTool({
       throw Object.assign(err as Error, { state });
     }
     const costUsd = typeof data.budgetSpent?.spendUsd === "number" ? round4(data.budgetSpent.spendUsd) : estimate;
+    const groupPax = payingPax(pax);
+    const pp = (v: number | null | undefined) => (typeof v === "number" ? Math.round((v / groupPax) * 100) / 100 : null);
+    // Vuelo y paquete (vuelo + hotel), cada uno en total del grupo y por persona.
     const champions = (data.champions ?? []).map((c) => ({
       destination: c.destination,
       offerId: c.scored?.candidate?.id ?? null,
-      priceUsd: c.scored?.candidate?.priceUsd ?? null,
-      totalUsd: c.totalUsd ?? null,
+      flightTotalUsd: c.scored?.candidate?.priceUsd ?? null,
+      flightPerPersonUsd: pp(c.scored?.candidate?.priceUsd),
+      packageTotalUsd: c.totalUsd ?? null,
+      packagePerPersonUsd: pp(c.totalUsd),
       stops: c.display?.stops ?? null,
       durationMinutes: c.display?.durationMinutes ?? null,
       departureDate: c.display?.departureDate ?? null,
@@ -490,10 +509,11 @@ export const runResearch = defineTool({
     const byDestination = (data.byDestination ?? []).map((d) => ({
       destination: d.destination,
       options: d.ranking?.consideredCount ?? 0,
-      fromUsd: d.bestOverallUsd ?? null,
+      fromTotalUsd: d.bestOverallUsd ?? null,
+      fromPerPersonUsd: pp(d.bestOverallUsd),
     }));
     const { state, id } = record(ctx, { tool: "run_research", params: body, costUsd, summary: { champions, byDestination } });
-    return { state, spentUsd: costUsd, warnings, output: { searchId: id, champions, byDestination, note: "Solo precios confirmados (vendibles)." } };
+    return { state, spentUsd: costUsd, warnings, output: { searchId: id, pax: groupPax, champions, byDestination, note: "Solo precios confirmados (vendibles)." } };
   },
 });
 

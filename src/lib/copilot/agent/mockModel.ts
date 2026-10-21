@@ -60,7 +60,7 @@ const tools = (...calls: ToolCall[]): ChatResponse => ({ content: null, toolCall
 const say = (content: string): ChatResponse => ({ content, toolCalls: [], usage });
 const usd = (n: unknown) => `US$ ${Math.round(Number(n)).toLocaleString("es-AR")}`;
 
-type Top = { id: string; priceUsd: number; source: string; departureDate: string; longestLayoverMinutes: number | null }[];
+type Top = { id: string; totalUsd: number; perPersonUsd: number; pax: number; source: string; departureDate: string; longestLayoverMinutes: number | null }[];
 
 /** Demora por paso (`COPILOT_MOCK_DELAY_MS`): deja ver el plan en vivo y probar "Detener". */
 function pause(signal?: AbortSignal): Promise<void> {
@@ -90,7 +90,7 @@ export const mockChatModel: ChatModel = async (req) => {
     }
     const ok = drafts.map((d) => d.output).filter((o): o is Record<string, unknown> => !!o);
     if (!ok.length) return say("No tengo tarifas reservables cargadas para armar el borrador: primero busquemos vuelos.");
-    return say(`Te dejé el borrador para confirmar: ${ok.map((o) => `${o.label} ${o.itineraryId} (venta ${usd(o.sellUsd)})`).join(", ")}. Todas reservables; nada se reserva hasta que lo confirmes.`);
+    return say(`Te dejé el borrador para confirmar: ${ok.map((o) => `${o.label} ${o.itineraryId} (venta ${usd(o.sellTotalUsd)} en total)`).join(", ")}. Todas reservables; nada se reserva hasta que lo confirmes.`);
   }
 
   // Margen de una opción.
@@ -98,10 +98,10 @@ export const mockChatModel: ChatModel = async (req) => {
   if (/gano|ganancia|margen/.test(lower)) {
     const q = ran("get_quote")[0];
     if (!q && !textOnly) return tools(call("get_quote", {}));
-    const options = (q?.output?.options as { index: number; label: string; totals: { netUsd: number; totalUsd: number; marginUsd: number } }[]) ?? [];
+    const options = (q?.output?.options as { index: number; label: string; totals: { netTotalUsd: number; totalUsd: number; marginTotalUsd: number } }[]) ?? [];
     const o = options[(Number(optMatch?.[1] ?? 1) || 1) - 1];
     if (!o) return say("Esa opción no existe en la cotización.");
-    return say(`Con la opción ${o.index} (${o.label}) ganás ${usd(o.totals.marginUsd)}: neto ${usd(o.totals.netUsd)} y venta ${usd(o.totals.totalUsd)}.`);
+    return say(`Con la opción ${o.index} (${o.label}) ganás ${usd(o.totals.marginTotalUsd)}: neto ${usd(o.totals.netTotalUsd)} y venta ${usd(o.totals.totalUsd)} en total.`);
   }
 
   // Vuelos en una ventana: "de TUC a BUE entre el 01/01 y el 30/01".
@@ -131,8 +131,8 @@ export const mockChatModel: ChatModel = async (req) => {
     const src = (r: Top[number]) => (r.source === "bookable" ? "reservable" : "referencia");
     const lines = [
       `Revisé ${search.output.itineraries} itinerarios del mes.`,
-      shortest ? `Escala más corta: ${shortest.id} (${usd(shortest.priceUsd)}, ${src(shortest)}).` : "",
-      cheapest ? `Más barato: ${cheapest.id} (${usd(cheapest.priceUsd)}, ${src(cheapest)}).` : "",
+      shortest ? `Escala más corta: ${shortest.id} (${usd(shortest.totalUsd)}, ${src(shortest)}).` : "",
+      cheapest ? `Más barato: ${cheapest.id} (${usd(cheapest.totalUsd)}, ${src(cheapest)}).` : "",
       "Supuestos: 1 adulto, solo ida.",
     ];
     return say(lines.filter(Boolean).join(" "));

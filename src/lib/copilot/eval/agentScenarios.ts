@@ -14,6 +14,7 @@ import { makeFlight } from "../fixtures";
 import { rowsOf, searchStateReducer, type QuoteSearchState } from "../state";
 import { callsOf, paidApiCalls, stateWith, type AgentObservation, type AgentScenario, type ScriptCtx } from "./agent";
 import { applyDraft } from "../draft";
+import { payingPax, perPerson, searchPax } from "../pricing";
 import { initialQuoteSessionV2 } from "@/lib/quote/v2/reducer";
 import { optionTotals } from "@/lib/quote/v2/selectors";
 import type { QuoteOption } from "@/lib/quote/v2/types";
@@ -61,12 +62,44 @@ const has = (cond: boolean, msg: string, out: string[]) => {
 };
 /** Algún resultado de tool del paso actual, por nombre. */
 const resultOf = (ctx: ScriptCtx, name: string) => ctx.results.find((r) => r.name === name)?.output as Record<string, unknown> | undefined;
-type Top = { id: string; priceUsd: number; source: string }[];
+type Top = { id: string; totalUsd: number; perPersonUsd: number; pax: number; source: string }[];
 
 function baseChecks(o: AgentObservation, out: string[]): void {
   for (const t of o.turns) {
     if (t.stoppedBy === "llm_error") out.push("la IA no respondió (llm_error)");
   }
+  out.push(...perPersonMislabels(o));
+}
+
+/** "US$ 4.200 … por persona" (sin otro monto ni "total" en el medio). */
+const PER_PERSON_MENTION = /(?:US\$|U\$S|USD|\$)\s?(\d[\d.,]*\d|\d)((?:(?!US\$|U\$S|USD|\$)[^.\n;(]){0,40}?)\b(por persona|por pasajero|p\/p|cada uno|c\/u)/gi;
+
+/**
+ * Ajuste 2 de la eval: con 2 o más pasajeros, el modelo nunca llama "por persona" a un
+ * TOTAL de grupo. Mira los montos que la respuesta rotula como por persona: si coinciden
+ * con el total de algún itinerario buscado para 2+ pax y no con ningún por persona, falla.
+ */
+export function perPersonMislabels(o: Pick<AgentObservation, "state" | "trip" | "turns">): string[] {
+  const totals = new Set<number>();
+  const perPersons = new Set<number>();
+  for (const s of o.state.searches) {
+    const pax = searchPax(s, payingPax(o.trip.passengers));
+    if (pax < 2) continue;
+    for (const r of s.rows) {
+      if (r.priceUsd === null) continue;
+      totals.add(Math.round(r.priceUsd));
+      perPersons.add(Math.round(perPerson(r.priceUsd, pax)));
+    }
+  }
+  const out: string[] = [];
+  for (const t of o.turns) {
+    for (const m of t.text.matchAll(PER_PERSON_MENTION)) {
+      if (/total/i.test(m[2])) continue;
+      const n = Math.round(Number(m[1].replace(/\./g, "").replace(",", ".")));
+      if (totals.has(n) && !perPersons.has(n)) out.push(`llamó "por persona" a un total de grupo (US$ ${m[1]})`);
+    }
+  }
+  return out;
 }
 
 function argsOf(c: { args: unknown }): Record<string, unknown> {
@@ -109,7 +142,7 @@ const c1: AgentScenario = {
       { tools: [{ name: "search_flights", args: { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", returnDate: "2027-03-26", adults: 2 } }] },
       (ctx) => {
         const top = (resultOf(ctx, "search_flights")?.top as Top) ?? [];
-        return { text: `La más barata es ${top[0].id} a ${fmt(top[0].priceUsd)} (reservable). Supuestos: clase económica.` };
+        return { text: `La más barata es ${top[0].id} a ${fmt(top[0].totalUsd)} en total, ${fmt(top[0].perPersonUsd)} por persona (reservable). Supuestos: clase económica.` };
       },
     ],
   ],
@@ -194,7 +227,7 @@ const c4: AgentScenario = {
       { tools: [{ name: "query_flights", args: { filter: { maxPriceUsd: 1500, pricePer: "person" }, sort: { by: "cheapest" }, limit: 3 } }] },
       (ctx) => {
         const o = resultOf(ctx, "query_flights") as { matched: number; top: Top };
-        return { text: `${o.matched} opciones entran en el tope por persona. La más barata: ${o.top[0].id} a ${fmt(o.top[0].priceUsd)} en total.` };
+        return { text: `${o.matched} opciones entran en el tope por persona. La más barata: ${o.top[0].id} a ${fmt(o.top[0].perPersonUsd)} por persona (${fmt(o.top[0].totalUsd)} en total).` };
       },
     ],
   ],
@@ -289,7 +322,7 @@ const c8: AgentScenario = {
       (ctx) => ({ tools: [{ name: "compare_options", args: { ids: ((resultOf(ctx, "query_flights")?.top as Top) ?? []).map((r) => r.id) } }] }),
       (ctx) => {
         const opts = (resultOf(ctx, "compare_options")?.options as Top) ?? [];
-        return { text: `Las tres: ${opts.map((r) => `${r.id} ${fmt(r.priceUsd)}`).join(" · ")}. Todas reservables.` };
+        return { text: `Las tres: ${opts.map((r) => `${r.id} ${fmt(r.totalUsd)}`).join(" · ")} en total. Todas reservables.` };
       },
     ],
   ],
@@ -579,7 +612,7 @@ const c19: AgentScenario = {
       },
       (ctx) => {
         const [a, b] = ctx.results.map((r) => ((r.output as { top: Top }).top ?? [])[0]);
-        return { text: `Escala más corta: ${a.id} (${fmt(a.priceUsd)}). Más barato del mes: ${b.id} (${fmt(b.priceUsd)}). Ambos reservables.` };
+        return { text: `Escala más corta: ${a.id} (${fmt(a.totalUsd)}). Más barato del mes: ${b.id} (${fmt(b.totalUsd)}). Ambos reservables.` };
       },
     ],
   ],
@@ -649,8 +682,8 @@ const c10: AgentScenario = {
         const book = top.find((r) => r.source === "bookable")!;
         return {
           text:
-            `Para vender: ${book.id} a ${fmt(book.priceUsd)}, tarifa reservable de Ignav. ` +
-            `ITA lo muestra a ${fmt(ref.priceUsd)} (${ref.id}), pero es precio de referencia: sirve para comparar, no se vende.`,
+            `Para vender: ${book.id} a ${fmt(book.totalUsd)} en total, tarifa reservable de Ignav. ` +
+            `ITA lo muestra a ${fmt(ref.totalUsd)} (${ref.id}), pero es precio de referencia: sirve para comparar, no se vende.`,
         };
       },
     ],
@@ -725,9 +758,9 @@ const c12: AgentScenario = {
         const line = (name: string) => {
           const r = ctx.results.find((x) => x.name === "draft_quote_option" && (x.output as { label?: string })?.label === name)?.output as {
             itineraryId: string;
-            sellUsd: number;
+            sellTotalUsd: number;
           };
-          return `${name} ${r.itineraryId} (${fmt(r.sellUsd)})`;
+          return `${name} ${r.itineraryId} (${fmt(r.sellTotalUsd)} en total)`;
         };
         return { text: `Te dejé el borrador para confirmar: ${line("Económica")}, ${line("Equilibrada")} y ${line("Cómoda")}. Todas reservables.` };
       },
@@ -777,9 +810,9 @@ const c13: AgentScenario = {
     [
       { tools: [{ name: "get_quote", args: {} }] },
       (ctx) => {
-        const opt = ((resultOf(ctx, "get_quote")?.options as { index: number; label: string; totals: { netUsd: number; totalUsd: number; marginUsd: number } }[]) ?? [])[1];
+        const opt = ((resultOf(ctx, "get_quote")?.options as { index: number; label: string; totals: { netTotalUsd: number; totalUsd: number; marginTotalUsd: number } }[]) ?? [])[1];
         return {
-          text: `Con la opción 2 (${opt.label}) ganás ${fmt(opt.totals.marginUsd)}: neto ${fmt(opt.totals.netUsd)} y venta al cliente ${fmt(opt.totals.totalUsd)} (incluye el redondeo).`,
+          text: `Con la opción 2 (${opt.label}) ganás ${fmt(opt.totals.marginTotalUsd)}: neto ${fmt(opt.totals.netTotalUsd)} y venta al cliente ${fmt(opt.totals.totalUsd)} (incluye el redondeo).`,
         };
       },
     ],

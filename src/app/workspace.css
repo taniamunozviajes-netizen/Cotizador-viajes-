@@ -3557,3 +3557,6 @@ button.mx-cell:active:not(:disabled) {
 .cp-why ul { margin: 0; padding-left: 16px; line-height: 1.5; }
 .cp-why .cp-card-id { display: inline; }
 .cp-why-sub { color: var(--text-3); }
+/* Precio de tarjeta: total + por persona (ajuste 2 de la eval). */
+.cp-price-basis { font-size: 11px; font-weight: 500; color: var(--text-3); }
+.cp-price-pp { display: block; font-size: 11px; font-weight: 500; color: var(--text-2); }

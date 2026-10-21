@@ -15,6 +15,7 @@
 
 import type { Layover } from "@/lib/flights/itinerary";
 import { compileFilter, filterFromRequirements, type CompactRow } from "./query";
+import { perPerson, rowPax } from "./pricing";
 import { findRow, findSearch, rowsOf, type FlightRow, type PriceSource, type QuoteSearchState, type Requirement, type RequirementCriterion } from "./state";
 
 // ---------------------------------------------------------------- tarjetas
@@ -27,6 +28,9 @@ export interface OptionRow extends CompactRow {
   searchId: string;
   /** Cuándo se obtuvo el precio (ISO, el de la búsqueda). */
   pricedAt: string;
+  /** `priceUsd` es el TOTAL del grupo; esto, por persona, con los pasajeros que pagan. */
+  perPersonUsd: number | null;
+  pax: number;
 }
 
 export interface Ranking {
@@ -63,7 +67,7 @@ export function rankingTitle(key: string): string {
   return RANKING_TITLES[key] ?? `Ordenado por ${key}`;
 }
 
-export function optionRow(r: FlightRow, pricedAt: string): OptionRow {
+export function optionRow(r: FlightRow, pricedAt: string, pax = 1): OptionRow {
   return {
     id: r.id,
     source: r.source,
@@ -84,14 +88,16 @@ export function optionRow(r: FlightRow, pricedAt: string): OptionRow {
     offerId: r.offerId,
     searchId: r.searchId,
     pricedAt,
+    perPersonUsd: r.priceUsd === null ? null : perPerson(r.priceUsd, pax),
+    pax,
   };
 }
 
 /** La fila de tarjeta de un id del dataset (null si ya no está). */
-export function optionRowOf(state: QuoteSearchState, id: string): OptionRow | null {
+export function optionRowOf(state: QuoteSearchState, id: string, fallbackPax = 1): OptionRow | null {
   const r = findRow(state, id);
   if (!r) return null;
-  return optionRow(r, findSearch(state, r.searchId)?.at ?? "");
+  return optionRow(r, findSearch(state, r.searchId)?.at ?? "", rowPax(state, r, fallbackPax));
 }
 
 interface CallLike {
@@ -109,7 +115,7 @@ const idsOf = (list: unknown): string[] =>
  * (compare_options) y, si no hubo ninguna, lo que trajo la búsqueda. Si la misma
  * consulta se repitió, gana la última. Agrupadas (`groupBy`) no son un ranking.
  */
-export function rankingsFromCalls(calls: CallLike[], state: QuoteSearchState): Ranking[] {
+export function rankingsFromCalls(calls: CallLike[], state: QuoteSearchState, fallbackPax = 1): Ranking[] {
   const byKey = new Map<string, string[]>();
   for (const c of calls) {
     if (!c.ok) continue;
@@ -133,7 +139,7 @@ export function rankingsFromCalls(calls: CallLike[], state: QuoteSearchState): R
   for (const [key, ids] of byKey) {
     const rows = ids
       .slice(0, key === "compare" ? 6 : ROWS_PER_RANKING)
-      .map((id) => optionRowOf(state, id))
+      .map((id) => optionRowOf(state, id, fallbackPax))
       .filter((r): r is OptionRow => r !== null);
     if (rows.length) out.push({ key, title: rankingTitle(key), rows });
   }
@@ -152,7 +158,10 @@ export interface WhyCriterion {
 
 export interface WhyPrice {
   id: string;
+  /** Total del grupo. */
   priceUsd: number | null;
+  perPersonUsd: number | null;
+  pax: number;
   source: PriceSource;
   provider: string;
   /** ISO: cuándo se cotizó. */
@@ -202,13 +211,18 @@ export function buildWhy(state: QuoteSearchState, citedIds: string[], extraAssum
       failed: rows.filter((r) => !test(r)).map((r) => r.id),
     };
   });
-  const prices: WhyPrice[] = rows.map((r) => ({
-    id: r.id,
-    priceUsd: r.priceUsd,
-    source: r.source,
-    provider: r.provider,
-    at: findSearch(state, r.searchId)?.at ?? "",
-  }));
+  const prices: WhyPrice[] = rows.map((r) => {
+    const pax = rowPax(state, r, payingPax);
+    return {
+      id: r.id,
+      priceUsd: r.priceUsd,
+      perPersonUsd: r.priceUsd === null ? null : perPerson(r.priceUsd, pax),
+      pax,
+      source: r.source,
+      provider: r.provider,
+      at: findSearch(state, r.searchId)?.at ?? "",
+    };
+  });
   const assumptions = [
     ...new Set([...state.intent.assumptions.filter((a) => !a.confirmed).map((a) => a.text), ...extraAssumptions].map((t) => t.trim()).filter(Boolean)),
   ];

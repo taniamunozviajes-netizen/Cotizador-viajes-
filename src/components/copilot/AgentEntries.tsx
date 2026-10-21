@@ -12,7 +12,8 @@ import { criterionLabel } from "@/lib/copilot/presentation";
 import type { Assumption, Requirement } from "@/lib/copilot/state";
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { Pax } from "@/lib/quote/v2/types";
-import { ageLabel } from "./OptionCards";
+import { PriceLabel, ageLabel } from "./OptionCards";
+import { perPerson } from "@/lib/copilot/pricing";
 
 /** US$ con centavos (costos de búsquedas e IA). */
 export function cents(n: number): string {
@@ -159,7 +160,7 @@ export function WhyDetails({ why }: { why: WhyInfo }) {
           <ul>
             {why.prices.map((p) => (
               <li key={p.id}>
-                <span className="cp-card-id">{p.id}</span> · {p.priceUsd === null ? "s/precio" : money(p.priceUsd, "USD")} ·{" "}
+                <span className="cp-card-id">{p.id}</span> · <PriceLabel totalUsd={p.priceUsd} perPersonUsd={p.perPersonUsd} pax={p.pax} /> ·{" "}
                 {p.source === "bookable" ? "reservable" : "referencia, no se vende"} ({providerLabel(p.provider)}){p.at ? ` · ${ageLabel(p.at)}` : ""}
               </li>
             ))}
@@ -182,7 +183,8 @@ export function WhyDetails({ why }: { why: WhyInfo }) {
 
 // ---------------------------------------------------------------- borrador de cotización (T4.6)
 
-export function DraftTable({ options, ttlHours, now }: { options: DraftOption[]; ttlHours: number; now: string }) {
+/** `pax`: pasajeros que pagan; la venta se muestra en total y, con más de uno, por persona. */
+export function DraftTable({ options, ttlHours, now, pax = 1 }: { options: DraftOption[]; ttlHours: number; now: string; pax?: number }) {
   return (
     <div className="cp-draft">
       <div className="cp-compare-scroll">
@@ -213,7 +215,9 @@ export function DraftTable({ options, ttlHours, now }: { options: DraftOption[];
                   </th>
                   <td>{money(o.netUsd, "USD")}</td>
                   <td>{o.markupPercent}%</td>
-                  <td>{money(o.sellUsd, "USD")}</td>
+                  <td>
+                    <PriceLabel totalUsd={o.sellUsd} perPersonUsd={perPerson(o.sellUsd, pax)} pax={pax} />
+                  </td>
                   <td>{money(o.marginUsd, "USD")}</td>
                 </tr>
               );

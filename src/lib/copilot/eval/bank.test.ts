@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import rawCases from "./cases.json";
 import { checkCase, runCase } from "./runner";
 import { runScripted } from "./agent";
-import { AGENT_SCENARIOS, scenarioFor } from "./agentScenarios";
+import { AGENT_SCENARIOS, perPersonMislabels, scenarioFor } from "./agentScenarios";
 import type { EvalCase } from "./types";
 
 const cases = rawCases as unknown as EvalCase[];
@@ -56,4 +56,18 @@ describe("banco del copiloto — variante agente de los casos del router", () =>
       expect(sc.check(await runScripted(sc))).toEqual([]);
     });
   }
+});
+
+describe("banco del copiloto — total vs por persona (ajuste 2)", () => {
+  it("con 2 adultos, llamar 'por persona' al total es una falla; el por persona y el total rotulados no", async () => {
+    const sc = scenarioFor("4")!;
+    const o = await runScripted(sc);
+    expect(perPersonMislabels(o)).toEqual([]);
+    const row = o.state.searches[0].rows.find((r) => r.priceUsd !== null)!;
+    const total = Math.round(row.priceUsd!).toLocaleString("es-AR");
+    const pp = Math.round(row.priceUsd! / 2).toLocaleString("es-AR");
+    const withText = (text: string) => ({ ...o, turns: [{ ...o.turns[0], text }] });
+    expect(perPersonMislabels(withText(`${row.id}: US$ ${total} por persona.`))).toHaveLength(1);
+    expect(perPersonMislabels(withText(`${row.id}: US$ ${total} en total (US$ ${pp} por persona).`))).toEqual([]);
+  });
 });

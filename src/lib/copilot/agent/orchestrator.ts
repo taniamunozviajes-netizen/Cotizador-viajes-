@@ -54,6 +54,7 @@ import {
   type WhyInfo,
 } from "../presentation";
 import { initiativesOf, findSearch } from "../state";
+import { explicitUsd, payingPax } from "../pricing";
 
 export const DEFAULT_MAX_ITERATIONS = 6;
 export const DEFAULT_TURN_TIMEOUT_MS = 90_000;
@@ -210,19 +211,29 @@ function resultContent(o: ToolOutcome): string {
 
 // ---------------------------------------------------------------- fallback determinista
 
-type Prices = { bookable?: { min?: number } | null; reference?: { min?: number } | null };
-type TopRow = { id?: string; priceUsd?: number | null; source?: string };
+type Stats = { totalUsd?: { min?: number }; perPersonUsd?: { min?: number } | null } | null;
+type Prices = { bookable?: Stats; reference?: Stats };
+type TopRow = { id?: string; totalUsd?: number | null; perPersonUsd?: number | null; pax?: number; source?: string };
 
-function pricesLine(p: Prices | undefined): string {
+/** "US$ 4.200 en total (US$ 2.100 por persona)"; con 1 pasajero, solo el total. */
+function priceText(total: number, perPerson: number | null | undefined, pax: number | undefined): string {
+  return typeof perPerson === "number" && (pax ?? 1) > 1 ? `${usd(total)} en total (${usd(perPerson)} por persona)` : usd(total);
+}
+
+function pricesLine(p: Prices | undefined, pax?: number): string {
   const parts: string[] = [];
-  if (typeof p?.bookable?.min === "number") parts.push(`reservable desde ${usd(p.bookable.min)}`);
-  if (typeof p?.reference?.min === "number") parts.push(`referencia desde ${usd(p.reference.min)}`);
+  for (const [k, label] of [["bookable", "reservable"], ["reference", "referencia"]] as const) {
+    const s = p?.[k];
+    if (typeof s?.totalUsd?.min === "number") parts.push(`${label} desde ${priceText(s.totalUsd.min, s.perPersonUsd?.min, pax)}`);
+  }
   return parts.join(" · ");
 }
 
 function topLine(top: TopRow[] | undefined): string {
-  const first = top?.find((r) => r.id && typeof r.priceUsd === "number");
-  return first ? `Primero: ${first.id} (${usd(first.priceUsd as number)}, ${first.source === "bookable" ? "reservable" : "referencia"}).` : "";
+  const first = top?.find((r) => r.id && typeof r.totalUsd === "number");
+  return first
+    ? `Primero: ${first.id} (${priceText(first.totalUsd as number, first.perPersonUsd, first.pax)}, ${first.source === "bookable" ? "reservable" : "referencia"}).`
+    : "";
 }
 
 /** Una línea por tool corrida, con los datos tal cual vinieron (sin redactar). */
@@ -231,24 +242,26 @@ export function describeOutcome(c: AgentTurnResult["toolCalls"][number]): string
   const o = (c.output ?? {}) as Record<string, unknown>;
   switch (c.name) {
     case "search_flights":
-      return [`Busqué vuelos (${o.searchId}): ${o.itineraries} itinerarios.`, pricesLine(o.prices as Prices), topLine(o.top as TopRow[])]
+      return [`Busqué vuelos (${o.searchId}): ${o.itineraries} itinerarios.`, pricesLine(o.prices as Prices, o.pax as number), topLine(o.top as TopRow[])]
         .filter(Boolean)
         .join(" ");
     case "query_flights":
-      return [`Consulté el dataset: ${o.matched} de ${o.total} itinerarios cumplen.`, pricesLine(o.prices as Prices), topLine(o.top as TopRow[])]
+      return [`Consulté el dataset: ${o.matched} de ${o.total} itinerarios cumplen.`, pricesLine(o.prices as Prices, typeof o.pax === "number" ? o.pax : undefined), topLine(o.top as TopRow[])]
         .filter(Boolean)
         .join(" ");
     case "compare_options": {
       const opts = (o.options as TopRow[] | undefined) ?? [];
-      return `Comparé: ${opts.map((r) => `${r.id} ${typeof r.priceUsd === "number" ? usd(r.priceUsd) : "sin precio"} (${r.source === "bookable" ? "reservable" : "referencia"})`).join(" · ")}.`;
+      return `Comparé: ${opts.map((r) => `${r.id} ${typeof r.totalUsd === "number" ? priceText(r.totalUsd, r.perPersonUsd, r.pax) : "sin precio"} (${r.source === "bookable" ? "reservable" : "referencia"})`).join(" · ")}.`;
     }
     case "update_search":
       return `Te dejé para confirmar: ${((o.diff as string[]) ?? []).join(" · ") || "sin cambios"}.`;
     case "draft_quote_option":
-      return `Borrador ${o.label}: ${o.itineraryId} · neto ${usd(Number(o.netUsd))} + markup ${o.markupPercent}% = venta ${usd(Number(o.sellUsd))} (pendiente).`;
+      return `Borrador ${o.label}: ${o.itineraryId} · neto ${usd(Number(o.netTotalUsd))} + markup ${o.markupPercent}% = venta ${priceText(Number(o.sellTotalUsd), o.sellPerPersonUsd as number, o.pax as number)} (pendiente).`;
     case "get_quote": {
-      const opts = (o.options as { index: number; label: string; totals: { netUsd: number; totalUsd: number; marginUsd: number } }[] | undefined) ?? [];
-      return opts.map((x) => `Opción ${x.index} (${x.label}): neto ${usd(x.totals.netUsd)}, venta ${usd(x.totals.totalUsd)}, ganancia ${usd(x.totals.marginUsd)}.`).join("\n");
+      const opts = (o.options as { index: number; label: string; pax: number; totals: { netTotalUsd: number; totalUsd: number; perPersonUsd: number; marginTotalUsd: number } }[] | undefined) ?? [];
+      return opts
+        .map((x) => `Opción ${x.index} (${x.label}): neto ${usd(x.totals.netTotalUsd)}, venta ${priceText(x.totals.totalUsd, x.totals.perPersonUsd, x.pax)}, ganancia ${usd(x.totals.marginTotalUsd)}.`)
+        .join("\n");
     }
     case "get_state":
       return "";
@@ -287,13 +300,17 @@ function blockedText(estimateUsd: number, capUsd: number, spentUsd: number, n: n
 
 // ---------------------------------------------------------------- cotización y ficha
 
-/** get_quote: cada opción con sus totales, con las funciones de la cotización (deterministas). */
-export function quoteView(quote: QuoteOptionInput[] = []) {
+/**
+ * get_quote: cada opción con sus totales, con las funciones de la cotización
+ * (deterministas). Los montos van en total y por persona (los pax con que se cotizó).
+ */
+export function quoteView(quote: QuoteOptionInput[] = [], fallbackPax = 1) {
   return {
     options: quote.map((raw, i) => {
       const o = raw as unknown as QuoteOption;
       const t = optionTotals(o);
-      return {
+      const pax = o.items.find((it) => it.kind === "flight")?.pricedPax ?? o.items[0]?.pricedPax ?? fallbackPax;
+      return explicitUsd({
         index: i + 1,
         label: o.label,
         markupPercent: o.markupPercent,
@@ -306,9 +323,10 @@ export function quoteView(quote: QuoteOptionInput[] = []) {
           status: it.status,
         })),
         totals: { netUsd: t.netUsd, sellUsd: t.sellUsd, roundingUsd: t.roundingUsd, totalUsd: t.totalUsd, marginUsd: t.marginUsd, marginPct: t.marginPct, perPaxUsd: t.perPaxUsd },
-      };
+        pax,
+      }, pax) as Record<string, unknown>;
     }),
-    note: "Ganancia = total al cliente − neto (incluye el redondeo). Calculado por el sistema.",
+    note: "Ganancia = total al cliente − neto (incluye el redondeo). totalUsd = lo que paga el grupo; perPersonUsd = por persona. Calculado por el sistema.",
   };
 }
 
@@ -396,15 +414,13 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   /** Alternativas del borrador armadas en este turno (un solo cambio pendiente al final). */
   const drafts: DraftOption[] = [];
   const pax = input.trip.passengers;
-  const payingPax = pax ? Math.max(1, pax.adults + pax.children + pax.infantsInSeat) : 1;
+  const tripPax = payingPax(pax);
   const optionMarkup = input.markupPercent ?? input.quote?.[0]?.markupPercent ?? 0;
   const approvedUsd = (input.approvedPlan ?? []).reduce((a, c) => a + c.estimateUsd, 0);
   const capUsd = Math.max(0, input.budgetUsd) + approvedUsd;
 
   const allowed = new AllowedNumbers();
   allowed.addText(input.message);
-  const paxOf = (p?: { adults?: number; children?: number; infantsInSeat?: number }) => (p?.adults ?? 0) + (p?.children ?? 0) + (p?.infantsInSeat ?? 0);
-  allowed.addPax(paxOf(input.trip.passengers));
 
   const stateText = () => serializeState(input.trip, state, { capUsd: input.budgetUsd });
   const history = summarizeHistory(input.history);
@@ -471,7 +487,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       pending.push(change);
       emit({ type: "pending", change });
     }
-    const rankings = stoppedBy === "ask" || stoppedBy === "budget" ? [] : rankingsFromCalls(toolCalls, state);
+    const rankings = stoppedBy === "ask" || stoppedBy === "budget" ? [] : rankingsFromCalls(toolCalls, state, tripPax);
     if (rankings.length) emit({ type: "options", rankings });
     const tripFill = tripFillFrom(input.trip, toolCalls);
     const pendingAssumptions = pending.flatMap((p) => (p.action.kind === "apply_intent" ? (p.action.assumptions ?? []) : []));
@@ -479,7 +495,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       state,
       cited.length ? cited : rankings.map((r) => r.rows[0]?.id).filter((id): id is string => !!id),
       [...pendingAssumptions, ...(tripFill?.assumptions.map((x) => x.text) ?? [])],
-      payingPax,
+      tripPax,
     );
     const initiatives: Initiative[] = [];
     const searched = toolCalls.some((c) => c.ok && (c.name === "search_flights" || c.name === "explore_dates" || c.name === "run_research"));
@@ -563,7 +579,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       };
       let output: unknown;
       if (call.name === GET_QUOTE) {
-        output = quoteView(input.quote);
+        output = quoteView(input.quote, tripPax);
       } else {
         const parsed = draftQuoteInput.safeParse(args);
         if (!parsed.success) return fail("invalid_args", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
@@ -578,7 +594,12 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         const prev = drafts.findIndex((d) => d.tier === r.option.tier);
         if (prev >= 0) drafts.splice(prev, 1, r.option);
         else drafts.push(r.option);
-        output = { pending: true, ...r.option, note: "Queda en el borrador pendiente: la vendedora lo confirma. Nunca se reserva." };
+        output = {
+          pending: true,
+          pax: tripPax,
+          ...(explicitUsd(r.option, tripPax) as Record<string, unknown>),
+          note: "Queda en el borrador pendiente: la vendedora lo confirma. Nunca se reserva. Montos: total del grupo (…TotalUsd) y por persona (…PerPersonUsd).",
+        };
       }
       toolCalls.push({ name: call.name, args, ok: true, output });
       toolLog.push({ name: call.name, ok: true, costUsd: 0, ms: 0 });
@@ -593,7 +614,6 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     checkAbort();
     const started = Date.now();
     const outcome = await runTool(call.name, args, ctxFor());
-    allowed.addPax(paxOf(args as Parameters<typeof paxOf>[0]));
     const ms = Date.now() - started;
     state = outcome.state;
     providerUsd += outcome.spentUsd;

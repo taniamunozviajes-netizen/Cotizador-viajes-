@@ -13,6 +13,7 @@ import { AUTONOMY_LEVELS, offerQuestions, offerTag, parseAutonomy } from "@/lib/
 import { BUDGET_OPTIONS, budgetLabel } from "@/lib/copilot/agent/client";
 import { spring } from "@/lib/ui/motion";
 import { intentTokens } from "./TopBar";
+import { payingPax } from "@/lib/copilot/pricing";
 import OptionCards, { OptionCard } from "@/components/copilot/OptionCards";
 import { AskCard, DraftTable, PlanCard, SearchBrief, TipCard, WhyDetails, cents } from "@/components/copilot/AgentEntries";
 import { REVERIFY_USD, staleDraftOptions } from "@/lib/copilot/draft";
@@ -69,7 +70,7 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
     case "ask":
       return <AskCard ask={e} busy={c.copilotBusy} onAnswer={(o) => c.answerAgentQuestion(e.id, o)} />;
     case "tip": {
-      const row = e.itineraryId ? optionRowOf(c.copilotState, e.itineraryId) : null;
+      const row = e.itineraryId ? optionRowOf(c.copilotState, e.itineraryId, payingPax(c.session.intent.passengers)) : null;
       const done = () => c.dispatch({ type: "THREAD", action: { type: "TIP_DONE", id: e.id } });
       return (
         <TipCard tip={e} onDone={done} onAction={e.kind === "alternatives" ? () => c.proposeAlternatives(e.id) : undefined}>
@@ -109,7 +110,7 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
             {e.status !== "pending" && <span className="cp-proposal-state">{e.status === "applied" ? "aplicada" : "descartada"}</span>}
           </div>
           {e.action.kind === "draft_quote" ? (
-            <DraftTable options={e.action.options} ttlHours={c.priceTtlHours} now={new Date().toISOString()} />
+            <DraftTable options={e.action.options} ttlHours={c.priceTtlHours} now={new Date().toISOString()} pax={payingPax(c.session.intent.passengers)} />
           ) : (e.action.kind === "apply_intent" || e.action.kind === "set_markup") && e.action.diff.length > 0 ? (
             <ul className="cp-proposal-diff" aria-label="Cambios propuestos">
               {e.action.diff.map((d) => (

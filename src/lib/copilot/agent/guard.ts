@@ -11,10 +11,12 @@
  * Qué se permite, a partir de cada número visto:
  *  - el número (entero, redondeado, piso, techo) y sus centavos ("US$ 1.234,50");
  *  - si parece minutos, las horas y los minutos sueltos ("6 h 40 min");
- *  - las diferencias entre precios vistos ("US$ 80 más que la más barata");
- *  - los precios divididos por los pasajeros del pedido o de las búsquedas ("US$ 1.050 por persona");
+ *  - las diferencias entre precios vistos del mismo tipo (total con total, por persona con
+ *    por persona: "US$ 80 más que la más barata");
  *  - los dígitos de los textos vistos (fechas 2027-03-12 → 2027, 3, 12; horarios);
  *  - los conteos chicos (0–10).
+ * El precio por persona NO se calcula acá: las tools lo devuelven explícito
+ * (`perPersonUsd`, ajuste 2 de la eval), así la guarda acepta los dos sin cálculos sueltos.
  * Conservador a propósito: preferir el fallback determinista antes que un número inventado.
  */
 
@@ -25,8 +27,8 @@ const MAX_PRICES_FOR_DELTAS = 80;
 
 export class AllowedNumbers {
   readonly set = new Set<number>();
-  private prices: number[] = [];
-  private pax = new Set<number>();
+  /** Precios vistos, por tipo: las diferencias solo se permiten entre montos del mismo tipo. */
+  private prices = { total: [] as number[], perPerson: [] as number[] };
 
   constructor() {
     for (let i = 0; i <= 10; i++) this.set.add(i);
@@ -41,7 +43,8 @@ export class AllowedNumbers {
       this.set.add(Math.round(a / 60));
       this.set.add(a % 60);
     }
-    if (PRICE_KEY.test(key) && this.prices.length < MAX_PRICES_FOR_DELTAS) this.prices.push(a);
+    const list = /perPerson/i.test(key) ? this.prices.perPerson : this.prices.total;
+    if (PRICE_KEY.test(key) && list.length < MAX_PRICES_FOR_DELTAS) list.push(a);
   }
 
   addText(s: string): void {
@@ -59,21 +62,16 @@ export class AllowedNumbers {
     else if (typeof v === "object") for (const [k, x] of Object.entries(v)) this.addValue(x, k, depth + 1);
   }
 
-  /** Pasajeros que pagan (para permitir el precio por persona). */
-  addPax(n: number): void {
-    if (Number.isInteger(n) && n > 1 && n <= 9) this.pax.add(n);
-  }
-
-  /** Cierra el conjunto: suma las diferencias entre los precios vistos y el precio por persona. */
+  /** Cierra el conjunto: suma las diferencias entre los precios vistos del mismo tipo. */
   seal(): Set<number> {
-    for (const n of this.pax)
-      for (const v of this.prices) for (const x of [Math.round(v / n), Math.floor(v / n), Math.ceil(v / n)]) this.set.add(x);
-    const p = [...new Set(this.prices)];
-    for (let i = 0; i < p.length; i++)
-      for (let j = i + 1; j < p.length; j++) {
-        const d = Math.abs(p[i] - p[j]);
-        for (const n of [Math.round(d), Math.floor(d), Math.ceil(d), Math.abs(Math.round(p[i]) - Math.round(p[j]))]) this.set.add(n);
-      }
+    for (const list of [this.prices.total, this.prices.perPerson]) {
+      const p = [...new Set(list)];
+      for (let i = 0; i < p.length; i++)
+        for (let j = i + 1; j < p.length; j++) {
+          const d = Math.abs(p[i] - p[j]);
+          for (const n of [Math.round(d), Math.floor(d), Math.ceil(d), Math.abs(Math.round(p[i]) - Math.round(p[j]))]) this.set.add(n);
+        }
+    }
     return this.set;
   }
 }
