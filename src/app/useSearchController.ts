@@ -1582,7 +1582,7 @@ export function useSearchController() {
     for (const a of fill.assumptions) {
       dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `fill-${a.field}`, text: a.text, field: a.field, confirmed: false } } });
     }
-    note(`Cargué la ficha con lo que busqué: ${fill.diff.join(" · ")}`);
+    note(`Puse la ficha al día con lo que busqué: ${fill.diff.join(" · ")}`);
   }
 
   /** Opciones de la cotización tal como las lee el agente (sin snapshots crudos). */

@@ -136,6 +136,10 @@ const c1: AgentScenario = {
       const ids = rowsOf(o.state).map((r) => r.id);
       has(ids.some((id) => o.text.includes(id)), "la respuesta no cita ningún id real", out);
     }
+    // Ajuste 3: la ficha (vacía) queda con lo buscado, aunque el modelo no proponga update_search.
+    has(JSON.stringify(o.trip.route) === JSON.stringify({ origins: ["EZE"], destinations: ["MAD"] }), `la ficha no quedó con la ruta buscada (${JSON.stringify(o.trip.route)})`, out);
+    has(o.trip.dateWindow?.start === "2027-03-12" && o.trip.nightsRange?.min === 14, `la ficha no quedó con las fechas buscadas (${JSON.stringify([o.trip.dateWindow, o.trip.nightsRange])})`, out);
+    has(o.trip.passengers?.adults === 2, `la ficha no quedó con 2 adultos (${JSON.stringify(o.trip.passengers)})`, out);
     return out;
   },
   script: [

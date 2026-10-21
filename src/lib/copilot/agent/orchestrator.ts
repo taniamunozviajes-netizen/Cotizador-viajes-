@@ -44,6 +44,7 @@ import {
 } from "./agentTools";
 import type { QuoteItem, QuoteOption } from "@/lib/quote/v2/types";
 import { optionTotals, sellUsd } from "@/lib/quote/v2/selectors";
+import { intentDiff, intentPatch } from "@/lib/quote/refineIntent";
 import { draftOption, draftableRows, type DraftOption } from "../draft";
 import {
   DEFAULT_SAVINGS_THRESHOLD_USD,
@@ -96,7 +97,7 @@ export interface Initiative {
   itineraryId?: string;
 }
 
-/** El pedido vacío que se completa con lo que el agente buscó (la ficha queda al día). */
+/** La ficha del pedido sincronizada con lo que el agente buscó (vacía o distinta). */
 export interface TripFill {
   patch: Partial<QuoteIntent>;
   assumptions: { field: string; text: string }[];
@@ -112,7 +113,9 @@ export type AgentEvent =
   | { type: "ask"; question: string; options: string[] }
   /** Tarjetas de opciones (T4.3): los rankings que el agente consultó, con fuente. */
   | { type: "options"; rankings: Ranking[] }
-  | { type: "initiative"; initiative: Initiative };
+  | { type: "initiative"; initiative: Initiative }
+  /** La ficha sincronizada con lo que se buscó (ajuste 3): patch, supuestos y diff. */
+  | { type: "trip_fill"; fill: TripFill };
 
 export interface PendingChange {
   title: string;
@@ -332,48 +335,113 @@ export function quoteView(quote: QuoteOptionInput[] = [], fallbackPax = 1) {
 }
 
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const DAY_MS = 86_400_000;
+const isoPlus = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+
+/** ¿La vendedora dijo ese código de aeropuerto? */
+const saidCode = (said: string, code: string) => new RegExp(`\\b${code}\\b`, "i").test(said);
+
+/** ¿La vendedora dijo esa fecha? ("12/03", "12/3", "2027-03-12", "12 de marzo"). */
+function saidDate(said: string, iso: string): boolean {
+  const d = Number(iso.slice(8, 10));
+  const m = Number(iso.slice(5, 7));
+  const t = said.toLowerCase();
+  return t.includes(iso) || new RegExp(`\\b0?${d}/0?${m}\\b`).test(t) || new RegExp(`\\b${d} de ${MONTHS[m - 1]}\\b`).test(t);
+}
 
 /**
- * Si el pedido estaba vacío y el agente buscó, la ficha se completa con esa búsqueda
- * (determinista: no depende de que el modelo se acuerde de update_search). Lo que no
- * vino en la búsqueda y se asumió (pasajeros) queda marcado como supuesto.
+ * La ficha del pedido sincronizada con lo que el agente BUSCÓ (ajuste 3 de la eval):
+ * determinista, no depende de que el modelo se acuerde de update_search. Si el pedido
+ * estaba vacío o la búsqueda sale de lo cargado (otra ruta, fechas fuera de la ventana,
+ * noches fuera del rango, otros pasajeros), devuelve el patch y el diff. Buscar un
+ * subconjunto de lo cargado (un aeropuerto, un día de la ventana) no cambia nada.
+ *
+ * Supuesto = lo que la vendedora no dijo (`said`: sus mensajes del turno y anteriores):
+ * pasajeros por defecto, solo ida, una ruta o una salida que no nombró.
+ *
+ * Lo que un update_search pendiente del mismo turno ya propone (`pendingKeys`) no se
+ * pisa: lo confirma la vendedora.
  */
-export function tripFillFrom(trip: QuoteIntent, calls: AgentTurnResult["toolCalls"]): TripFill | null {
-  if (trip.route?.destinations?.length) return null;
-  const c = calls.find((x) => x.ok && (x.name === "search_flights" || x.name === "explore_dates"));
+export function tripFillFrom(
+  trip: QuoteIntent,
+  calls: AgentTurnResult["toolCalls"],
+  said = "",
+  pendingKeys: ReadonlySet<string> = new Set(),
+): TripFill | null {
+  // La última búsqueda del turno es la que queda a la vista.
+  const c = [...calls].reverse().find((x) => x.ok && (x.name === "search_flights" || x.name === "explore_dates"));
   if (!c) return null;
   const a = (c.args ?? {}) as Record<string, unknown>;
   const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? [v] : []);
+  const num = (v: unknown) => (typeof v === "number" ? v : undefined);
   const origins = strs(c.name === "search_flights" ? a.origins : a.origin).map((s) => s.toUpperCase());
   const destinations = strs(c.name === "search_flights" ? a.destinations : a.destination).map((s) => s.toUpperCase());
   if (!origins.length || !destinations.length) return null;
-  const patch: Partial<QuoteIntent> = { route: { origins, destinations } };
+
+  const after: QuoteIntent = { ...trip };
+  const assumptions: TripFill["assumptions"] = [];
+
+  // Ruta.
+  const within = (xs: string[], ys?: string[]) => !!ys?.length && xs.every((x) => ys.includes(x));
+  if (!within(origins, trip.route?.origins) || !within(destinations, trip.route?.destinations)) {
+    after.route = { origins, destinations };
+    if (![...origins, ...destinations].every((x) => saidCode(said, x))) {
+      assumptions.push({ field: "route", text: `Ruta ${origins.join(", ")} → ${destinations.join(", ")} (la tomé de la búsqueda)` });
+    }
+  }
+
+  // Salida: cambia solo si lo buscado cae fuera de la ventana cargada.
   const dates = strs(a.departureDates).sort();
   const start = dates[0] ?? (typeof a.departureDate === "string" ? a.departureDate : typeof a.startDate === "string" ? a.startDate : undefined);
   if (start) {
-    const windowDays = dates.length > 1 ? dates.length : typeof a.windowDays === "number" ? a.windowDays : 1;
-    patch.dateWindow = { start, windowDays };
+    const windowDays = dates.length > 1 ? daysBetween(start, dates[dates.length - 1]) + 1 : num(a.windowDays) ?? 1;
+    const w = trip.dateWindow;
+    const outside = !w || start < w.start || isoPlus(start, windowDays - 1) > isoPlus(w.start, w.windowDays - 1);
+    if (outside) {
+      after.dateWindow = { start, windowDays };
+      if (!saidDate(said, start)) assumptions.push({ field: "dateWindow", text: `Salida desde el ${dm(start)} (la tomé de la búsqueda)` });
+    }
   }
-  if (typeof a.nightsMin === "number") patch.nightsRange = { min: a.nightsMin, max: typeof a.nightsMax === "number" ? a.nightsMax : a.nightsMin };
-  const assumptions: TripFill["assumptions"] = [];
-  const adults = typeof a.adults === "number" ? a.adults : undefined;
-  if (!trip.passengers) {
-    patch.passengers = {
-      adults: adults ?? 1,
-      children: typeof a.children === "number" ? a.children : 0,
-      infantsInSeat: typeof a.infantsInSeat === "number" ? a.infantsInSeat : 0,
-      infantsOnLap: typeof a.infantsOnLap === "number" ? a.infantsOnLap : 0,
-    };
-    if (adults === undefined || adults === 1) assumptions.push({ field: "pax", text: `${patch.passengers.adults} ${patch.passengers.adults === 1 ? "adulto" : "adultos"} (no lo dijiste)` });
+
+  // Noches: las del rango buscado o las de la vuelta; fuera del rango cargado, cambian.
+  const ret = typeof a.returnDate === "string" && start ? daysBetween(start, a.returnDate) : undefined;
+  const nMin = num(a.nightsMin) ?? ret;
+  const nMax = num(a.nightsMax) ?? nMin;
+  if (nMin !== undefined && nMax !== undefined) {
+    const r = trip.nightsRange;
+    if (!r || nMin < r.min || nMax > r.max) after.nightsRange = { min: nMin, max: nMax };
+  } else if (c.name === "search_flights" && !trip.nightsRange) {
+    assumptions.push({ field: "nights", text: "Solo ida" });
   }
-  if (!a.returnDate && !patch.nightsRange && c.name === "search_flights") assumptions.push({ field: "nights", text: "Solo ida" });
-  const diff = [
-    `Ruta: ${origins.join(", ")} → ${destinations.join(", ")}`,
-    ...(patch.dateWindow ? [`Salida: ${patch.dateWindow.windowDays > 1 ? `${dm(patch.dateWindow.start)} a ${dm(dates[dates.length - 1] ?? patch.dateWindow.start)}` : dm(patch.dateWindow.start)}`] : []),
-    ...(patch.nightsRange ? [`Noches: ${patch.nightsRange.min}–${patch.nightsRange.max}`] : []),
-    ...(patch.passengers ? [`Pasajeros: ${patch.passengers.adults} ${patch.passengers.adults === 1 ? "adulto" : "adultos"}`] : []),
-  ];
-  return { patch, assumptions, diff };
+
+  // Pasajeros.
+  const adults = num(a.adults);
+  const p = trip.passengers;
+  const searched = {
+    adults: adults ?? p?.adults ?? 1,
+    children: num(a.children) ?? p?.children ?? 0,
+    infantsInSeat: num(a.infantsInSeat) ?? p?.infantsInSeat ?? 0,
+    infantsOnLap: num(a.infantsOnLap) ?? p?.infantsOnLap ?? 0,
+  };
+  if (!p || JSON.stringify(searched) !== JSON.stringify(p)) {
+    after.passengers = searched;
+    if (!p && (adults === undefined || adults === 1)) {
+      assumptions.push({ field: "pax", text: `${searched.adults} ${searched.adults === 1 ? "adulto" : "adultos"} (no lo dijiste)` });
+    }
+  }
+
+  const patch = intentPatch(trip, after);
+  for (const k of pendingKeys) delete (patch as Record<string, unknown>)[k];
+  const fieldOf: Record<string, keyof QuoteIntent> = { route: "route", dateWindow: "dateWindow", nights: "nightsRange", pax: "passengers" };
+  if (!Object.keys(patch).length) return null;
+  return {
+    patch,
+    // "Solo ida" se declara aunque las noches no cambien; lo demás, solo si entra al patch.
+    assumptions: assumptions.filter((x) => x.field === "nights" || fieldOf[x.field] in patch),
+    diff: intentDiff(trip, { ...trip, ...patch }),
+  };
 }
 
 // ---------------------------------------------------------------- loop
@@ -492,7 +560,11 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     }
     const rankings = stoppedBy === "ask" || stoppedBy === "budget" ? [] : rankingsFromCalls(toolCalls, state, tripPax);
     if (rankings.length) emit({ type: "options", rankings });
-    const tripFill = tripFillFrom(input.trip, toolCalls);
+    // La ficha queda al día con lo buscado (determinista); lo que propone un update_search pendiente, no.
+    const said = [...(input.history ?? []).filter((m) => m.role === "user").map((m) => m.text), input.message].join("\n");
+    const pendingKeys = new Set(pending.flatMap((p) => (p.action.kind === "apply_intent" ? Object.keys(p.action.patch) : [])));
+    const tripFill = stoppedBy === "budget" ? null : tripFillFrom(input.trip, toolCalls, said, pendingKeys);
+    if (tripFill) emit({ type: "trip_fill", fill: tripFill });
     const pendingAssumptions = pending.flatMap((p) => (p.action.kind === "apply_intent" ? (p.action.assumptions ?? []) : []));
     const why = buildWhy(
       state,

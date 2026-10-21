@@ -19,6 +19,7 @@ import {
   type AgentTurnResult,
   type PendingChange,
   type QuoteOptionInput,
+  type TripFill,
 } from "../agent/orchestrator";
 import type { HistoryMessage } from "../agent/prompt";
 import { fakeResults } from "./fixtures";
@@ -187,10 +188,17 @@ export interface AgentObservation {
   latenciesMs: number[];
 }
 
-/** Lo que haría la vendedora al tocar "Aplicar": el patch al pedido y los requisitos al estado. */
-export function confirmPending(trip: QuoteIntent, state: QuoteSearchState, changes: PendingChange[]) {
-  let t = trip;
+/**
+ * Lo que queda después del turno, como en la UI: la ficha sincronizada con lo buscado
+ * (`tripFill`, se aplica sola) y lo que haría la vendedora al tocar "Aplicar" en cada
+ * cambio pendiente (el patch al pedido y los requisitos al estado).
+ */
+export function confirmPending(trip: QuoteIntent, state: QuoteSearchState, changes: PendingChange[], fill: TripFill | null = null) {
+  let t = fill ? { ...trip, ...fill.patch } : trip;
   let s = state;
+  for (const a of fill?.assumptions ?? []) {
+    s = searchStateReducer(s, { type: "UPSERT_ASSUMPTION", assumption: { id: `fill-${a.field}`, text: a.text, field: a.field, confirmed: false } });
+  }
   for (const c of changes) {
     if (c.action.kind !== "apply_intent") continue;
     t = { ...t, ...c.action.patch };
@@ -240,7 +248,7 @@ export async function runAgentScenario(sc: AgentScenario, modelFor: (turn: numbe
       );
       latenciesMs.push(Date.now() - started);
       turns.push(r);
-      ({ trip, state } = confirmPending(trip, r.state, r.pending));
+      ({ trip, state } = confirmPending(trip, r.state, r.pending, r.tripFill));
       history.push({ role: "user", text: message }, { role: "assistant", text: r.text });
       // Lo mismo que deja la UI al tocar "Aplicar" (applyProposal → "Apliqué: …").
       for (const c of r.pending) {

@@ -262,7 +262,7 @@ describe("Fase 4: lo que el hilo muestra además del texto", () => {
       message: "TUC a AEP el 12/03",
     }).p;
     expect(r.tripFill?.patch).toMatchObject({ route: { origins: ["TUC"], destinations: ["AEP"] }, dateWindow: { start: "2027-03-12", windowDays: 1 } });
-    expect(r.tripFill?.assumptions.map((a) => a.field)).toEqual(["pax", "nights"]);
+    expect(r.tripFill?.assumptions.map((a) => a.field).sort()).toEqual(["nights", "pax"]);
     // Al terminar la búsqueda, propone las 3 alternativas.
     expect(r.initiatives.some((i) => i.kind === "alternatives")).toBe(true);
   });
@@ -347,5 +347,47 @@ describe("ajuste 1: lo último mostrado", () => {
     const fresh = await run([{ text: `${id}: US$ 1.220 en total, US$ 610 por persona.` }], { state: changed, message: "¿Cuánto sale?" }).p;
     expect(fresh.accounting.guard).toBe("ok");
     expect(fresh.state.shown?.[0]).toMatchObject({ id, totalUsd: 1220, verified: "changed" });
+  });
+});
+
+describe("ajuste 3: la ficha sigue a lo que se buscó", () => {
+  const searchTo = (args: Record<string, unknown>): ScriptStep[] => [{ tools: [{ name: "search_flights", args }] }, { text: "Listo." }];
+
+  it("si el modelo busca otra ruta y otras fechas, la ficha se sincroniza, emite el diff y marca lo no dicho", async () => {
+    const t = run(searchTo({ origins: ["EZE"], destinations: ["BCN"], departureDate: "2027-04-20", returnDate: "2027-04-30", adults: 2 }), { message: "Probá Barcelona" });
+    const r = await t.p;
+    expect(r.tripFill?.patch).toEqual({
+      route: { origins: ["EZE"], destinations: ["BCN"] },
+      dateWindow: { start: "2027-04-20", windowDays: 1 },
+      nightsRange: { min: 10, max: 10 },
+    });
+    expect(r.tripFill?.diff).toEqual(expect.arrayContaining([expect.stringMatching(/^Destinos: MAD → BCN/), expect.stringMatching(/^Salida:/), expect.stringMatching(/^Noches:/)]));
+    // "Barcelona" no es "BCN" y la fecha no la dijo: quedan como supuestos.
+    expect(r.tripFill?.assumptions.map((a) => a.field).sort()).toEqual(["dateWindow", "route"]);
+    expect(t.events).toContainEqual({ type: "trip_fill", fill: r.tripFill });
+  });
+
+  it("buscar un subconjunto de lo cargado (un día de la ventana, los mismos pax) no toca la ficha", async () => {
+    const trip = { ...TRIP, dateWindow: { start: "2027-03-10", windowDays: 10 }, nightsRange: { min: 7, max: 14 } };
+    const r = await run(searchTo({ origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", returnDate: "2027-03-22", adults: 2 }), { trip }).p;
+    expect(r.tripFill).toBeNull();
+  });
+
+  it("otros pasajeros sí cambian la ficha; lo que ya propone un update_search pendiente no se pisa", async () => {
+    const r = await run(
+      [
+        {
+          tools: [
+            { name: "update_search", args: { destinations: ["LIS"] } },
+            { name: "search_flights", args: { origins: ["EZE"], destinations: ["LIS"], departureDate: "2027-03-12", adults: 3 } },
+          ],
+        },
+        { text: "Listo." },
+      ],
+      { message: "Lisboa, 3 adultos" },
+    ).p;
+    expect(r.pending.map((p) => p.action.kind)).toEqual(["apply_intent"]);
+    expect(r.tripFill?.patch).toEqual({ passengers: { adults: 3, children: 0, infantsInSeat: 0, infantsOnLap: 0 } });
+    expect(r.tripFill?.diff).toEqual([expect.stringMatching(/^Pasajeros:/)]);
   });
 });

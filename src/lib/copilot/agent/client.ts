@@ -55,6 +55,8 @@ export interface AgentHandlers {
   onText?: (delta: string) => void;
   onOptions?: (rankings: Ranking[]) => void;
   onInitiative?: (i: Initiative) => void;
+  /** La ficha se sincronizó con lo buscado (se aplica con `done.tripFill`). */
+  onTripFill?: (f: TripFill) => void;
 }
 
 export class AgentUnavailableError extends Error {
@@ -100,6 +102,7 @@ export async function streamAgentTurn(body: AgentTurnBody, signal: AbortSignal, 
       else if (event === "text") h.onText?.(data.delta);
       else if (event === "options") h.onOptions?.(data.rankings);
       else if (event === "initiative") h.onInitiative?.(data.initiative);
+      else if (event === "trip_fill") h.onTripFill?.(data.fill);
       else if (event === "done") done = data as AgentDone;
       else if (event === "error") throw new AgentUnavailableError(data?.error?.message ?? "El copiloto no pudo completar el pedido.");
     }
