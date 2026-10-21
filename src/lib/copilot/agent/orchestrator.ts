@@ -257,6 +257,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   let toolCallErrors = 0;
   let iterations = 0;
   let guard: AgentTurnAccounting["guard"] = "n/a";
+  const guardUnsupported: number[] = [];
   const pending: PendingChange[] = [];
   const toolCalls: AgentTurnResult["toolCalls"] = [];
   const toolLog: AgentTurnAccounting["tools"] = [];
@@ -267,6 +268,8 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
 
   const allowed = new AllowedNumbers();
   allowed.addText(input.message);
+  const paxOf = (p?: { adults?: number; children?: number; infantsInSeat?: number }) => (p?.adults ?? 0) + (p?.children ?? 0) + (p?.infantsInSeat ?? 0);
+  allowed.addPax(paxOf(input.trip.passengers));
 
   const stateText = () => serializeState(input.trip, state, { capUsd: input.budgetUsd });
   const history = summarizeHistory(input.history);
@@ -299,6 +302,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     iterations,
     tools: toolLog,
     guard,
+    ...(guardUnsupported.length ? { guardUnsupported } : {}),
     ...(blockedPlan ? { blockedPlanUsd: blockedPlan.estimateUsd } : {}),
     pending: pending.length,
     asked: ask !== null,
@@ -371,6 +375,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     checkAbort();
     const started = Date.now();
     const outcome = await runTool(call.name, args, ctxFor());
+    allowed.addPax(paxOf(args as Parameters<typeof paxOf>[0]));
     const ms = Date.now() - started;
     state = outcome.state;
     providerUsd += outcome.spentUsd;
@@ -514,6 +519,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         guard = retriedGuard ? "retry" : "ok";
         return finish(text, "ai", "answer");
       }
+      guardUnsupported.push(...verdict.unsupported);
       if (retriedGuard) {
         guard = "fallback";
         return finish(fallbackText({ toolCalls, stoppedBy: "answer" }), "fallback", "answer");

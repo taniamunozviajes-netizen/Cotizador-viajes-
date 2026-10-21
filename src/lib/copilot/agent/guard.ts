@@ -1,12 +1,18 @@
 /**
- * Guarda numérica del agente (T3.5): todo número de la respuesta tiene que salir de
- * lo que el modelo VIO en el turno (resultados de las tools, el estado serializado,
- * el pedido de la vendedora). Reusa `validateNumbers` de la IA que explica.
+ * Guarda numérica del agente (T3.5): todo PRECIO de la respuesta (un monto con
+ * "US$", "USD" o "$") tiene que salir de lo que el modelo VIO en el turno
+ * (resultados de las tools, el estado serializado, el pedido de la vendedora). Reusa
+ * `validateNumbers` de la IA que explica, aplicado a los montos.
+ *
+ * Por qué solo los montos: en el banco de modelos, el 100 % de los rechazos sobre el
+ * texto entero fueron fechas derivadas ("10/05/27", el fin de una ventana) o conteos,
+ * no precios; el riesgo que se quiere cortar es el precio inventado.
  *
  * Qué se permite, a partir de cada número visto:
  *  - el número (entero, redondeado, piso, techo) y sus centavos ("US$ 1.234,50");
  *  - si parece minutos, las horas y los minutos sueltos ("6 h 40 min");
  *  - las diferencias entre precios vistos ("US$ 80 más que la más barata");
+ *  - los precios divididos por los pasajeros del pedido o de las búsquedas ("US$ 1.050 por persona");
  *  - los dígitos de los textos vistos (fechas 2027-03-12 → 2027, 3, 12; horarios);
  *  - los conteos chicos (0–10).
  * Conservador a propósito: preferir el fallback determinista antes que un número inventado.
@@ -20,6 +26,7 @@ const MAX_PRICES_FOR_DELTAS = 80;
 export class AllowedNumbers {
   readonly set = new Set<number>();
   private prices: number[] = [];
+  private pax = new Set<number>();
 
   constructor() {
     for (let i = 0; i <= 10; i++) this.set.add(i);
@@ -52,8 +59,15 @@ export class AllowedNumbers {
     else if (typeof v === "object") for (const [k, x] of Object.entries(v)) this.addValue(x, k, depth + 1);
   }
 
-  /** Cierra el conjunto: suma las diferencias entre los precios vistos. */
+  /** Pasajeros que pagan (para permitir el precio por persona). */
+  addPax(n: number): void {
+    if (Number.isInteger(n) && n > 1 && n <= 9) this.pax.add(n);
+  }
+
+  /** Cierra el conjunto: suma las diferencias entre los precios vistos y el precio por persona. */
   seal(): Set<number> {
+    for (const n of this.pax)
+      for (const v of this.prices) for (const x of [Math.round(v / n), Math.floor(v / n), Math.ceil(v / n)]) this.set.add(x);
     const p = [...new Set(this.prices)];
     for (let i = 0; i < p.length; i++)
       for (let j = i + 1; j < p.length; j++) {
@@ -70,7 +84,13 @@ export interface GuardVerdict {
   unsupported: number[];
 }
 
+/** Los montos de dinero del texto ("US$ 1.234,50", "USD 900", "$ 80"), tal cual. */
+export function priceMentions(text: string): string[] {
+  return [...text.matchAll(/(?:US\$|U\$S|USD|\$)\s?(\d[\d.,]*\d|\d)/gi)].map((m) => m[1]);
+}
+
 export function checkNumbers(text: string, allowed: Set<number>): GuardVerdict {
-  if (validateNumbers(text, allowed)) return { ok: true, unsupported: [] };
-  return { ok: false, unsupported: [...new Set(numbersInText(text).filter((n) => !allowed.has(n)))] };
+  const prices = priceMentions(text).join(" ");
+  if (validateNumbers(prices, allowed)) return { ok: true, unsupported: [] };
+  return { ok: false, unsupported: [...new Set(numbersInText(prices).filter((n) => !allowed.has(n)))] };
 }

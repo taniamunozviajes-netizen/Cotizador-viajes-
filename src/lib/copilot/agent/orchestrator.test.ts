@@ -194,6 +194,11 @@ describe("guarda numérica (T3.5)", () => {
     const allowed = a.seal();
     expect(checkNumbers("Sale el 12/03 a US$ 1.234,50; tarda 6 h 40 min; la otra US$ 80 más.", allowed).ok).toBe(true);
     expect(checkNumbers("Hay una a US$ 999.", allowed)).toEqual({ ok: false, unsupported: [999] });
+    expect(checkNumbers("Otra a USD 1.500 y otra a $ 77.", allowed)).toEqual({ ok: false, unsupported: [1500, 77] });
+    // Solo se vigilan los montos: fechas y conteos derivados no son precios.
+    expect(checkNumbers("Ventana del 10/05/27 al 16/05, 27 opciones.", allowed).ok).toBe(true);
+    a.addPax(2);
+    expect(checkNumbers("US$ 657 por persona.", a.seal()).ok).toBe(true);
   });
 
   it("si el texto inventa un precio, reintenta una vez y después cae al fallback determinista", async () => {

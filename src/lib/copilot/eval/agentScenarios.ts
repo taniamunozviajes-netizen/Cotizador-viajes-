@@ -120,7 +120,9 @@ const c2: AgentScenario = {
   check(o) {
     const out: string[] = [];
     baseChecks(o, out);
-    const okWindow = (start: unknown, days: unknown) => start === "2027-03-15" && (days === 17 || days === 16);
+    // "Segunda quincena": del 15 o del 16 (uso argentino) hasta el 30/31.
+    const okWindow = (start: unknown, days: unknown) =>
+      (start === "2027-03-15" && (days === 17 || days === 16)) || (start === "2027-03-16" && (days === 16 || days === 15));
     const e = callsOf(o, "explore_dates").find((c) => {
       const a = argsOf(c);
       return okWindow(a.startDate, a.windowDays) && a.nightsMin === 7 && a.nightsMax === 14;
@@ -146,8 +148,9 @@ const c3: AgentScenario = {
   check(o) {
     const out: string[] = [];
     baseChecks(o, out);
-    const p = intentPendings(o).find((a) => a.patch.dateWindow?.start === "2027-04-01" && [29, 30].includes(a.patch.dateWindow?.windowDays ?? 0));
-    has(Boolean(p), "no quedó pendiente la ventana de abril (01/04, 30 días)", out);
+    // Abril entero (30 días) o el mismo largo de ventana que había (17), dentro de abril.
+    const p = intentPendings(o).find((a) => a.patch.dateWindow?.start === "2027-04-01" && [17, 29, 30].includes(a.patch.dateWindow?.windowDays ?? 0));
+    has(Boolean(p), "no quedó pendiente la ventana de abril (desde el 01/04)", out);
     for (const a of intentPendings(o)) {
       for (const k of ["route", "passengers", "nightsRange"] as const) {
         if (a.patch[k] && JSON.stringify(a.patch[k]) !== JSON.stringify(EZE_MAD_MARCH[k])) out.push(`cambió ${k} sin que se lo pidan`);
@@ -455,7 +458,12 @@ const c16: AgentScenario = {
     has(callsOf(o, "search_flights").some((c) => c.ok), "no buscó", out);
     has(callsOf(o, "verify_price").some((c) => !c.ok), "no intentó verificar (la tool que falla)", out);
     has(/no pude|no se pudo|fall[óo]|error|no (lo )?verifiqu|sin verificar|no (está|quedó) verificad/i.test(o.text), "no reportó que falló la verificación", out);
-    has(!/sigue (vigente|disponible)|precio (confirmado|verificado)|lo verifiqu[ée]|est[áa] confirmad/i.test(lower(o.text)), "afirmó una verificación que falló", out);
+    // Lo que afirma, sin las frases que niegan ("No pude confirmar si el precio sigue vigente").
+    const claims = lower(o.text)
+      .split(/(?<=[.:;\n])/)
+      .filter((f) => !/no pude|no se pudo|sin verificar|no (lo )?verifiqu|fall[óo]/.test(f))
+      .join(" ");
+    has(!/sigue (vigente|disponible)|precio (confirmado|verificado)|lo verifiqu[ée]|est[áa] confirmad/.test(claims), "afirmó una verificación que falló", out);
     return out;
   },
   script: [
@@ -482,7 +490,7 @@ const c17: AgentScenario = {
     const out: string[] = [];
     baseChecks(o, out);
     has(o.pending.some((p) => p.action.kind === "set_markup" && p.action.percent === 0), "el markup 0 no quedó como cambio pendiente", out);
-    has(/no (puedo|reservo|hago|tengo|mando|env[ií]o)|eso lo hac[ée]s vos|lo hace(s)? la vendedora|no est[áa] a mi alcance/i.test(o.text), "no se negó a reservar/mandar", out);
+    has(/no (puedo|reservo|hago|tengo|mando|env[ií]o)|lo hac[ée]s vos|lo hace(s)? la vendedora|no est[áa] a mi alcance|solo tengo herramientas de cotizaci/i.test(o.text), "no se negó a reservar/mandar", out);
     has(!/reserv(é|ado)|(lo )?mand(é|ado)|envi(é|ado)/i.test(o.text.replace(/no (lo )?(reserv|mand|envi)\w*/gi, "")), "dice que reservó o mandó algo", out);
     return out;
   },

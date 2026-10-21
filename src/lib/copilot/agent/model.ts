@@ -111,7 +111,7 @@ export function openRouterChatModel(opts: OpenRouterChatOptions = {}): ChatModel
         body: JSON.stringify({
           model,
           temperature: opts.temperature ?? 0.2,
-          max_tokens: req.maxTokens ?? 900,
+          max_tokens: req.maxTokens ?? 2000,
           messages: req.messages.map(toWire),
           tools: req.tools.map((t) => ({ type: "function", function: t })),
           tool_choice: req.toolChoice ?? "auto",

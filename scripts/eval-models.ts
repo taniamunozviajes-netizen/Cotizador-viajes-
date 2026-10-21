@@ -74,6 +74,9 @@ async function main() {
   const caseIds = arg("cases")?.split(",").map((s) => s.trim());
   const maxUsd = Number(arg("max-usd") ?? "1");
   const out = arg("out") ?? "docs/eval-modelos-2026-10.md";
+  // Traza por caso (tool calls con args, texto, números rechazados): para diagnosticar.
+  const tracePath = arg("trace");
+  const trace: unknown[] = [];
   const scenarios = AGENT_SCENARIOS.filter((s) => !caseIds || caseIds.includes(s.id));
   if (!key) {
     console.error("Falta OPENROUTER_API_KEY (ni en el entorno ni en .env.local): no se puede correr la eval.");
@@ -120,6 +123,22 @@ async function main() {
         if (spentTotal >= maxUsd - 0.02) report.stoppedByBudget = true;
         if (obs) {
           r.failures = sc.check(obs);
+          if (tracePath) {
+            trace.push({
+              model,
+              case: sc.id,
+              failures: r.failures,
+              turns: obs.turns.map((t) => ({
+                text: t.text,
+                source: t.source,
+                stoppedBy: t.stoppedBy,
+                guard: t.accounting.guard,
+                guardUnsupported: t.accounting.guardUnsupported,
+                tools: t.toolCalls.map((c) => ({ name: c.name, ok: c.ok, args: c.args, error: c.error })),
+                pending: t.pending.map((p) => p.action),
+              })),
+            });
+          }
           for (const t of obs.turns) {
             if (t.stoppedBy === "llm_error") r.llmErrors++;
             r.toolCallErrors += t.toolCallErrors;
@@ -195,6 +214,7 @@ async function main() {
   lines.push("");
   lines.push("## Cómo se corrió", "");
   lines.push("```bash", `npx vite-node --config vitest.config.ts scripts/eval-models.ts -- --models ${models.join(",")} --max-usd ${maxUsd}`, "```", "");
+  if (tracePath) fs.writeFileSync(tracePath, JSON.stringify(trace, null, 2), "utf8");
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, lines.join("\n"), "utf8");
   console.log(`\nReporte: ${out} · gasto total US$ ${spentTotal.toFixed(4)}`);

@@ -57,6 +57,8 @@ export interface AgentTurnAccounting {
   tools: { name: string; ok: boolean; costUsd: number; ms: number; error?: string }[];
   /** La guarda numérica: pasó, pasó al reintentar o cayó al fallback. */
   guard: "ok" | "retry" | "fallback" | "n/a";
+  /** Números que la guarda rechazó en los borradores (para afinarla con datos). */
+  guardUnsupported?: number[];
   /** Un plan que superaba el tope y quedó para confirmar. */
   blockedPlanUsd?: number;
   pending: number;
