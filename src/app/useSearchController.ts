@@ -43,9 +43,20 @@ import {
   type OfferQuestionKind,
 } from "@/lib/copilot/autonomy";
 import { marketsAnswer, priceContextAnswer, structuresAnswer, verifyAnswer } from "@/lib/ui/offerInsights";
-import { AGENT_ENABLED, budgetLabel, streamAgentTurn } from "@/lib/copilot/agent/client";
-import type { PendingChange } from "@/lib/copilot/agent/orchestrator";
-import type { PlannedCall } from "@/lib/copilot/thread";
+import { AGENT_ENABLED, streamAgentTurn } from "@/lib/copilot/agent/client";
+import type { Initiative, PendingChange, QuoteOptionInput, TripFill } from "@/lib/copilot/agent/orchestrator";
+import type { PlanEntry, PlannedCall } from "@/lib/copilot/thread";
+import { EMPTY_SEARCH_STATE, findOffer } from "@/lib/copilot/state";
+import { criterionLabel, stepLabel, type OptionRow, type Ranking } from "@/lib/copilot/presentation";
+import {
+  DEFAULT_PRICE_TTL_HOURS,
+  REVERIFY_USD,
+  applyDraft,
+  draftAlternatives,
+  staleDraftOptions,
+  type DraftOption,
+} from "@/lib/copilot/draft";
+import { updateSearch } from "@/lib/copilot/tools/stateTools";
 import { useQuote } from "@/lib/quote/context";
 import { planSearch } from "@/lib/quote/planSearch";
 import { planToFormValues } from "@/lib/quote/planToForm";
@@ -132,6 +143,11 @@ async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Pr
     throw new Error(msg);
   }
   return data as T;
+}
+
+/** El texto del modelo sin markdown (el hilo es texto plano). */
+function plainText(s: string): string {
+  return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/^#{1,6}\s+/gm, "");
 }
 
 /** true si el error viene de cancelar la operación (AbortController). */
@@ -1524,8 +1540,22 @@ export function useSearchController() {
       body: JSON.stringify({ copilotBudgetUsd: usd }),
     }).catch(() => say("assistant", "No pude guardar el tope por pedido.", "rules"));
   }
-  // La pregunta con opciones del agente (ask_user): se contesta con un botón.
-  const [agentQuestion, setAgentQuestion] = useState<{ question: string; options: string[] } | null>(null);
+  // TTL de un precio antes de cerrar la cotización (re-verificar el borrador).
+  const [priceTtlHours, setPriceTtlHours] = useState<number>(DEFAULT_PRICE_TTL_HOURS);
+  useEffect(() => {
+    if (!AGENT_ENABLED) return;
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        const v = d?.effective?.copilotPriceTtlHours;
+        if (typeof v === "number") setPriceTtlHours(v);
+      })
+      .catch(() => {});
+  }, []);
+  // La sesión al momento de leerla (para lo que se aplica después de un await).
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const copilotState = session.copilot ?? EMPTY_SEARCH_STATE;
 
   const fmtUsd = (n: number) => `US$ ${n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
 
@@ -1536,57 +1566,114 @@ export function useSearchController() {
       title: c.title,
       detail: c.detail,
       action: a,
-      target: a.kind === "apply_intent" && (a.patch.dateWindow || a.patch.nightsRange) ? "dates" : a.kind === "set_markup" ? undefined : "flights",
+      target:
+        a.kind === "apply_intent" && (a.patch.dateWindow || a.patch.nightsRange)
+          ? "dates"
+          : a.kind === "set_markup" || a.kind === "draft_quote"
+            ? undefined
+            : "flights",
     });
   }
 
-  /** Un pedido al agente (o la continuación de un plan aprobado). */
+  /** La ficha vacía se completa con lo que el agente buscó; lo asumido queda marcado. */
+  function applyTripFill(fill: TripFill) {
+    dispatch({ type: "SET_INTENT", intent: fill.patch });
+    if (fill.patch.passengers) dispatch({ type: "SET_PAX", pax: fill.patch.passengers });
+    for (const a of fill.assumptions) {
+      dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `fill-${a.field}`, text: a.text, field: a.field, confirmed: false } } });
+    }
+    note(`Cargué la ficha con lo que busqué: ${fill.diff.join(" · ")}`);
+  }
+
+  /** Opciones de la cotización tal como las lee el agente (sin snapshots crudos). */
+  function quoteForAgent(): QuoteOptionInput[] {
+    return session.options.map((o) => ({
+      id: o.id,
+      label: o.label,
+      markupPercent: o.markupPercent,
+      rounding: o.rounding,
+      items: o.items.map((i) => ({
+        id: i.id,
+        kind: i.kind,
+        title: i.title,
+        netUsd: i.netUsd,
+        markupPercent: i.markupPercent,
+        pricedPax: i.pricedPax,
+        status: i.status,
+        source: i.source,
+      })),
+    }));
+  }
+
+  /**
+   * Un pedido al agente (o la continuación de un plan aprobado). El plan se ve en vivo
+   * (cada tool se marca al terminar, con su costo contra el tope); lo demás — respuesta,
+   * tarjetas, cambios pendientes, iniciativas — entra al hilo cuando el turno termina,
+   * en ese orden. Si se detiene, no queda nada pendiente de un turno a medias.
+   */
   async function runAgent(message: string, approvedPlan?: PlannedCall[]) {
     const signal = begin("copilot");
     setCopilotBusy(true);
     setCopilotPhase("planeando");
-    setAgentQuestion(null);
     const runId = `agent-${Date.now()}`;
-    const steps: string[] = [];
-    const activity = (summary: string, done = false) =>
-      threadDo({ type: "UPSERT_ACTIVITY", runId, at: new Date().toISOString(), summary, done });
+    let plan: PlanEntry | null = null;
+    const putPlan = (patch: Partial<PlanEntry>) => {
+      plan = { ...(plan ?? { id: `plan-${runId}`, at: new Date().toISOString(), type: "plan", runId, steps: [], spentUsd: 0, capUsd: copilotBudget, status: "running" }), ...patch };
+      threadDo({ type: "UPSERT", entry: plan });
+    };
+    const later: { pending: PendingChange[]; rankings: Ranking[]; initiatives: Initiative[] } = { pending: [], rankings: [], initiatives: [] };
     const history = thread.entries.flatMap((e) => (e.type === "message" ? [{ role: e.role, text: e.text }] : [])).slice(-12);
     try {
       const done = await streamAgentTurn(
-        { message, trip: session.intent, state: session.copilot, history, markupPercent: option.markupPercent, approvedPlan },
+        { message, trip: session.intent, state: session.copilot, history, markupPercent: option.markupPercent, approvedPlan, quote: quoteForAgent() },
         signal,
         {
-          onPlan: (p) => {
-            if (p.calls.length) {
-              activity(`Plan: ${p.calls.map((x) => x.tool).join(" + ")} · ${fmtUsd(p.estimateUsd)}${p.needsConfirmation ? " · supera el tope" : ""}`);
-            }
-          },
           onToolStart: (t) => {
             setCopilotPhase(t.estimateUsd > 0 ? "buscando" : "puntuando");
-            activity([...steps, `${t.tool}…`].join(" · "));
+            const steps = plan?.steps ?? [];
+            putPlan({ steps: [...steps, { id: t.id, tool: t.tool, label: stepLabel(t.tool, t.args), status: "running", estimateUsd: t.estimateUsd, costUsd: 0 }] });
           },
           onToolEnd: (t) => {
-            steps.push(`${t.tool} ${t.ok ? "✓" : "✗"}${t.costUsd > 0 ? ` ${fmtUsd(t.costUsd)}` : ""}`);
-            activity(steps.join(" · "));
+            const p = plan as PlanEntry | null;
+            putPlan({
+              steps: (p?.steps ?? []).map((s) => (s.id === t.id ? { ...s, status: t.ok ? "done" : "error", costUsd: t.costUsd, ...(t.error ? { error: t.error } : {}) } : s)),
+              spentUsd: Math.round(((p?.spentUsd ?? 0) + t.costUsd) * 10000) / 10000,
+            });
           },
-          onPending: proposeAgentChange,
-          onAsk: setAgentQuestion,
+          onPending: (c) => later.pending.push(c),
+          onOptions: (r) => (later.rankings = r),
+          onInitiative: (i) => later.initiatives.push(i),
+          onText: () => setCopilotPhase("componiendo"),
         },
       );
       dispatch({ type: "COPILOT", action: { type: "REPLACE", state: done.state } });
-      say("assistant", done.text, done.source === "ai" ? "ai" : "rules");
-      activity(
-        `${steps.length ? `${steps.join(" · ")} · ` : ""}Gasto del pedido ${fmtUsd(done.spent.totalUsd)} ` +
-          `(IA ${fmtUsd(done.spent.llmUsd)} + búsquedas ${fmtUsd(done.spent.providerUsd)}) · tope: ${budgetLabel(done.budgetUsd)}`,
-        true,
-      );
+      if (done.tripFill) applyTripFill(done.tripFill);
+      if (plan) putPlan({ status: done.stoppedBy === "budget" ? "blocked" : "done", spentUsd: done.spent.totalUsd, capUsd: done.budgetUsd });
+      const at = new Date().toISOString();
+      if (done.ask) {
+        // La pregunta ES la respuesta del turno: se contesta con un clic.
+        threadDo({ type: "ADD", entry: { id: entryId("q", at), at, type: "ask", question: done.ask.question, options: done.ask.options, status: "pending" } });
+      } else {
+        threadDo({
+          type: "ADD",
+          entry: { id: entryId("m", at), at, type: "message", role: "assistant", text: plainText(done.text), source: done.source === "ai" ? "ai" : "rules", ...(done.why ? { why: done.why } : {}) },
+        });
+      }
+      if (later.rankings.length) {
+        threadDo({ type: "ADD", entry: { id: `opt-${runId}`, at, type: "options", runId, rankings: later.rankings, discarded: [] } });
+      }
+      for (const c of later.pending) proposeAgentChange(c);
+      for (const [i, tip] of later.initiatives.entries()) {
+        threadDo({ type: "ADD", entry: { id: `tip-${runId}-${i}`, at, type: "tip", kind: tip.kind, text: tip.text, ...(tip.itineraryId ? { itineraryId: tip.itineraryId } : {}) } });
+      }
     } catch (e) {
+      const p = plan as PlanEntry | null;
       if (isAbort(e)) {
-        activity(steps.length ? `${steps.join(" · ")} · detenido` : "Detenido", true);
+        if (p) putPlan({ status: "stopped", steps: p.steps.map((s) => (s.status === "running" ? { ...s, status: "error", error: "detenido" } : s)) });
         say("assistant", "Detenido: no apliqué nada de este pedido.", "rules");
         return;
       }
-      activity("El copiloto agente no respondió", true);
+      if (p) putPlan({ status: "error" });
       // Sin el agente, el pedido sigue por el router de siempre.
       note("El copiloto agente no respondió: uso el modo básico.");
       routeLegacy(message);
@@ -1595,9 +1682,163 @@ export function useSearchController() {
     }
   }
 
-  function answerAgentQuestion(choice: string) {
-    setAgentQuestion(null);
+  function answerAgentQuestion(entryIdValue: string, choice: string) {
+    threadDo({ type: "ANSWER_ASK", id: entryIdValue, answer: choice });
     askCopilot(choice);
+  }
+
+  // --- Fase 4: acciones de las tarjetas, la ficha y las iniciativas -------------
+  /** La oferta cruda de una tarjeta (la guardada en el dataset del copiloto). */
+  const offerOfRow = (row: OptionRow) => findOffer(sessionRef.current.copilot ?? EMPTY_SEARCH_STATE, row.id);
+
+  function decide(text: string, itineraryIds?: string[]) {
+    const at = new Date().toISOString();
+    dispatch({ type: "COPILOT", action: { type: "ADD_DECISION", decision: { id: entryId("d", at), at, by: "user", text, ...(itineraryIds ? { itineraryIds } : {}) } } });
+  }
+
+  /** "Agregar a la cotización" desde una tarjeta: es el clic de la vendedora (con deshacer). */
+  function addRowToQuote(row: OptionRow) {
+    const offer = offerOfRow(row);
+    if (row.source !== "bookable" || !offer) {
+      say("assistant", row.source !== "bookable" ? `${row.id} es un precio de referencia: no se vende.` : `La oferta de ${row.id} no quedó guardada: volvé a buscarla.`, "rules");
+      return;
+    }
+    selectFlight(offer);
+    decide(`Agregué ${row.id} a la opción ${option.label}`, [row.id]);
+  }
+
+  function discardRow(entry: string, row: OptionRow) {
+    threadDo({ type: "DISCARD_OPTION", id: entry, itineraryId: row.id });
+    decide(`Descarté ${row.id}`, [row.id]);
+  }
+
+  /** Las 3 alternativas con lo ya cargado (gratis): quedan como borrador pendiente. */
+  function proposeAlternatives(tipId?: string) {
+    if (tipId) threadDo({ type: "TIP_DONE", id: tipId });
+    const pax = session.intent.passengers ?? session.pax;
+    const options = draftAlternatives(copilotState, { pax, optionMarkup: option.markupPercent });
+    if (!options.length) {
+      say("assistant", "No tengo tarifas reservables cargadas para armar el borrador: primero hay que buscar.", "rules");
+      return;
+    }
+    propose({
+      title: `Borrador: ${options.length} ${options.length === 1 ? "alternativa" : "alternativas"} para el cliente`,
+      detail: options.map((o) => `${o.label}: ${o.itineraryId}`).join(" · "),
+      action: { kind: "draft_quote", options },
+    });
+  }
+
+  /**
+   * Confirmar el borrador: antes de dar la cotización por cerrada, los precios más
+   * viejos que el TTL se re-verifican (pago, dentro del tope); lo que ya no existe no
+   * entra y lo que cambió entra con el precio nuevo. Se aplica con deshacer.
+   */
+  async function applyDraftProposal(options: DraftOption[]) {
+    const now = new Date().toISOString();
+    const stale = staleDraftOptions(options, now, priceTtlHours);
+    const estimate = Math.round(stale.length * REVERIFY_USD * 10000) / 10000;
+    const offers: Record<string, FlightResult> = {};
+    const gone = new Set<string>();
+    const notes: string[] = [];
+    if (stale.length && estimate > copilotBudget + 1e-9) {
+      notes.push(`Re-verificar ${stale.length} ${stale.length === 1 ? "precio" : "precios"} costaría ${fmtUsd(estimate)} y supera el tope: los dejé sin re-verificar (revisalos antes de enviar).`);
+    } else if (stale.length) {
+      setCopilotBusy(true);
+      setCopilotPhase("buscando");
+      const runId = `verify-${Date.now()}`;
+      threadDo({ type: "UPSERT_ACTIVITY", runId, at: now, done: false, summary: `Re-verificando ${stale.length} ${stale.length === 1 ? "precio" : "precios"} (≈ ${fmtUsd(estimate)})…` });
+      try {
+        for (const o of stale) {
+          const offer = findOffer(sessionRef.current.copilot ?? EMPTY_SEARCH_STATE, o.itineraryId);
+          if (!offer) continue;
+          const r = await verifyOffer(offer);
+          const out = r && "data" in r ? r.data : null;
+          if (out?.status === "gone") {
+            gone.add(o.itineraryId);
+            notes.push(`${o.label}: ${o.itineraryId} ya no está disponible, no la agregué.`);
+          } else if (out?.offer && (out.status === "confirmed" || out.status === "changed")) {
+            offers[o.itineraryId] = out.offer;
+            if (out.status === "changed" && out.deltaUsd) notes.push(`${o.label}: el precio cambió ${out.deltaUsd > 0 ? "+" : ""}${Math.round(out.deltaUsd)} USD (entra con el precio nuevo).`);
+          } else {
+            notes.push(`${o.label}: no pude re-verificar ${o.itineraryId}.`);
+          }
+        }
+        dispatch({ type: "COPILOT", action: { type: "ADD_SPEND", usd: estimate } });
+      } finally {
+        threadDo({ type: "UPSERT_ACTIVITY", runId, at: new Date().toISOString(), done: true, summary: `Re-verifiqué ${stale.length} ${stale.length === 1 ? "precio" : "precios"} · ${fmtUsd(estimate)}` });
+        setCopilotBusy(false);
+      }
+    }
+    const before = sessionRef.current;
+    const { actions, applied, skipped } = applyDraft(before, before.copilot ?? EMPTY_SEARCH_STATE, options.filter((o) => !gone.has(o.itineraryId)), offers);
+    if (applied.length) {
+      // Las mismas acciones del reducer, en orden (ADD_OPTION / RENAME / ADD_ITEM / SET_ITEM_MARKUP).
+      for (const a of actions) dispatch(a);
+      setLastChange({
+        id: Date.now(),
+        text: `Borrador aplicado: ${applied.join(", ")}`,
+        kind: "add",
+        // Deshacer vuelve las opciones a como estaban, sin tocar el hilo ni el dataset.
+        undo: () => dispatch({ type: "HYDRATE", session: { ...sessionRef.current, options: before.options, activeOptionId: before.activeOptionId } }),
+      });
+    }
+    if (skipped.length) notes.push(`No pude agregar ${skipped.join(", ")}: la oferta no quedó guardada.`);
+    say(
+      "assistant",
+      [applied.length ? `Armé ${applied.length === 1 ? "la opción" : "las opciones"} ${applied.join(", ")} en la cotización. Revisalas antes de enviar; no se reservó nada.` : "No apliqué el borrador.", ...notes].join(" "),
+      "rules",
+    );
+  }
+
+  /** Editar un chip de la ficha: el cambio pasa por update_search (guardas + diff visible). */
+  function editBriefField(patch: Partial<QuoteIntent>, search: boolean): string[] {
+    const intent = sessionRef.current.intent;
+    const after = { ...intent, ...patch };
+    const a: Record<string, unknown> = {};
+    if (patch.route) Object.assign(a, { origins: after.route?.origins, destinations: after.route?.destinations });
+    if (patch.dateWindow) Object.assign(a, { departureStart: after.dateWindow?.start, windowDays: after.dateWindow?.windowDays });
+    if (patch.nightsRange) Object.assign(a, { nightsMin: after.nightsRange?.min, nightsMax: after.nightsRange?.max });
+    if (patch.passengers) Object.assign(a, { ...after.passengers });
+    const parsed = updateSearch.input.safeParse(a);
+    if (!parsed.success) return [parsed.error.issues.map((i) => i.message).join("; ")];
+    let result: { diff: string[]; proposal: { patch: Partial<QuoteIntent>; needsSearch: boolean } } | null = null;
+    let error: string | null = null;
+    // update_search es local y síncrono en la práctica: corre con el estado actual.
+    void updateSearch
+      .run(parsed.data, {
+        state: copilotState,
+        trip: intent,
+        api: async () => ({}),
+        today: todayInAgencyTz(),
+        now: new Date().toISOString(),
+        newId: (p) => entryId(p, new Date().toISOString()),
+      })
+      .then((r) => {
+        result = r.output as typeof result;
+        if (result && result.diff.length) applyRefine(result.proposal.patch, result.diff, result.proposal.needsSearch && !search);
+        if (search) {
+          const missing = searchIntent({ ...intent, ...(result?.proposal.patch ?? {}) });
+          if (missing.length) say("assistant", `No puedo buscar todavía: falta ${missing.join(" y ")}.`, "rules");
+        }
+      })
+      .catch((e: Error) => {
+        error = e.message;
+        say("assistant", `No apliqué el cambio: ${error}`, "rules");
+      });
+    return [];
+  }
+
+  function confirmAssumption(id: string) {
+    const a = copilotState.intent.assumptions.find((x) => x.id === id);
+    if (a) dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { ...a, confirmed: true } } });
+  }
+  function removeAssumption(id: string) {
+    dispatch({ type: "COPILOT", action: { type: "REMOVE_ASSUMPTION", id } });
+  }
+  function removeRequirement(id: string) {
+    const r = copilotState.intent.requirements.find((x) => x.id === id);
+    dispatch({ type: "COPILOT", action: { type: "REMOVE_REQUIREMENT", id } });
+    if (r) note(`Se quita: ${r.text?.trim() || criterionLabel(r.criterion)}`);
   }
 
   /** La única entrada del copiloto. */
@@ -1663,13 +1904,15 @@ export function useSearchController() {
       for (const r of action.requirements?.add ?? []) dispatch({ type: "COPILOT", action: { type: "UPSERT_REQUIREMENT", requirement: r } });
       for (const rid of action.requirements?.removeIds ?? []) dispatch({ type: "COPILOT", action: { type: "REMOVE_REQUIREMENT", id: rid } });
       for (const [i, text] of (action.assumptions ?? []).entries()) {
-        dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `${p.id}-a${i}`, text, confirmed: true } } });
+        dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `${p.id}-a${i}`, text, confirmed: false } } });
       }
       if (Object.keys(action.patch).length) applyRefine(action.patch, action.diff, action.needsSearch);
       else say("assistant", `Apliqué: ${action.diff.join(" · ")}.`, "rules");
     } else if (action.kind === "set_markup") {
       setGlobalMarkup(action.percent);
       say("assistant", `Apliqué: ${action.diff.join(" · ")}.`, "rules");
+    } else if (action.kind === "draft_quote") {
+      void applyDraftProposal(action.options);
     } else if (action.kind === "agent_plan") {
       say("user", `Confirmo el plan (${fmtUsd(action.estimateUsd)}).`);
       void runAgent(action.request, action.calls);
@@ -1806,8 +2049,18 @@ export function useSearchController() {
     agentEnabled: AGENT_ENABLED,
     copilotBudget,
     setCopilotBudget,
-    agentQuestion,
     answerAgentQuestion,
+    // Fase 4: hilo rico del agente.
+    copilotState,
+    priceTtlHours,
+    offerOfRow,
+    addRowToQuote,
+    discardRow,
+    proposeAlternatives,
+    editBriefField,
+    confirmAssumption,
+    removeAssumption,
+    removeRequirement,
     addStructure,
     searchEpoch,
     busy,

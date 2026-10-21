@@ -257,6 +257,7 @@ export type SearchStateAction =
   | { type: "SET_FOCUS"; focus: Focus }
   | { type: "ADD_DECISION"; decision: Decision }
   | { type: "UPSERT_ASSUMPTION"; assumption: Assumption }
+  | { type: "REMOVE_ASSUMPTION"; id: string }
   | { type: "UPSERT_REQUIREMENT"; requirement: Requirement }
   | { type: "REMOVE_REQUIREMENT"; id: string }
   | { type: "ADD_SPEND"; usd: number }
@@ -291,6 +292,8 @@ export function searchStateReducer(s: QuoteSearchState, a: SearchStateAction): Q
       return { ...s, decisions: capTail([...s.decisions, a.decision], MAX_DECISIONS) };
     case "UPSERT_ASSUMPTION":
       return { ...s, intent: { ...s.intent, assumptions: upsert(s.intent.assumptions, a.assumption, MAX_ASSUMPTIONS) } };
+    case "REMOVE_ASSUMPTION":
+      return { ...s, intent: { ...s.intent, assumptions: s.intent.assumptions.filter((x) => x.id !== a.id) } };
     case "UPSERT_REQUIREMENT":
       return { ...s, intent: { ...s.intent, requirements: upsert(s.intent.requirements, a.requirement, MAX_REQUIREMENTS) } };
     case "REMOVE_REQUIREMENT":

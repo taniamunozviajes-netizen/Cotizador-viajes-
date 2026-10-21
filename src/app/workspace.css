@@ -3369,3 +3369,191 @@ button.mx-cell:active:not(:disabled) {
 .cp-context { display: grid; gap: 6px; padding: 8px 12px 0; }
 .cp-context-title { font-size: 12px; color: var(--text-2); }
 .oi-ask { margin: 0; }
+
+/* ============================================================
+   Copiloto Fase 4 — hilo rico del agente: ficha editable, plan en vivo,
+   tarjetas de opciones, borrador de cotización, preguntas e iniciativas.
+   Monocromo: el acento (--btn) queda SOLO en los botones primarios.
+   ============================================================ */
+.cp-mini {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--text-2);
+  font-size: var(--t-micro);
+  cursor: pointer;
+}
+.cp-mini:hover:not(:disabled) { background: var(--paper-3); color: var(--text); }
+.cp-mini[aria-pressed="true"] { border-color: var(--text-2); color: var(--text); background: var(--paper-3); }
+.ws-btn-primary.cp-mini-primary { height: 24px; padding: 0 10px; font-size: var(--t-micro); }
+.ws-btn-primary.cp-mini-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+.cp-hint { margin: 0; font-size: var(--t-micro); color: var(--text-3); }
+
+/* Ficha (T4.1) */
+.cp-ficha {
+  position: sticky;
+  top: -12px;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  margin: -4px -4px 0;
+  padding: 6px 4px 8px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--hairline);
+}
+.cp-ficha-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-ficha-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 4px 0 0;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--paper-2);
+  font-size: 12px;
+}
+.cp-ficha-chip[data-assumed] { border-style: dashed; border-color: var(--text-3); }
+.cp-ficha-chip[data-kind="preference"] { font-style: italic; }
+.cp-ficha-btn,
+.cp-ficha-static {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 4px 3px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.cp-ficha-btn { cursor: pointer; border-radius: 999px; }
+.cp-ficha-btn:hover { text-decoration: underline; text-underline-offset: 2px; }
+.cp-ficha-tag { font-size: 10px; letter-spacing: 0.02em; color: var(--text-3); text-transform: uppercase; }
+.cp-ficha-editor .ws-intent-editor {
+  position: static;
+  width: auto;
+  max-width: 100%;
+  box-shadow: none;
+  border: 1px solid var(--hairline);
+}
+
+/* Plan en vivo (T4.4) */
+.cp-plan {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-row);
+  background: var(--paper-2);
+}
+.cp-plan-head { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
+.cp-plan-glyph { font-size: 12px; color: var(--text-3); }
+.cp-plan-title { font-size: 12.5px; font-weight: 650; }
+.cp-plan[data-status="stopped"] .cp-plan-title,
+.cp-plan[data-status="error"] .cp-plan-title { color: var(--text-2); }
+.cp-plan-cost { font-size: var(--t-micro); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cp-plan-bar { height: 3px; border-radius: 3px; background: var(--paper-3); overflow: hidden; }
+.cp-plan-bar > span { display: block; height: 100%; background: var(--text-2); transition: width 240ms ease; }
+.cp-plan-bar > span[data-high] { background: var(--warn); }
+.cp-plan-steps { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.cp-plan-steps li { display: grid; grid-template-columns: 14px 1fr auto; align-items: baseline; gap: 6px; font-size: 12px; color: var(--text-2); }
+.cp-plan-steps li[data-status="done"] { color: var(--text); }
+.cp-plan-steps li[data-status="error"] .cp-plan-dot { color: var(--danger); }
+.cp-plan-dot { font-size: 11px; text-align: center; }
+.cp-plan-steps li[data-status="running"] .cp-plan-dot::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: ws-pulse 1s ease-in-out infinite alternate;
+}
+.cp-plan-label { min-width: 0; overflow-wrap: anywhere; }
+.cp-plan-err { color: var(--text-3); }
+.cp-plan-step-cost { font-size: var(--t-micro); color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* Tarjetas de opciones (T4.3) */
+.cp-options { display: grid; gap: 8px; }
+.cp-rankings { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.cp-ranking { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.cp-ranking-title { margin: 0; font-size: var(--t-caption); font-weight: 650; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.cp-card {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-row);
+  background: var(--paper);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.cp-card[data-source="reference"] { border-style: dashed; background: var(--paper-2); }
+.cp-card[data-in-quote] { border-color: var(--text-2); }
+.cp-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cp-card-price { font-size: 16px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.cp-src {
+  padding: 1px 7px;
+  border: 1px solid var(--text-2);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.cp-src[data-source="reference"] { border-style: dashed; border-color: var(--text-3); color: var(--text-2); }
+.cp-card-line { color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cp-card-line strong { font-weight: 600; text-transform: capitalize; }
+.cp-card-meta { overflow-wrap: anywhere; }
+.cp-card-id { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.cp-card-id[data-stale] { color: var(--warn); }
+.cp-card-detail { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--hairline); }
+.cp-card-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.cp-card-actions .cp-mini-primary { margin-left: auto; }
+
+/* Comparar y borrador: tablas que se desplazan solas en angosto */
+.cp-compare,
+.cp-draft { display: grid; gap: 6px; }
+.cp-compare { padding: 8px 10px; border: 1px solid var(--hairline); border-radius: var(--r-row); background: var(--paper-2); }
+.cp-compare-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 650; }
+.cp-compare-scroll { overflow-x: auto; }
+.cp-compare table,
+.cp-draft table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.cp-compare th,
+.cp-compare td,
+.cp-draft th,
+.cp-draft td { padding: 5px 4px; border-bottom: 1px solid var(--hairline); text-align: right; vertical-align: top; white-space: nowrap; }
+.cp-compare th[scope="row"],
+.cp-draft th[scope="row"] { min-width: 110px; font-weight: 400; text-align: left; white-space: normal; }
+.cp-compare thead th:first-child,
+.cp-draft thead th:first-child { text-align: left; }
+.cp-compare thead th,
+.cp-draft thead th { color: var(--text-3); font-weight: 500; }
+.cp-draft-label { display: block; font-weight: 650; color: var(--text); }
+.cp-draft-sum { display: block; color: var(--text-2); }
+
+/* Pregunta (T4.2), iniciativas (T4.7) y "ver por qué" (T4.5) */
+.cp-ask { display: grid; gap: 6px; padding: 9px 11px; border: 1px solid var(--text-2); border-radius: var(--r-row); }
+.cp-ask:not([data-status="pending"]) { border-color: var(--hairline); }
+.cp-ask-q { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text); }
+.cp-ask .gi-chip[aria-pressed="true"] { border-color: var(--text-2); color: var(--text); opacity: 1; }
+.cp-tip { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--text-3); border-radius: var(--r-row); }
+.cp-tip[data-done] { opacity: 0.6; }
+.cp-tip-text { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+.cp-tip-glyph { margin-right: 6px; color: var(--text-3); }
+.cp-tip-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-why { align-self: stretch; margin-top: 2px; font-size: 12px; color: var(--text-2); }
+.cp-why > summary { width: max-content; cursor: pointer; color: var(--text-3); font-size: var(--t-micro); }
+.cp-why > summary:hover { color: var(--text); }
+.cp-why[open] > summary { margin-bottom: 4px; }
+.cp-why-block { display: grid; gap: 2px; margin-top: 4px; }
+.cp-why-title { font-size: var(--t-micro); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.cp-why ul { margin: 0; padding-left: 16px; line-height: 1.5; }
+.cp-why .cp-card-id { display: inline; }
+.cp-why-sub { color: var(--text-3); }

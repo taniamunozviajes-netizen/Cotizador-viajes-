@@ -31,7 +31,7 @@ import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import type { VerifyOutcome } from "@/lib/flights/verifyParams";
 import { deltaLabel, marketReferences } from "@/lib/flights/marketReference";
 
-function money(n: number, currency: string) {
+export function money(n: number, currency: string) {
   return new Intl.NumberFormat("es-AR", {
     style: "currency",
     currency,
@@ -40,7 +40,7 @@ function money(n: number, currency: string) {
 }
 
 /** Nombre para mostrar del proveedor de un itinerario. */
-function providerLabel(id: string): string {
+export function providerLabel(id: string): string {
   switch (id) {
     case "ignav":
       return "Ignav";
@@ -68,7 +68,7 @@ function carrierCode(name: string): string {
 }
 
 /** Detalle segmento por segmento de un tramo (timeline vertical). */
-function LegDetail({ leg, title }: { leg: FlightLeg; title: string }) {
+export function LegDetail({ leg, title }: { leg: FlightLeg; title: string }) {
   return (
     <div>
       <div className="leg-title">

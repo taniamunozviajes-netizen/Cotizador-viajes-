@@ -17,7 +17,8 @@ import type { FlightResult } from "@/lib/flights/types";
 import { DEFAULT_PAX, itemFromFlight } from "@/lib/quote/v2/items";
 import { quoteReducerV2 } from "@/lib/quote/v2/reducer";
 import { effectiveMarkup, optionTotals } from "@/lib/quote/v2/selectors";
-import type { Pax, QuoteOption, QuoteSessionV2 } from "@/lib/quote/v2/types";
+import type { Pax, QuoteActionV2, QuoteOption, QuoteSessionV2 } from "@/lib/quote/v2/types";
+import { DEFAULT_RESEARCH_BUDGET } from "@/lib/quote/researchBudget";
 import { sortRows } from "./query";
 import { findOffer, findSearch, rowsOf, type FlightRow, type QuoteSearchState } from "./state";
 import { TIER_LABEL, type DraftTierKey } from "./presentation";
@@ -162,18 +163,28 @@ export function staleDraftOptions(options: DraftOption[], now: string, ttlHours:
 /** TTL por defecto de un precio antes de cerrar la cotización (horas). */
 export const DEFAULT_PRICE_TTL_HOURS = 6;
 
+/** Lo que cuesta re-verificar un precio (una búsqueda acotada de Ignav, US$). */
+export const REVERIFY_USD = (DEFAULT_RESEARCH_BUDGET.costPerCallUsd as Record<string, number>).ignav ?? 0.002;
+
 /**
  * Lleva el borrador a la cotización: una opción por alternativa (la activa si está
  * vacía, si no una nueva), con su nombre, el vuelo y el markup. `offers` permite
- * pasar la oferta re-verificada en lugar de la guardada.
+ * pasar la oferta re-verificada en lugar de la guardada. Devuelve también las
+ * acciones del reducer en orden: la UI las despacha tal cual (no reemplaza la sesión,
+ * así no pisa el hilo ni el dataset que cambian en el mismo clic).
  */
 export function applyDraft(
   session: QuoteSessionV2,
   state: QuoteSearchState,
   options: DraftOption[],
   offers: Record<string, FlightResult> = {},
-): { session: QuoteSessionV2; applied: string[]; skipped: string[] } {
+): { session: QuoteSessionV2; actions: QuoteActionV2[]; applied: string[]; skipped: string[] } {
   let s = session;
+  const actions: QuoteActionV2[] = [];
+  const run = (a: QuoteActionV2) => {
+    actions.push(a);
+    s = quoteReducerV2(s, a);
+  };
   const applied: string[] = [];
   const skipped: string[] = [];
   const pax = session.intent.passengers ?? session.pax ?? DEFAULT_PAX;
@@ -185,15 +196,13 @@ export function applyDraft(
     }
     const active = s.options.find((x) => x.id === s.activeOptionId) ?? s.options[0];
     const reuse = applied.length === 0 && active.items.length === 0;
-    if (!reuse) s = quoteReducerV2(s, { type: "ADD_OPTION" });
+    if (!reuse) run({ type: "ADD_OPTION" });
     const target = s.options.find((x) => x.id === s.activeOptionId) ?? s.options[0];
-    s = quoteReducerV2(s, { type: "RENAME_OPTION", optionId: target.id, label: o.label });
-    const item = itemFromFlight(offer, { pax, optionMarkup: target.markupPercent });
-    s = quoteReducerV2(s, { type: "ADD_ITEM", item, optionId: target.id, mode: "replace-kind" });
-    if (o.markupOverride !== undefined) {
-      s = quoteReducerV2(s, { type: "SET_ITEM_MARKUP", itemId: item.id, percent: o.markupOverride, optionId: target.id });
-    }
+    run({ type: "RENAME_OPTION", optionId: target.id, label: o.label });
+    const item = itemFromFlight(offer, { pax, optionMarkup: target.markupPercent, now: offer.fetchedAt });
+    run({ type: "ADD_ITEM", item, optionId: target.id, mode: "replace-kind" });
+    if (o.markupOverride !== undefined) run({ type: "SET_ITEM_MARKUP", itemId: item.id, percent: o.markupOverride, optionId: target.id });
     applied.push(o.label);
   }
-  return { session: s, applied, skipped };
+  return { session: s, actions, applied, skipped };
 }

@@ -1,0 +1,216 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { LegDetail, money, providerLabel } from "@/components/FlightResults";
+import { formatDuration } from "@/lib/flights/format";
+import type { FlightResult } from "@/lib/flights/types";
+import type { OptionRow, Ranking } from "@/lib/copilot/presentation";
+
+/**
+ * Tarjetas de opciones del copiloto (Fase 4, T4.3). Cada ranking que consultó el agente
+ * ("Escalas más cortas", "Más barato"…) es una columna; dos o más quedan lado a lado
+ * cuando hay ancho y se apilan en pantallas angostas.
+ *
+ * Todo número sale del dataset (no lo redacta la IA) y cada precio lleva su fuente:
+ * REFERENCIA (ITA/Google: compara, no se vende) o RESERVABLE (Ignav: se vende).
+ */
+
+const dayFmt = new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "UTC" });
+
+export function dayLabel(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? iso : dayFmt.format(d).replace(".", "");
+}
+
+export function ageLabel(iso: string, nowMs = Date.now()): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const min = Math.max(0, Math.round((nowMs - t) / 60000));
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `hace ${h} h` : `hace ${Math.round(h / 24)} d`;
+}
+
+export function SourceBadge({ source, provider }: { source: OptionRow["source"]; provider: string }) {
+  const label = source === "bookable" ? "Reservable" : "Referencia";
+  return (
+    <span
+      className="cp-src"
+      data-source={source}
+      title={source === "bookable" ? `Tarifa vendible (${providerLabel(provider)})` : `Precio de mercado de ${providerLabel(provider)}: compara, no se vende`}
+    >
+      {label} · {providerLabel(provider)}
+    </span>
+  );
+}
+
+function layoverText(r: OptionRow): string {
+  if (r.stops === 0) return "Directo";
+  const parts = r.layovers.map((l) => `${l.airport || "?"} ${l.minutes === null ? "s/d" : formatDuration(l.minutes)}`);
+  return `${r.stops} ${r.stops === 1 ? "escala" : "escalas"} · ${parts.join(" + ")}`;
+}
+
+export interface CardActions {
+  /** Agregar a la cotización (solo reservables con la oferta guardada). */
+  onAdd?: (row: OptionRow) => void;
+  onDiscard?: (row: OptionRow) => void;
+  /** La oferta cruda (para el detalle de tramos y para poder agregarla). */
+  offerOf: (row: OptionRow) => FlightResult | undefined;
+  /** El vuelo que ya está en la cotización (resalta la tarjeta). */
+  selectedOfferId?: string;
+}
+
+export function OptionCard({
+  row,
+  actions,
+  compared,
+  onToggleCompare,
+}: {
+  row: OptionRow;
+  actions: CardActions;
+  compared?: boolean;
+  onToggleCompare?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const offer = actions.offerOf(row);
+  const inQuote = offer && actions.selectedOfferId === offer.id;
+  const canAdd = row.source === "bookable" && !!offer && !inQuote;
+  const addTitle =
+    row.source !== "bookable"
+      ? "Es un precio de referencia: no se vende. Buscá la tarifa reservable."
+      : !offer
+        ? "La oferta no quedó guardada: volvé a buscarla."
+        : inQuote
+          ? "Ya está en la cotización"
+          : "Agregar a la opción activa de la cotización";
+  return (
+    <article className="cp-card" data-source={row.source} data-in-quote={inQuote || undefined} aria-label={`${row.route} ${row.departureDate}`}>
+      <header className="cp-card-head">
+        <span className="cp-card-price">{row.priceUsd === null ? "s/precio" : money(row.priceUsd, "USD")}</span>
+        <SourceBadge source={row.source} provider={row.provider} />
+      </header>
+      <div className="cp-card-line">
+        <strong>{dayLabel(row.departureDate)}</strong> · {row.departureTime}–{row.arrivalTime}
+        {row.durationMinutes !== null ? ` · ${formatDuration(row.durationMinutes)}` : ""}
+      </div>
+      <div className="cp-card-line" data-direct={row.stops === 0 || undefined}>
+        {layoverText(row)}
+      </div>
+      <div className="cp-card-meta">
+        {row.route.replace("-", " → ")} · {row.carriers.join("/") || "?"}
+        {row.checkedBags ? ` · ${row.checkedBags} valija` : ""}
+      </div>
+      <div className="cp-card-id" title={`Cotizado ${ageLabel(row.pricedAt)}`}>
+        {row.id}
+        {row.pricedAt ? ` · ${ageLabel(row.pricedAt)}` : ""}
+      </div>
+      {open && offer && (
+        <div className="cp-card-detail">
+          <LegDetail leg={offer.outbound} title="Ida" />
+          {offer.inbound && <LegDetail leg={offer.inbound} title="Vuelta" />}
+        </div>
+      )}
+      <div className="cp-card-actions">
+        {onToggleCompare && (
+          <button type="button" className="cp-mini" aria-pressed={compared} onClick={onToggleCompare}>
+            Comparar
+          </button>
+        )}
+        {offer && (
+          <button type="button" className="cp-mini" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? "Ocultar" : "Detalle"}
+          </button>
+        )}
+        {actions.onDiscard && (
+          <button type="button" className="cp-mini" onClick={() => actions.onDiscard?.(row)}>
+            Descartar
+          </button>
+        )}
+        {actions.onAdd && (
+          <button type="button" className="ws-btn-primary cp-mini-primary" disabled={!canAdd} title={addTitle} onClick={() => actions.onAdd?.(row)}>
+            {inQuote ? "En la cotización" : "Agregar"}
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** Comparación lado a lado (gratis: sale del dataset). La diferencia es contra el más barato DE SU FUENTE. */
+function CompareTable({ rows, onClose }: { rows: OptionRow[]; onClose: () => void }) {
+  const minBySource = new Map<string, number>();
+  for (const r of rows) if (r.priceUsd !== null) minBySource.set(r.source, Math.min(minBySource.get(r.source) ?? Infinity, r.priceUsd));
+  return (
+    <div className="cp-compare" role="region" aria-label="Comparación">
+      <div className="cp-compare-head">
+        <span>Comparando {rows.length}</span>
+        <button type="button" className="cp-mini" onClick={onClose}>
+          Cerrar
+        </button>
+      </div>
+      <div className="cp-compare-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Opción</th>
+              <th scope="col">Precio</th>
+              <th scope="col">Δ misma fuente</th>
+              <th scope="col">Escalas</th>
+              <th scope="col">Duración</th>
+              <th scope="col">Sale</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const min = minBySource.get(r.source);
+              const delta = r.priceUsd !== null && min !== undefined ? r.priceUsd - min : null;
+              return (
+                <tr key={r.id}>
+                  <th scope="row">
+                    <span className="cp-card-id">{r.id}</span>
+                    <SourceBadge source={r.source} provider={r.provider} />
+                  </th>
+                  <td>{r.priceUsd === null ? "—" : money(r.priceUsd, "USD")}</td>
+                  <td>{delta === null ? "—" : delta === 0 ? "el más barato" : `+${money(delta, "USD")}`}</td>
+                  <td>{layoverText(r)}</td>
+                  <td>{formatDuration(r.durationMinutes)}</td>
+                  <td>
+                    {dayLabel(r.departureDate)} {r.departureTime}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export default function OptionCards({ rankings, discarded, actions }: { rankings: Ranking[]; discarded: string[]; actions: CardActions }) {
+  const [compare, setCompare] = useState<string[]>([]);
+  const visible = useMemo(
+    () => rankings.map((r) => ({ ...r, rows: r.rows.filter((x) => !discarded.includes(x.id)) })).filter((r) => r.rows.length),
+    [rankings, discarded],
+  );
+  const byId = new Map(rankings.flatMap((r) => r.rows).map((r) => [r.id, r]));
+  const compared = compare.map((id) => byId.get(id)).filter((r): r is OptionRow => !!r);
+  const toggle = (id: string) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id].slice(-4)));
+  if (!visible.length) return <p className="cp-system">Descartaste todas las opciones de esta respuesta.</p>;
+  return (
+    <div className="cp-options">
+      <div className="cp-rankings" data-count={visible.length}>
+        {visible.map((r) => (
+          <section key={r.key} className="cp-ranking" aria-label={r.title}>
+            <h3 className="cp-ranking-title">{r.title}</h3>
+            {r.rows.map((row) => (
+              <OptionCard key={row.id} row={row} actions={actions} compared={compare.includes(row.id)} onToggleCompare={() => toggle(row.id)} />
+            ))}
+          </section>
+        ))}
+      </div>
+      {compared.length >= 2 && <CompareTable rows={compared} onClose={() => setCompare([])} />}
+      {compared.length === 1 && <p className="cp-hint">Elegí otra tarjeta para comparar.</p>}
+    </div>
+  );
+}

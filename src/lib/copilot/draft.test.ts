@@ -64,6 +64,13 @@ describe("borrador Económica / Equilibrada / Cómoda", () => {
     }
   });
 
+  it("las acciones devueltas, despachadas en orden, dan la misma cotización (la UI no reemplaza la sesión)", () => {
+    const start = initialQuoteSessionV2(25);
+    const { session, actions } = applyDraft(start, state(), draftAlternatives(state(), { optionMarkup: 25 }));
+    expect(actions.map((a) => a.type)).toEqual(["RENAME_OPTION", "ADD_ITEM", "ADD_OPTION", "RENAME_OPTION", "ADD_ITEM", "ADD_OPTION", "RENAME_OPTION", "ADD_ITEM"]);
+    expect(actions.reduce(quoteReducerV2, start)).toEqual(session);
+  });
+
   it("si la opción activa ya tiene algo, no la pisa: agrega opciones nuevas", () => {
     let s = initialQuoteSessionV2(25);
     s = quoteReducerV2(s, { type: "ADD_ITEM", item: itemManual("transfer", "Traslado", 50, { pax: s.pax }) });

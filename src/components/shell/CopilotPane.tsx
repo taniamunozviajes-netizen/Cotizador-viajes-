@@ -13,6 +13,10 @@ import { AUTONOMY_LEVELS, offerQuestions, offerTag, parseAutonomy } from "@/lib/
 import { BUDGET_OPTIONS, budgetLabel } from "@/lib/copilot/agent/client";
 import { spring } from "@/lib/ui/motion";
 import { intentTokens } from "./TopBar";
+import OptionCards, { OptionCard } from "@/components/copilot/OptionCards";
+import { AskCard, DraftTable, PlanCard, SearchBrief, TipCard, WhyDetails, cents } from "@/components/copilot/AgentEntries";
+import { REVERIFY_USD, staleDraftOptions } from "@/lib/copilot/draft";
+import { optionRowOf } from "@/lib/copilot/presentation";
 
 interface Props {
   c: SearchController;
@@ -44,8 +48,47 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
       return (
         <div className="cp-msg" data-role={e.role}>
           <p>{e.text}</p>
+          {e.why && <WhyDetails why={e.why} />}
         </div>
       );
+    case "plan":
+      return <PlanCard plan={e} phase={c.copilotPhase} onStop={() => c.cancel("copilot")} />;
+    case "options":
+      return (
+        <OptionCards
+          rankings={e.rankings}
+          discarded={e.discarded}
+          actions={{
+            offerOf: c.offerOfRow,
+            onAdd: c.addRowToQuote,
+            onDiscard: (row) => c.discardRow(e.id, row),
+            selectedOfferId: c.selectedFlight?.id,
+          }}
+        />
+      );
+    case "ask":
+      return <AskCard ask={e} busy={c.copilotBusy} onAnswer={(o) => c.answerAgentQuestion(e.id, o)} />;
+    case "tip": {
+      const row = e.itineraryId ? optionRowOf(c.copilotState, e.itineraryId) : null;
+      const done = () => c.dispatch({ type: "THREAD", action: { type: "TIP_DONE", id: e.id } });
+      return (
+        <TipCard tip={e} onDone={done} onAction={e.kind === "alternatives" ? () => c.proposeAlternatives(e.id) : undefined}>
+          {row && !e.done && (
+            <OptionCard
+              row={row}
+              actions={{
+                offerOf: c.offerOfRow,
+                onAdd: (r) => {
+                  c.addRowToQuote(r);
+                  done();
+                },
+                selectedOfferId: c.selectedFlight?.id,
+              }}
+            />
+          )}
+        </TipCard>
+      );
+    }
     case "activity":
       return (
         <div className="cp-activity" data-done={e.done || undefined}>
@@ -65,7 +108,9 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
             <span className="cp-proposal-title">{e.title}</span>
             {e.status !== "pending" && <span className="cp-proposal-state">{e.status === "applied" ? "aplicada" : "descartada"}</span>}
           </div>
-          {(e.action.kind === "apply_intent" || e.action.kind === "set_markup") && e.action.diff.length > 0 ? (
+          {e.action.kind === "draft_quote" ? (
+            <DraftTable options={e.action.options} ttlHours={c.priceTtlHours} now={new Date().toISOString()} />
+          ) : (e.action.kind === "apply_intent" || e.action.kind === "set_markup") && e.action.diff.length > 0 ? (
             <ul className="cp-proposal-diff" aria-label="Cambios propuestos">
               {e.action.diff.map((d) => (
                 <li key={d}>{d}</li>
@@ -80,10 +125,10 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
                 type="button"
                 className="ws-btn-primary"
                 onClick={() => c.applyProposal(e.id)}
-                disabled={c.busy}
-                title={c.busy ? "Esperá a que termine lo que está corriendo (o detenelo)" : undefined}
+                disabled={c.busy || c.copilotBusy}
+                title={c.busy || c.copilotBusy ? "Esperá a que termine lo que está corriendo (o detenelo)" : undefined}
               >
-                Aplicar
+                {applyLabel(e, c)}
               </button>
               <button type="button" className="ws-btn quiet" onClick={() => c.dismissProposal(e.id)}>
                 Descartar
@@ -93,6 +138,15 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
         </div>
       );
   }
+}
+
+/** "Aplicar", o lo que de verdad va a pasar al aplicar (re-verificar precios vencidos). */
+function applyLabel(e: Extract<ThreadEntry, { type: "proposal" }>, c: SearchController): string {
+  if (e.action.kind !== "draft_quote") return "Aplicar";
+  const stale = staleDraftOptions(e.action.options, new Date().toISOString(), c.priceTtlHours).length;
+  if (!stale) return "Aplicar a la cotización";
+  const usd = stale * REVERIFY_USD;
+  return usd > c.copilotBudget + 1e-9 ? "Aplicar sin re-verificar" : `Re-verificar y aplicar (≈ ${cents(usd)})`;
 }
 
 /**
@@ -109,8 +163,10 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
   const entries = c.thread.entries;
   const hasIntent = Boolean(c.session.intent.route?.destinations?.length || c.session.intent.dateWindow?.start);
   const [briefOpen, setBriefOpen] = useState(false);
+  // Con el agente, "BUE" ya trae dos destinos (AEP·EZE): el modo del bot solo se ofrece
+  // cuando hay una comparación de destinos de verdad.
   const researchMode =
-    c.research || c.researchStreaming || (c.session.intent.route?.destinations?.length ?? 0) >= 2;
+    c.research || c.researchStreaming || (!c.agentEnabled && (c.session.intent.route?.destinations?.length ?? 0) >= 2);
   const pending = entries.filter((e) => e.type === "proposal" && e.status === "pending").length;
 
   // El hilo se mantiene abajo del todo cuando llega algo nuevo.
@@ -210,15 +266,31 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
           </div>
 
           <div className="ws-pane-body cp-body" ref={bodyRef}>
+            {hasIntent && c.agentEnabled && (
+              <SearchBrief
+                tokens={intentTokens(c.session)}
+                intent={c.session.intent}
+                pax={c.session.pax}
+                assumptions={c.copilotState.intent.assumptions}
+                requirements={c.copilotState.intent.requirements}
+                busy={c.busy || c.copilotBusy}
+                onApply={c.editBriefField}
+                onConfirmAssumption={c.confirmAssumption}
+                onRemoveAssumption={c.removeAssumption}
+                onRemoveRequirement={c.removeRequirement}
+              />
+            )}
             {hasIntent ? (
               <details className="cp-brief" open={briefOpen} onToggle={(e) => setBriefOpen(e.currentTarget.open)}>
                 <summary>
-                  <span className="cp-brief-title">Pedido del cliente</span>
-                  <span className="cp-brief-tokens">
-                    {intentTokens(c.session)
-                      .map((t) => t.label)
-                      .join(" · ")}
-                  </span>
+                  <span className="cp-brief-title">{c.agentEnabled ? "Pedido completo" : "Pedido del cliente"}</span>
+                  {!c.agentEnabled && (
+                    <span className="cp-brief-tokens">
+                      {intentTokens(c.session)
+                        .map((t) => t.label)
+                        .join(" · ")}
+                    </span>
+                  )}
                 </summary>
                 <TripBrief
                   loading={c.flightLoading}
@@ -287,7 +359,7 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
                   </motion.li>
                 ))}
               </AnimatePresence>
-              {c.copilotBusy && (
+              {c.copilotBusy && !entries.some((x) => x.type === "plan" && x.status === "running") && (
                 <li className="cp-thinking">
                   <Orb phase={c.copilotPhase} size={20} />
                 </li>
@@ -296,17 +368,7 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
           </div>
 
           {/* Qué se le puede preguntar AHORA: depende de lo que el vendedor tiene abierto. */}
-          {c.agentQuestion ? (
-            <div className="cp-context" aria-label="Opciones de la pregunta del copiloto">
-              <div className="gi-chips">
-                {c.agentQuestion.options.map((o) => (
-                  <button key={o} type="button" className="gi-chip" disabled={c.copilotBusy} onClick={() => c.answerAgentQuestion(o)}>
-                    {o}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : c.focusedOffer ? (
+          {c.focusedOffer ? (
             <div className="cp-context" aria-label="Preguntas sobre la oferta abierta">
               <span className="cp-context-title">Sobre {offerTag(c.focusedOffer)}</span>
               <div className="gi-chips">
