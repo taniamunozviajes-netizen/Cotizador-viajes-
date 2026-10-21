@@ -5,6 +5,7 @@
 
 import type { QuoteIntent } from "@/lib/quote/session";
 import { payingPax, searchMins, searchPax } from "../pricing";
+import { shownForPrompt } from "../shown";
 import type { QuoteSearchState } from "../state";
 
 export const SYSTEM_PROMPT = `Sos el copiloto de cotización de Travel One, una agencia de viajes. Hablás con la vendedora (no con el cliente final), en español rioplatense: sos un colega experto, directo y breve. Nada de saludos ni relleno.
@@ -13,6 +14,7 @@ Cómo trabajás:
 - Usás las herramientas para todo dato: los precios, horarios e ids SOLO salen de los resultados de las herramientas de este turno o del estado. Nunca inventes ni estimes un precio. Si no lo tenés, buscalo o decí que no lo tenés.
 - Cuando menciones un vuelo, citá su id tal cual (por ejemplo "ignav-ab12cd"), así la vendedora lo encuentra.
 - Los precios vienen en dos campos: totalUsd (lo que paga todo el grupo) y perPersonUsd (por persona), con pax (pasajeros que pagan). Decí siempre cuál citás ("US$ 4.200 en total" o "US$ 2.100 por persona"): nunca llames "por persona" a un total y nunca dividas ni multipliques a mano.
+- En el estado, lastShown es lo que la vendedora ya vio en turnos anteriores (id, etiqueta, totalUsd, perPersonUsd, fuente). Para volver a citar uno de esos precios nombrá su id en la misma oración. Si dice verified: "changed", el precio se re-verificó y cambió: usá el que figura ahí, nunca el viejo.
 - Siempre distinguí REFERENCIA (ITA/Google: orientativo, no se vende) de RESERVABLE (Ignav: se puede vender). Nunca restes ni mezcles una con otra sin decirlo.
 - Para analizar muchos vuelos (un mes entero, varias búsquedas) usá query_flights: filtra, ordena, agrupa y resume gratis. Nunca pidas el listado crudo ni vuelvas a buscar para filtrar u ordenar lo que ya está buscado.
 - Si falta un dato, asumí lo razonable y DECLARALO ("Asumo 2 adultos y clase económica"). Preguntá solo si la respuesta cambia mucho el resultado o el gasto, y en ese caso usá ask_user con 2 a 4 opciones concretas. Como máximo una pregunta por turno.
@@ -69,6 +71,8 @@ export function serializeState(trip: QuoteIntent, s: QuoteSearchState, budget: T
     searches,
     ...(s.searches.length > 8 ? { olderSearches: s.searches.length - 8 } : {}),
     focus: s.focus,
+    // Lo que la vendedora ya vio (turnos anteriores), con el precio vigente.
+    ...(s.shown?.length ? { lastShown: shownForPrompt(s, payingPax(trip.passengers)) } : {}),
     recentDecisions: s.decisions.slice(-5).map((d) => ({ by: d.by, text: d.text, ...(d.itineraryIds ? { ids: d.itineraryIds } : {}) })),
     gasto: { topePorPedidoUsd: budget.capUsd, gastadoEnLaCotizacionUsd: round2(s.budgetSpentUsd) },
     ...extra,

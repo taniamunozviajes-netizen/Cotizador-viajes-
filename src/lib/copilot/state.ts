@@ -132,12 +132,36 @@ export interface Decision {
   itineraryIds?: string[];
 }
 
+/**
+ * Algo que la vendedora VIO en un turno (citado en el texto, en una tarjeta o en el
+ * borrador), con el precio con que se mostró. Viaja en el estado serializado: así el
+ * modelo puede volver a citar "la de US$ 4.200" de un turno anterior y la guarda la
+ * acepta si la cita con su id (ajuste 1 de la eval). Si una re-verificación cambió el
+ * precio, acá queda el NUEVO.
+ */
+export interface ShownItem {
+  id: string;
+  /** "EZE → MAD · 15/03 · directo · IB". */
+  label: string;
+  totalUsd: number | null;
+  perPersonUsd: number | null;
+  pax: number;
+  source: PriceSource;
+  searchId: string;
+  /** ISO: cuándo se mostró. */
+  at: string;
+  /** El precio se re-verificó: "confirmed" igual, "changed" distinto (ya es el nuevo). */
+  verified?: "confirmed" | "changed";
+}
+
 export interface QuoteSearchState {
   intent: CopilotIntent;
   searches: SearchRecord[];
   focus: Focus;
   decisions: Decision[];
   budgetSpentUsd: number;
+  /** Lo último mostrado, lo más reciente primero (tope `MAX_SHOWN`). */
+  shown?: ShownItem[];
 }
 
 export const EMPTY_SEARCH_STATE: QuoteSearchState = {
@@ -155,6 +179,7 @@ export const MAX_OFFERS_PER_SEARCH = 150;
 export const MAX_DECISIONS = 100;
 export const MAX_ASSUMPTIONS = 30;
 export const MAX_REQUIREMENTS = 30;
+export const MAX_SHOWN = 12;
 
 // ---------------------------------------------------------------- construcción
 
@@ -263,6 +288,8 @@ export type SearchStateAction =
   | { type: "ADD_SPEND"; usd: number }
   /** Una iniciativa del copiloto ya mostrada para esa búsqueda (se avisa una sola vez). */
   | { type: "MARK_INITIATIVE"; searchId: string; key: string }
+  /** Lo que se mostró en un turno (va primero; reemplaza lo anterior con el mismo id). */
+  | { type: "RECORD_SHOWN"; items: ShownItem[] }
   /** El estado que devuelve un turno del agente (Fase 3: el orquestador corre en el server). */
   | { type: "REPLACE"; state: QuoteSearchState }
   | { type: "CLEAR" };
@@ -309,6 +336,10 @@ export function searchStateReducer(s: QuoteSearchState, a: SearchStateAction): Q
             : x,
         ),
       };
+    case "RECORD_SHOWN": {
+      const ids = new Set(a.items.map((x) => x.id));
+      return { ...s, shown: [...a.items, ...(s.shown ?? []).filter((x) => !ids.has(x.id))].slice(0, MAX_SHOWN) };
+    }
     case "REPLACE":
       return sanitizeSearchState(a.state) ?? s;
     case "CLEAR":
@@ -534,11 +565,27 @@ export function sanitizeSearchState(raw: unknown): QuoteSearchState | undefined 
       text: d.text as string,
       itineraryIds: Array.isArray(d.itineraryIds) ? strList(d.itineraryIds) : undefined,
     }));
+  const shown: ShownItem[] = (Array.isArray(raw.shown) ? raw.shown : [])
+    .filter(isObj)
+    .filter((x) => typeof x.id === "string")
+    .slice(0, MAX_SHOWN)
+    .map((x) => ({
+      id: x.id as string,
+      label: str(x.label) ?? "",
+      totalUsd: num(x.totalUsd),
+      perPersonUsd: num(x.perPersonUsd),
+      pax: Math.max(1, num(x.pax) ?? 1),
+      source: x.source === "bookable" ? "bookable" : "reference",
+      searchId: str(x.searchId) ?? "",
+      at: str(x.at) ?? "",
+      ...(x.verified === "confirmed" || x.verified === "changed" ? { verified: x.verified } : {}),
+    }));
   return {
     intent: { assumptions: capTail(assumptions, MAX_ASSUMPTIONS), requirements: capTail(requirements, MAX_REQUIREMENTS) },
     searches: capTail(searches, MAX_SEARCHES),
     focus,
     decisions: capTail(decisions, MAX_DECISIONS),
     budgetSpentUsd: Math.max(0, num(raw.budgetSpentUsd) ?? 0),
+    ...(shown.length ? { shown } : {}),
   };
 }

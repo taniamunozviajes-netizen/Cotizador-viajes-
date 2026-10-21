@@ -55,6 +55,7 @@ import {
 } from "../presentation";
 import { initiativesOf, findSearch } from "../state";
 import { explicitUsd, payingPax } from "../pricing";
+import { refreshShown, shownItemsFor } from "../shown";
 
 export const DEFAULT_MAX_ITERATIONS = 6;
 export const DEFAULT_TURN_TIMEOUT_MS = 90_000;
@@ -434,7 +435,9 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         `Estado de la cotización (JSON):\n${stateText()}\n\nPedido de la vendedora:\n${input.message}`,
     },
   ];
-  allowed.addValue(JSON.parse(stateText()));
+  // Lo último mostrado NO entra al conjunto general: la guarda lo acepta solo citado con su id.
+  const { lastShown: _shown, ...stateSeen } = JSON.parse(stateText()) as Record<string, unknown>;
+  allowed.addValue(stateSeen);
 
   const ctxFor = (): ToolContext => ({
     state,
@@ -518,6 +521,13 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       initiatives.push({ kind: "alternatives", text: "¿Te armo el borrador con 3 alternativas (Económica, Equilibrada, Cómoda) con lo que ya encontré? Es gratis." });
     }
     for (const i of initiatives) emit({ type: "initiative", initiative: i });
+
+    // Lo que la vendedora vio en este turno (texto, tarjetas, borrador) queda en el estado,
+    // con el precio vigente; lo anterior se actualiza si hubo una re-verificación.
+    const seen = [...cited, ...rankings.flatMap((r) => r.rows.map((x) => x.id)), ...drafts.map((d) => d.itineraryId)];
+    state = { ...state, ...(state.shown?.length ? { shown: refreshShown(state, tripPax) } : {}) };
+    const items = shownItemsFor(state, seen, now().toISOString(), tripPax);
+    if (items.length) state = searchStateReducer(state, { type: "RECORD_SHOWN", items });
 
     for (const chunk of text.match(/[\s\S]{1,48}(\s|$)/g) ?? [text]) emit({ type: "text", delta: chunk });
     return {
@@ -752,7 +762,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       // Respuesta final: guarda numérica (un reintento, después fallback).
       const text = (res.content ?? "").trim();
       if (!text) return finish(fallbackText({ toolCalls, stoppedBy: "answer" }), "fallback", "answer");
-      const verdict = checkNumbers(text, allowed.seal());
+      const verdict = checkNumbers(text, allowed.seal(), refreshShown(state, tripPax));
       if (verdict.ok) {
         guard = retriedGuard ? "retry" : "ok";
         return finish(text, "ai", "answer");

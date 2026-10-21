@@ -3,6 +3,7 @@ import {
   EMPTY_SEARCH_STATE,
   MAX_OFFERS_PER_SEARCH,
   MAX_SEARCHES,
+  MAX_SHOWN,
   buildSearchRecord,
   findOffer,
   findRow,
@@ -120,5 +121,24 @@ describe("saneo de lo persistido", () => {
     expect(s?.searches[0].costUsd).toBe(0);
     expect(s?.focus.panel).toBeUndefined();
     expect(s?.budgetSpentUsd).toBe(0);
+  });
+});
+
+describe("lo último mostrado (ajuste 1)", () => {
+  const item = (id: string, totalUsd: number) => ({ id, label: id, totalUsd, perPersonUsd: totalUsd / 2, pax: 2, source: "bookable" as const, searchId: "s1", at: "2026-10-20T15:00:00.000Z" });
+
+  it("RECORD_SHOWN pone lo nuevo primero, reemplaza el mismo id y respeta el tope", () => {
+    let s: QuoteSearchState = EMPTY_SEARCH_STATE;
+    s = searchStateReducer(s, { type: "RECORD_SHOWN", items: Array.from({ length: MAX_SHOWN }, (_, i) => item(`a${i}`, 1000 + i)) });
+    s = searchStateReducer(s, { type: "RECORD_SHOWN", items: [item("a5", 1500), item("b", 900)] });
+    expect(s.shown).toHaveLength(MAX_SHOWN);
+    expect(s.shown!.slice(0, 2).map((x) => [x.id, x.totalUsd])).toEqual([["a5", 1500], ["b", 900]]);
+    expect(s.shown!.filter((x) => x.id === "a5")).toHaveLength(1);
+  });
+
+  it("se sanea al leer lo persistido", () => {
+    const s = sanitizeSearchState({ ...EMPTY_SEARCH_STATE, shown: [item("x", 800), { id: 3 }, { id: "y", totalUsd: "caro", source: "otro", pax: 0, verified: "quizás" }] });
+    expect(s?.shown).toEqual([item("x", 800), { id: "y", label: "", totalUsd: null, perPersonUsd: null, pax: 1, source: "reference", searchId: "", at: "" }]);
+    expect(sanitizeSearchState(EMPTY_SEARCH_STATE)?.shown).toBeUndefined();
   });
 });

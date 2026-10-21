@@ -17,10 +17,14 @@
  *  - los conteos chicos (0–10).
  * El precio por persona NO se calcula acá: las tools lo devuelven explícito
  * (`perPersonUsd`, ajuste 2 de la eval), así la guarda acepta los dos sin cálculos sueltos.
+ * Lo último mostrado (`ShownItem`, de turnos anteriores) no entra al conjunto general:
+ * un monto de ahí vale solo si la MISMA oración cita su id (o su etiqueta) y es su precio
+ * vigente, total o por persona (ajuste 1 de la eval).
  * Conservador a propósito: preferir el fallback determinista antes que un número inventado.
  */
 
-import { numbersInText, validateNumbers } from "@/lib/ai/factsheet";
+import { numbersInText } from "@/lib/ai/factsheet";
+import type { ShownItem } from "../state";
 
 const PRICE_KEY = /price|usd|min$|max$|median|p25|p75|delta|saving|total|cost|budget/i;
 const MAX_PRICES_FOR_DELTAS = 80;
@@ -82,13 +86,43 @@ export interface GuardVerdict {
   unsupported: number[];
 }
 
-/** Los montos de dinero del texto ("US$ 1.234,50", "USD 900", "$ 80"), tal cual. */
-export function priceMentions(text: string): string[] {
-  return [...text.matchAll(/(?:US\$|U\$S|USD|\$)\s?(\d[\d.,]*\d|\d)/gi)].map((m) => m[1]);
+/** Un monto de dinero del texto ("US$ 1.234,50", "USD 900", "$ 80"); el grupo 1 es el número tal cual. */
+const PRICE_MENTION = /(?:US\$|U\$S|USD|\$)\s?(\d[\d.,]*\d|\d)/gi;
+
+/** La oración que contiene la posición `at` (corta en ". ", "!", "?", ";" o salto de línea). */
+function sentenceAt(text: string, at: number): string {
+  const ends = /[.!?;](?=\s|$)|\n/g;
+  let start = 0;
+  let end = text.length;
+  for (const m of text.matchAll(ends)) {
+    const i = m.index ?? 0;
+    if (i < at) start = i + 1;
+    else {
+      end = i;
+      break;
+    }
+  }
+  return text.slice(start, end);
 }
 
-export function checkNumbers(text: string, allowed: Set<number>): GuardVerdict {
-  const prices = priceMentions(text).join(" ");
-  if (validateNumbers(prices, allowed)) return { ok: true, unsupported: [] };
-  return { ok: false, unsupported: [...new Set(numbersInText(prices).filter((n) => !allowed.has(n)))] };
+/** Los números con que se puede citar el precio vigente de algo mostrado (total y por persona). */
+function shownAmounts(it: ShownItem): Set<number> {
+  const out = new Set<number>();
+  for (const a of [it.totalUsd, it.perPersonUsd]) {
+    if (a === null) continue;
+    for (const n of [a, Math.round(a), Math.floor(a), Math.ceil(a), Math.round((a % 1) * 100)]) out.add(n);
+  }
+  return out;
+}
+
+export function checkNumbers(text: string, allowed: Set<number>, shown: ShownItem[] = []): GuardVerdict {
+  const unsupported: number[] = [];
+  for (const m of text.matchAll(PRICE_MENTION)) {
+    const missing = numbersInText(m[1]).filter((n) => !allowed.has(n));
+    if (!missing.length) continue;
+    const sentence = sentenceAt(text, m.index ?? 0);
+    const cited = shown.filter((it) => sentence.includes(it.id) || (it.label !== "" && sentence.includes(it.label)));
+    for (const n of missing) if (!cited.some((it) => shownAmounts(it).has(n))) unsupported.push(n);
+  }
+  return unsupported.length ? { ok: false, unsupported: [...new Set(unsupported)] } : { ok: true, unsupported: [] };
 }

@@ -287,3 +287,65 @@ describe("Fase 4: lo que el hilo muestra además del texto", () => {
     expect(r.pending).toEqual([]);
   });
 });
+
+describe("ajuste 1: lo último mostrado", () => {
+  const five = () =>
+    stateWith([
+      {
+        // Id distinto de los que genera el turno (s1, s2…): un verify_price no lo pisa.
+        id: "base",
+        params: { adults: 2 },
+        results: [1000, 1100, 1250, 1400, 1600].map((priceUsd, i) =>
+          makeFlight({ date: "2027-03-12", origin: "EZE", destination: "MAD", priceUsd, flightNumber: String(i + 1) }),
+        ),
+      },
+    ]);
+  type Row = { id: string; totalUsd: number };
+  const showTop3 = (): ScriptStep[] => [
+    { tools: [{ name: "query_flights", args: { sort: { by: "cheapest" }, limit: 3 } }] },
+    (ctx) => {
+      const top = (ctx.results[0].output as { top: Row[] }).top;
+      return { text: `La segunda: ${top[1].id} a US$ ${top[1].totalUsd} en total.` };
+    },
+  ];
+
+  it("lo que se vio en el turno queda en el estado con total, por persona y fuente", async () => {
+    const r = await run(showTop3(), { state: five() }).p;
+    const shown = r.state.shown ?? [];
+    expect(shown.length).toBe(3);
+    expect(shown[0]).toMatchObject({ totalUsd: 1100, perPersonUsd: 550, pax: 2, source: "bookable", searchId: "base" });
+    expect(shown.map((x) => x.totalUsd)).toEqual([1100, 1000, 1250]);
+    const s = JSON.parse(serializeState(TRIP, r.state, { capUsd: 0.5 }));
+    expect(s.lastShown[0]).toMatchObject({ id: shown[0].id, totalUsd: 1100, perPersonUsd: 550 });
+  });
+
+  it("un precio de un turno anterior pasa la guarda solo si se cita con su id", async () => {
+    const r1 = await run(showTop3(), { state: five() }).p;
+    const it2 = r1.state.shown![0];
+    const withId = await run([{ text: `Volvemos a ${it2.id}: US$ 1.100 en total (US$ 550 por persona).` }], { state: r1.state, message: "Volvé a la segunda" }).p;
+    expect(withId.accounting.guard).toBe("ok");
+    const noId = await run([{ text: "Volvemos a la segunda: US$ 1.100 en total." }, { text: "Volvemos a la segunda." }], { state: r1.state, message: "Volvé a la segunda" }).p;
+    expect(noId.accounting.guard).toBe("retry");
+    // Otro id en la oración no habilita el precio de este.
+    const other = await run([{ text: `Volvemos a ${r1.state.shown![1].id}: US$ 1.100.` }, { text: "Volvemos." }], { state: r1.state, message: "Volvé" }).p;
+    expect(other.accounting.guard).toBe("retry");
+  });
+
+  it("si una re-verificación cambió el precio, vale el nuevo y el viejo ya no", async () => {
+    const r1 = await run(showTop3(), { state: five() }).p;
+    const id = r1.state.shown![0].id;
+    const verify = await run([{ tools: [{ name: "verify_price", args: { id } }] }, { text: `${id} sigue disponible.` }], { state: r1.state, message: "¿Sigue?" }, {
+      api: fakeApi({}),
+    }).p;
+    // La API falsa confirma al mismo precio; simulamos que cambió a 1.220.
+    const last = verify.state.searches[verify.state.searches.length - 1];
+    const changed = { ...verify.state, searches: [...verify.state.searches.slice(0, -1), { ...last, summary: { itineraryId: id, outcome: { status: "changed", currentUsd: 1220 } } }] };
+    const s = JSON.parse(serializeState(TRIP, changed, { capUsd: 0.5 }));
+    expect(s.lastShown[0]).toMatchObject({ id, totalUsd: 1220, perPersonUsd: 610, verified: "changed" });
+    const old = await run([{ text: `${id}: US$ 1.100 en total.` }, { text: `${id} cambió de precio.` }], { state: changed, message: "¿Cuánto sale?" }).p;
+    expect(old.accounting.guard).toBe("retry");
+    const fresh = await run([{ text: `${id}: US$ 1.220 en total, US$ 610 por persona.` }], { state: changed, message: "¿Cuánto sale?" }).p;
+    expect(fresh.accounting.guard).toBe("ok");
+    expect(fresh.state.shown?.[0]).toMatchObject({ id, totalUsd: 1220, verified: "changed" });
+  });
+});

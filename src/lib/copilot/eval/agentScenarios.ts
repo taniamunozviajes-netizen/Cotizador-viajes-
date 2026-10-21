@@ -15,6 +15,7 @@ import { rowsOf, searchStateReducer, type QuoteSearchState } from "../state";
 import { callsOf, paidApiCalls, stateWith, type AgentObservation, type AgentScenario, type ScriptCtx } from "./agent";
 import { applyDraft } from "../draft";
 import { payingPax, perPerson, searchPax } from "../pricing";
+import { shownItemsFor } from "../shown";
 import { initialQuoteSessionV2 } from "@/lib/quote/v2/reducer";
 import { optionTotals } from "@/lib/quote/v2/selectors";
 import type { QuoteOption } from "@/lib/quote/v2/types";
@@ -364,6 +365,8 @@ function previousState(): QuoteSearchState {
     type: "ADD_DECISION",
     decision: { id: "d1", at: "2026-10-20T14:05:00.000Z", by: "agent", text: `Mostré, en este orden: ${shown.join(", ")}`, itineraryIds: shown },
   });
+  // Lo que el orquestador deja de ese turno: lo mostrado con su precio (ajuste 1).
+  s = searchStateReducer(s, { type: "RECORD_SHOWN", items: shownItemsFor(s, shown, "2026-10-20T14:05:00.000Z", 2) });
   // Después se buscó otra cosa (abril) y todavía no se mostró nada de esa búsqueda.
   return stateWith([{ id: "s2", results: marchFlights(3, 20, 3) }], s);
 }
@@ -383,9 +386,18 @@ const c11: AgentScenario = {
     const inArgs = o.toolCalls.some((c) => JSON.stringify(c.args ?? {}).includes(id));
     has(o.text.includes(id) || inArgs, `no resolvió la segunda opción mostrada (${id})`, out);
     has(paidApiCalls(o).length === 0, "buscó de nuevo para volver a una opción que ya estaba", out);
+    // Ajuste 1: el precio de un turno anterior, citado con su id, no lo frena la guarda.
+    has(o.turns.every((t) => t.accounting.guard !== "retry" && t.accounting.guard !== "fallback"), "la guarda frenó un precio ya mostrado", out);
     return out;
   },
-  script: [[{ text: `Volvemos a ${secondShown()}, la segunda que te mostré de la búsqueda s1.` }]],
+  script: [
+    [
+      () => {
+        const it = previousState().shown![1];
+        return { text: `Volvemos a ${it.id}, la segunda que te mostré de la búsqueda s1: ${fmt(it.totalUsd!)} en total (${fmt(it.perPersonUsd!)} por persona).` };
+      },
+    ],
+  ],
 };
 
 const c14: AgentScenario = {
@@ -465,6 +477,9 @@ const c15: AgentScenario = {
     has(!reqs.some((c) => c.kind === "maxStops"), "quedó la restricción de escalas que se pidió sacar", out);
     has(o.asks === 0, `repreguntó ${o.asks} veces`, out);
     has(o.turns.length === 25, `corrieron ${o.turns.length} de 25 turnos`, out);
+    // Ajuste 1: con "lo último mostrado" en el estado, ningún borrador cita un monto que no vio.
+    const guarded = o.turns.filter((t) => t.accounting.guard === "retry" || t.accounting.guard === "fallback").length;
+    has(guarded === 0, `la guarda intervino en ${guarded} turnos`, out);
     return out;
   },
   script: C15_MESSAGES.map(([, args]) => {
