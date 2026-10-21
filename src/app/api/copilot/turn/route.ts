@@ -29,7 +29,8 @@ import { withRequest } from "@/lib/requestContext";
 import { sseResponse } from "@/lib/sse";
 import { EMPTY_SEARCH_STATE, sanitizeSearchState } from "@/lib/copilot/state";
 import { inProcessApi } from "@/lib/copilot/tools/api";
-import { agentModelId, openRouterChatModel } from "@/lib/copilot/agent/model";
+import { agentModelId, openRouterChatModel, isMockAgentModel } from "@/lib/copilot/agent/model";
+import { mockChatModel } from "@/lib/copilot/agent/mockModel";
 import { AgentAbortedError, runAgentTurn } from "@/lib/copilot/agent/orchestrator";
 import type { QuoteIntent } from "@/lib/quote/session";
 
@@ -112,7 +113,7 @@ export const POST = withRequest("copilot/turn", async (req, rc) => {
           savingsThresholdUsd: cfg.savingsThresholdUsd,
         },
         {
-          model: openRouterChatModel(),
+          model: isMockAgentModel() ? mockChatModel : openRouterChatModel(),
           api: inProcessApi,
           signal,
           emit: (e) => {

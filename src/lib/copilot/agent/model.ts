@@ -47,7 +47,13 @@ export type ChatModel = (req: ChatRequest) => Promise<ChatResponse>;
 
 /** El modelo del agente: OPENROUTER_AGENT_MODEL, o el de la IA que explica. */
 export function agentModelId(): string {
+  if (isMockAgentModel()) return "mock";
   return process.env.OPENROUTER_AGENT_MODEL?.trim() || openRouterConfig().model;
+}
+
+/** `COPILOT_AGENT_MODEL=mock`: el modelo simulado de `mockModel.ts` (solo para probar la UI en local). */
+export function isMockAgentModel(): boolean {
+  return process.env.COPILOT_AGENT_MODEL?.trim() === "mock" && process.env.NODE_ENV !== "production";
 }
 
 function toWire(m: ChatMessage): Record<string, unknown> {
