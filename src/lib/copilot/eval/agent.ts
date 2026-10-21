@@ -242,6 +242,10 @@ export async function runAgentScenario(sc: AgentScenario, modelFor: (turn: numbe
       turns.push(r);
       ({ trip, state } = confirmPending(trip, r.state, r.pending));
       history.push({ role: "user", text: message }, { role: "assistant", text: r.text });
+      // Lo mismo que deja la UI al tocar "Aplicar" (applyProposal → "Apliqué: …").
+      for (const c of r.pending) {
+        if (c.action.kind === "apply_intent") history.push({ role: "assistant", text: `Apliqué: ${c.action.diff.join(" · ")}.` });
+      }
     } catch (err) {
       if (!(err instanceof AgentAbortedError)) throw err;
       latenciesMs.push(Date.now() - started);
@@ -285,5 +289,6 @@ export function stateWith(searches: Array<{ id: string; results: FlightResult[];
 
 /** Las tool calls con ese nombre. */
 export const callsOf = (o: AgentObservation, name: string) => o.toolCalls.filter((c) => c.name === name);
-/** Las llamadas a tools pagas que llegaron a la API. */
-export const paidApiCalls = (o: AgentObservation) => o.apiCalls.filter((c) => !["/api/flights/price-context", "/api/flights/compare-structures"].includes(c.path));
+/** Búsquedas nuevas (pagas) que llegaron a la API. Verificar una oferta no es "buscar de nuevo". */
+export const paidApiCalls = (o: AgentObservation) =>
+  o.apiCalls.filter((c) => ["/api/flights", "/api/flights/discovery", "/api/quote/research"].includes(c.path));
