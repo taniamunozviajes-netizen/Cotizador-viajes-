@@ -8,7 +8,8 @@ import { z } from "zod";
 import type { QuoteIntent } from "@/lib/quote/session";
 import { intentDiff, intentPatch } from "@/lib/quote/refineIntent";
 import type { ProposalAction } from "../thread";
-import { findRow, rowsOf, type FlightRow, type Requirement, type RequirementCriterion } from "../state";
+import { findRow, rowsOf, type FlightRow, type Requirement } from "../state";
+import { criterionLabel } from "../presentation";
 import { filterFromRequirements, queryFlights, sortRows } from "../query";
 import { checkDates, checkIata, checkPax, emptyGuard } from "../guards";
 import { flightFilter, groupBy, iata, isoDate, paxFields, requirementCriterion, sortSpec } from "./schemas";
@@ -195,27 +196,6 @@ const updateSearchInput = z
     assumptions: z.array(z.string().min(1).max(200)).max(5).optional(),
   })
   .strict();
-
-function criterionLabel(c: RequirementCriterion): string {
-  switch (c.kind) {
-    case "maxPriceUsd":
-      return `hasta US$ ${c.value} ${c.per === "person" ? "por persona" : "en total"}`;
-    case "maxStops":
-      return c.value === 0 ? "sin escalas" : `máx. ${c.value} escala${c.value > 1 ? "s" : ""}`;
-    case "maxLayoverMinutes":
-      return `escalas de hasta ${Math.round((c.value / 60) * 10) / 10} h`;
-    case "departureTime":
-      return `salida entre ${c.from} y ${c.to}`;
-    case "departureWeekdays":
-      return `sale ${c.days.map((d) => ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][d]).join(", ")}`;
-    case "airlines":
-      return [c.include?.length ? `con ${c.include.join("/")}` : "", c.exclude?.length ? `sin ${c.exclude.join("/")}` : ""]
-        .filter(Boolean)
-        .join(", ");
-    case "checkedBag":
-      return "con valija despachada";
-  }
-}
 
 export const updateSearch = defineTool({
   name: "update_search",

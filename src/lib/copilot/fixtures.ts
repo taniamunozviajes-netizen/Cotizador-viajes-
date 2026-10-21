@@ -44,6 +44,8 @@ export interface FlightSpec {
   bookable?: boolean;
   flightNumber?: string;
   checkedBags?: number;
+  /** Markup horneado en la búsqueda (%): el precio es el bruto y trae desglose neto/venta. */
+  markupPercent?: number;
 }
 
 /** Un FlightResult de solo ida con las escalas pedidas (cada tramo dura 80 min). */
@@ -70,13 +72,19 @@ export function makeFlight(spec: FlightSpec): FlightResult {
   const duration = t - (spec.depMin ?? 360);
   const provider = spec.provider ?? "ignav";
   const bookable = spec.bookable ?? provider === "ignav";
+  const price = spec.priceUsd ?? 200;
+  const pct = spec.markupPercent;
+  const net = pct !== undefined ? Math.round((price / (1 + pct / 100)) * 100) / 100 : price;
   return {
     id: `${provider}-${spec.date}-${fn}`,
     provider,
     bookable,
-    price: spec.priceUsd ?? 200,
-    priceUsd: spec.priceUsd ?? 200,
+    price,
+    priceUsd: price,
     currency: "USD",
+    ...(pct !== undefined
+      ? { priceBreakdown: { net, gross: price, markup: Math.round((price - net) * 100) / 100, markupPercent: pct, currency: "USD" } }
+      : {}),
     outbound: { carrier, durationMinutes: duration, stops: via.length, segments },
     inbound: null,
     bookingUrl: "",

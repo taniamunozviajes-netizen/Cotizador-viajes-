@@ -260,6 +260,8 @@ export type SearchStateAction =
   | { type: "UPSERT_REQUIREMENT"; requirement: Requirement }
   | { type: "REMOVE_REQUIREMENT"; id: string }
   | { type: "ADD_SPEND"; usd: number }
+  /** Una iniciativa del copiloto ya mostrada para esa búsqueda (se avisa una sola vez). */
+  | { type: "MARK_INITIATIVE"; searchId: string; key: string }
   /** El estado que devuelve un turno del agente (Fase 3: el orquestador corre en el server). */
   | { type: "REPLACE"; state: QuoteSearchState }
   | { type: "CLEAR" };
@@ -295,6 +297,15 @@ export function searchStateReducer(s: QuoteSearchState, a: SearchStateAction): Q
       return { ...s, intent: { ...s.intent, requirements: s.intent.requirements.filter((r) => r.id !== a.id) } };
     case "ADD_SPEND":
       return { ...s, budgetSpentUsd: round4(s.budgetSpentUsd + Math.max(0, a.usd)) };
+    case "MARK_INITIATIVE":
+      return {
+        ...s,
+        searches: s.searches.map((x) =>
+          x.id === a.searchId && !initiativesOf(x).includes(a.key)
+            ? { ...x, summary: { ...(x.summary ?? {}), initiatives: [...initiativesOf(x), a.key] } }
+            : x,
+        ),
+      };
     case "REPLACE":
       return sanitizeSearchState(a.state) ?? s;
     case "CLEAR":
@@ -309,6 +320,12 @@ function round4(n: number): number {
 }
 
 // ---------------------------------------------------------------- lectura
+
+/** Iniciativas ya mostradas para una búsqueda ("savings"…). */
+export function initiativesOf(search: SearchRecord): string[] {
+  const v = search.summary?.initiatives;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
 
 export function findSearch(s: QuoteSearchState, id: string): SearchRecord | undefined {
   return s.searches.find((x) => x.id === id);

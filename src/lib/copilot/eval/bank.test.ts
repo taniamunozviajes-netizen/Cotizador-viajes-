@@ -4,8 +4,8 @@
  * Un caso con `knownFailure` REPRODUCE un hallazgo: se corre como fallo esperado
  * (`it.fails`), así la suite queda verde pero, apenas el arreglo lo hace pasar, el test
  * avisa para sacarle la marca. Los casos "agent" de la Fase 3 corren contra el
- * orquestador real con un modelo GRABADO (`agentScenarios.ts`, sin red); los de fases
- * posteriores quedan como `todo`. La variante agente de los casos del router (1, 2, 3,
+ * orquestador real con un modelo GRABADO (`agentScenarios.ts`, sin red); los que todavía
+ * no tienen escenario quedan como `todo`. La variante agente de los casos del router (1, 2, 3,
  * 4, 6, 19) también corre, para que el banco del agente sea el mismo que elige modelo.
  */
 
@@ -29,11 +29,13 @@ describe("banco del copiloto", () => {
     const name = `#${c.id} ${c.title} — detecta: ${c.detects}`;
     if (c.layer === "agent") {
       const sc = scenarioFor(c.id);
-      if (!sc || c.phase > 3) {
+      // Fase 4: los casos de la UI y la cotización (10, 12, 13) y el 7 en su versión v1
+      // (hoteles todavía no) ya tienen escenario; lo que no, queda como todo.
+      if (!sc) {
         it.todo(`${name} (agente, fase ${c.phase})`);
         continue;
       }
-      it(`${name} (agente, modelo grabado)`, async () => {
+      it(`${name} (agente, modelo grabado${c.phase > 4 ? ", v1 parcial" : ""})`, async () => {
         expect(sc.check(await runScripted(sc))).toEqual([]);
       });
       continue;

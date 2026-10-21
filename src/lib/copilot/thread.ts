@@ -13,6 +13,8 @@ import type { QuoteIntent } from "@/lib/quote/session";
 import { refineIntent } from "@/lib/quote/refineIntent";
 import { extractRouteFromCities } from "@/lib/ai/cityIata";
 import type { Requirement } from "./state";
+import type { DraftOption } from "./draft";
+import type { OptionRow, Ranking, WhyInfo } from "./presentation";
 
 export type WorkspaceTarget = "destinations" | "dates" | "flights" | "hotels";
 
@@ -43,7 +45,12 @@ export type ProposalAction =
    * Plan del agente que supera el tope por pedido (T3.3): no se ejecutó. Al confirmar,
    * se vuelve a pedir el turno con estas llamadas aprobadas.
    */
-  | { kind: "agent_plan"; request: string; calls: PlannedCall[]; estimateUsd: number; capUsd: number };
+  | { kind: "agent_plan"; request: string; calls: PlannedCall[]; estimateUsd: number; capUsd: number }
+  /**
+   * Borrador de cotización del agente (Fase 4, T4.6): las alternativas con neto, markup
+   * y venta ya calculados. Al confirmar se crean las opciones; nunca se reserva.
+   */
+  | { kind: "draft_quote"; options: DraftOption[] };
 
 /** Una llamada paga que el agente quiso hacer y quedó esperando el OK. */
 export interface PlannedCall {
@@ -64,6 +71,8 @@ export interface MessageEntry extends Base {
   text: string;
   /** De dónde salió una respuesta: IA o reglas deterministas. */
   source?: "ai" | "rules";
+  /** "Ver por qué" (Fase 4, T4.5): criterios, fuente de cada precio, supuestos. */
+  why?: WhyInfo;
 }
 
 export interface ActivityEntry extends Base {
@@ -87,7 +96,59 @@ export interface SystemEntry extends Base {
   text: string;
 }
 
-export type ThreadEntry = MessageEntry | ActivityEntry | ProposalEntry | SystemEntry;
+/** Un paso del plan en vivo (una tool del agente). */
+export interface PlanStep {
+  id: string;
+  tool: string;
+  label: string;
+  status: "running" | "done" | "error";
+  /** Estimado antes de correr y gasto real al terminar (US$). */
+  estimateUsd: number;
+  costUsd: number;
+  error?: string;
+}
+
+/** Plan en vivo de un pedido al agente (Fase 4, T4.4): pasos, gasto y tope. */
+export interface PlanEntry extends Base {
+  type: "plan";
+  runId: string;
+  steps: PlanStep[];
+  /** Gasto del pedido hasta ahora (IA + búsquedas, US$). */
+  spentUsd: number;
+  capUsd: number;
+  status: "running" | "done" | "stopped" | "blocked" | "error";
+}
+
+/** Tarjetas de opciones de un turno (Fase 4, T4.3): uno o más rankings lado a lado. */
+export interface OptionsEntry extends Base {
+  type: "options";
+  runId: string;
+  rankings: Ranking[];
+  /** Ids que la vendedora descartó (no se vuelven a mostrar en esta entrada). */
+  discarded: string[];
+}
+
+/** Pregunta con opciones del agente (Fase 4, T4.2): se contesta con un clic. */
+export interface AskEntry extends Base {
+  type: "ask";
+  question: string;
+  options: string[];
+  status: "pending" | "answered" | "expired";
+  answer?: string;
+}
+
+/** Iniciativa del copiloto (Fase 4, T4.7): ahorro cercano, proponer alternativas… */
+export interface TipEntry extends Base {
+  type: "tip";
+  kind: "savings" | "alternatives" | "reverify";
+  text: string;
+  /** El itinerario que propone (ahorro cercano). */
+  itineraryId?: string;
+  /** Ya se usó (o se descartó): el botón no se ofrece más. */
+  done?: boolean;
+}
+
+export type ThreadEntry = MessageEntry | ActivityEntry | ProposalEntry | SystemEntry | PlanEntry | OptionsEntry | AskEntry | TipEntry;
 
 export interface CopilotThread {
   entries: ThreadEntry[];
@@ -101,6 +162,11 @@ export type ThreadAction =
   | { type: "ADD"; entry: ThreadEntry }
   | { type: "UPSERT_ACTIVITY"; runId: string; summary: string; done: boolean; at: string }
   | { type: "RESOLVE_PROPOSAL"; id: string; status: "applied" | "dismissed" }
+  /** Reemplaza la entrada con ese id (o la agrega): plan en vivo, tarjetas. */
+  | { type: "UPSERT"; entry: ThreadEntry }
+  | { type: "DISCARD_OPTION"; id: string; itineraryId: string }
+  | { type: "ANSWER_ASK"; id: string; answer: string }
+  | { type: "TIP_DONE"; id: string }
   | { type: "CLEAR" };
 
 function cap(entries: ThreadEntry[]): ThreadEntry[] {
@@ -130,6 +196,25 @@ export function threadReducer(t: CopilotThread, a: ThreadAction): CopilotThread 
       entries[i] = { ...(entries[i] as ActivityEntry), summary: a.summary, done: a.done };
       return { entries };
     }
+    case "UPSERT": {
+      const i = t.entries.findIndex((e) => e.id === a.entry.id);
+      if (i < 0) return { entries: cap([...t.entries, a.entry]) };
+      const entries = [...t.entries];
+      entries[i] = a.entry;
+      return { entries };
+    }
+    case "DISCARD_OPTION":
+      return {
+        entries: t.entries.map((e) =>
+          e.type === "options" && e.id === a.id && !e.discarded.includes(a.itineraryId) ? { ...e, discarded: [...e.discarded, a.itineraryId] } : e,
+        ),
+      };
+    case "ANSWER_ASK":
+      return {
+        entries: t.entries.map((e) => (e.type === "ask" && e.id === a.id && e.status === "pending" ? { ...e, status: "answered", answer: a.answer } : e)),
+      };
+    case "TIP_DONE":
+      return { entries: t.entries.map((e) => (e.type === "tip" && e.id === a.id ? { ...e, done: true } : e)) };
     case "RESOLVE_PROPOSAL":
       return {
         entries: t.entries.map((e) => (e.type === "proposal" && e.id === a.id && e.status === "pending" ? { ...e, status: a.status } : e)),
@@ -213,6 +298,93 @@ export function entryId(prefix: string, now: string): string {
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((d): d is string => typeof d === "string") : []);
+const numOr = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const strOr = (v: unknown, d: string) => (typeof v === "string" ? v : d);
+
+function optionRowFrom(v: unknown): OptionRow | null {
+  if (!isRec(v) || typeof v.id !== "string" || typeof v.departureDate !== "string") return null;
+  return {
+    id: v.id,
+    source: v.source === "bookable" ? "bookable" : "reference",
+    provider: strOr(v.provider, ""),
+    priceUsd: numOrNull(v.priceUsd),
+    departureDate: v.departureDate,
+    returnDate: typeof v.returnDate === "string" ? v.returnDate : null,
+    departureTime: strOr(v.departureTime, ""),
+    arrivalTime: strOr(v.arrivalTime, ""),
+    route: strOr(v.route, ""),
+    stops: numOr(v.stops, 0),
+    via: strings(v.via),
+    longestLayoverMinutes: numOrNull(v.longestLayoverMinutes),
+    durationMinutes: numOrNull(v.durationMinutes),
+    carriers: strings(v.carriers),
+    checkedBags: numOrNull(v.checkedBags),
+    layovers: (Array.isArray(v.layovers) ? v.layovers : []).filter(isRec).map((l) => ({
+      airport: strOr(l.airport, ""),
+      minutes: numOrNull(l.minutes),
+      leg: l.leg === "inbound" ? ("inbound" as const) : ("outbound" as const),
+    })),
+    offerId: strOr(v.offerId, v.id),
+    searchId: strOr(v.searchId, ""),
+    pricedAt: strOr(v.pricedAt, ""),
+  };
+}
+
+function whyFrom(v: unknown): WhyInfo | undefined {
+  if (!isRec(v)) return undefined;
+  const criteria = (Array.isArray(v.criteria) ? v.criteria : []).filter(isRec).flatMap((c) =>
+    typeof c.label === "string"
+      ? [{ label: c.label, strength: c.strength === "preference" ? ("preference" as const) : ("constraint" as const), met: strings(c.met), failed: strings(c.failed) }]
+      : [],
+  );
+  const prices = (Array.isArray(v.prices) ? v.prices : []).filter(isRec).flatMap((p) =>
+    typeof p.id === "string"
+      ? [{ id: p.id, priceUsd: numOrNull(p.priceUsd), source: p.source === "bookable" ? ("bookable" as const) : ("reference" as const), provider: strOr(p.provider, ""), at: strOr(p.at, "") }]
+      : [],
+  );
+  return { criteria, prices, assumptions: strings(v.assumptions) };
+}
+
+const TIERS = ["economica", "equilibrada", "comoda"] as const;
+
+function draftOptionFrom(v: unknown): DraftOption | null {
+  if (!isRec(v) || typeof v.itineraryId !== "string" || typeof v.label !== "string") return null;
+  const tier = TIERS.find((t) => t === v.tier);
+  if (!tier) return null;
+  return {
+    tier,
+    label: v.label,
+    itineraryId: v.itineraryId,
+    searchId: strOr(v.searchId, ""),
+    pricedAt: strOr(v.pricedAt, ""),
+    provider: strOr(v.provider, ""),
+    summary: strOr(v.summary, ""),
+    netUsd: numOr(v.netUsd, 0),
+    markupPercent: numOr(v.markupPercent, 0),
+    sellUsd: numOr(v.sellUsd, 0),
+    marginUsd: numOr(v.marginUsd, 0),
+    ...(typeof v.markupOverride === "number" ? { markupOverride: v.markupOverride } : {}),
+  };
+}
+
+function planStepFrom(v: unknown): PlanStep | null {
+  if (!isRec(v) || typeof v.id !== "string" || typeof v.tool !== "string") return null;
+  return {
+    id: v.id,
+    tool: v.tool,
+    label: strOr(v.label, v.tool),
+    // Un paso que quedó corriendo al cerrar la página ya no corre.
+    status: v.status === "error" ? "error" : "done",
+    estimateUsd: numOr(v.estimateUsd, 0),
+    costUsd: numOr(v.costUsd, 0),
+    ...(typeof v.error === "string" ? { error: v.error } : {}),
+  };
+}
+
+const TIP_KINDS = ["savings", "alternatives", "reverify"] as const;
+const PLAN_STATUS = ["done", "stopped", "blocked", "error"] as const;
 
 /** Lee un hilo persistido sin confiar en él (datos viejos o rotos → vacío). */
 export function sanitizeThread(raw: unknown): CopilotThread | undefined {
@@ -225,7 +397,16 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
     const x = e as Record<string, unknown>;
     if (typeof x.id !== "string" || typeof x.at !== "string") continue;
     if (x.type === "message" && (x.role === "user" || x.role === "assistant") && typeof x.text === "string") {
-      entries.push({ id: x.id, at: x.at, type: "message", role: x.role, text: x.text, source: x.source === "ai" || x.source === "rules" ? x.source : undefined });
+      const why = whyFrom(x.why);
+      entries.push({
+        id: x.id,
+        at: x.at,
+        type: "message",
+        role: x.role,
+        text: x.text,
+        source: x.source === "ai" || x.source === "rules" ? x.source : undefined,
+        ...(why ? { why } : {}),
+      });
     } else if (x.type === "activity" && typeof x.runId === "string" && typeof x.summary === "string") {
       // Una actividad que quedó "en curso" al cerrar la página ya no corre.
       entries.push({ id: x.id, at: x.at, type: "activity", runId: x.runId, summary: x.summary, done: true });
@@ -247,6 +428,10 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
         if (typeof a.percent === "number" && Number.isFinite(a.percent)) {
           action = { kind: "set_markup", percent: a.percent, diff: strings(a.diff) };
         }
+      } else if (kind === "draft_quote") {
+        const a = x.action as { options?: unknown };
+        const options = (Array.isArray(a.options) ? a.options : []).map(draftOptionFrom).filter((o): o is DraftOption => o !== null);
+        if (options.length) action = { kind: "draft_quote", options };
       } else if (kind === "agent_plan") {
         const a = x.action as { request?: unknown; calls?: unknown; estimateUsd?: unknown; capUsd?: unknown };
         const calls = (Array.isArray(a.calls) ? a.calls : [])
@@ -276,6 +461,28 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
       });
     } else if (x.type === "system" && typeof x.text === "string") {
       entries.push({ id: x.id, at: x.at, type: "system", text: x.text });
+    } else if (x.type === "plan" && typeof x.runId === "string") {
+      const steps = (Array.isArray(x.steps) ? x.steps : []).map(planStepFrom).filter((st): st is PlanStep => st !== null);
+      const status = PLAN_STATUS.find((v) => v === x.status) ?? "stopped";
+      entries.push({ id: x.id, at: x.at, type: "plan", runId: x.runId, steps, spentUsd: numOr(x.spentUsd, 0), capUsd: numOr(x.capUsd, 0), status });
+    } else if (x.type === "options" && typeof x.runId === "string") {
+      const rankings: Ranking[] = (Array.isArray(x.rankings) ? x.rankings : []).filter(isRec).flatMap((r) => {
+        const rows = (Array.isArray(r.rows) ? r.rows : []).map(optionRowFrom).filter((o): o is OptionRow => o !== null);
+        return typeof r.key === "string" && typeof r.title === "string" && rows.length ? [{ key: r.key, title: r.title, rows }] : [];
+      });
+      if (rankings.length) entries.push({ id: x.id, at: x.at, type: "options", runId: x.runId, rankings, discarded: strings(x.discarded) });
+    } else if (x.type === "ask" && typeof x.question === "string") {
+      const options = strings(x.options);
+      const answered = x.status === "answered" && typeof x.answer === "string";
+      // Una pregunta que quedó sin contestar al cerrar la página vence (el turno ya terminó).
+      if (options.length) {
+        entries.push({ id: x.id, at: x.at, type: "ask", question: x.question, options, status: answered ? "answered" : "expired", ...(answered ? { answer: x.answer as string } : {}) });
+      }
+    } else if (x.type === "tip" && typeof x.text === "string") {
+      const kind = TIP_KINDS.find((k) => k === x.kind);
+      if (kind) {
+        entries.push({ id: x.id, at: x.at, type: "tip", kind, text: x.text, ...(typeof x.itineraryId === "string" ? { itineraryId: x.itineraryId } : {}), done: x.done === true });
+      }
     }
   }
   return { entries: cap(entries) };

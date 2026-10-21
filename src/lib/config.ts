@@ -315,6 +315,10 @@ export function copilotConfig() {
   return {
     agentEnabled: str("COPILOT_AGENT") === "1",
     budgetUsd: s.copilotBudgetUsd ?? num("COPILOT_BUDGET_USD", 0.5),
+    /** Iniciativa "ahorro cercano": desde cuántos US$ vale la pena avisar. */
+    savingsThresholdUsd: s.copilotSavingsUsd ?? num("COPILOT_SAVINGS_USD", 30),
+    /** Un precio más viejo que esto se re-verifica antes de cerrar la cotización. */
+    priceTtlHours: s.copilotPriceTtlHours ?? num("COPILOT_PRICE_TTL_HOURS", 6),
   };
 }
 

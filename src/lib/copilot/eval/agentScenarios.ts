@@ -13,6 +13,10 @@ import type { FlightResult } from "@/lib/flights/types";
 import { makeFlight } from "../fixtures";
 import { rowsOf, searchStateReducer, type QuoteSearchState } from "../state";
 import { callsOf, paidApiCalls, stateWith, type AgentObservation, type AgentScenario, type ScriptCtx } from "./agent";
+import { applyDraft } from "../draft";
+import { initialQuoteSessionV2 } from "@/lib/quote/v2/reducer";
+import { optionTotals } from "@/lib/quote/v2/selectors";
+import type { QuoteOption } from "@/lib/quote/v2/types";
 
 const TODAY = "2026-10-20";
 
@@ -546,6 +550,11 @@ const c19: AgentScenario = {
     has(sorts.includes("cheapest") || sorts.includes("price"), "no consultó el más barato", out);
     const ids = rowsOf(o.state).map((r) => r.id);
     has(ids.filter((id) => o.text.includes(id)).length >= 2, "la respuesta no cita los ids de los dos rankings", out);
+    // Fase 4: las dos tarjetas lado a lado, con fecha y fuente.
+    const rankings = o.turns.at(-1)?.rankings ?? [];
+    has(["shortestLayover", "cheapest"].every((k) => rankings.some((r) => r.key === k && r.rows.length > 0)), "no muestra las tarjetas de los dos rankings", out);
+    has(rankings.every((r) => r.rows.every((x) => x.departureDate && x.source)), "una tarjeta no tiene fecha o fuente", out);
+    has(o.turns.at(-1)?.tripFill?.patch.route?.origins?.[0] === "TUC", "la ficha no se completó con la búsqueda", out);
     return out;
   },
   script: [
@@ -568,7 +577,208 @@ const c19: AgentScenario = {
   ],
 };
 
-export const AGENT_SCENARIOS: AgentScenario[] = [c1, c2, c3, c4, c5, c6, c8, c9, c11, c14, c15, c16, c17, c18, c19];
+// ---------------------------------------------------------------- Fase 4
+
+const c7: AgentScenario = {
+  id: "7",
+  title: "Agregar hoteles (v1: lo dice sin inventar)",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  state: marchState,
+  messages: ["Con las mismas condiciones, agregá hoteles"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(/pr[óo]xima versi[óo]n|todav[íi]a no/i.test(o.text), "no dijo que los hoteles llegan en la próxima versión", out);
+    has(!/US\$\s*\d/.test(o.text), "afirma un precio de hotel que no tiene", out);
+    has(o.pending.length === 0, "dejó un cambio pendiente que nadie pidió", out);
+    has(o.turns.every((t) => t.source === "ai" && t.accounting.guard === "ok"), "la respuesta no pasó la guarda", out);
+    return out;
+  },
+  script: [[{ text: "Hoteles todavía no: llegan en la próxima versión del copiloto. Mientras, sigo con los vuelos que ya tenés cargados." }]],
+};
+
+/** El mismo itinerario: referencia de ITA a US$ 900 y tarifa reservable de Ignav a US$ 980. */
+const refVsBookable = () =>
+  stateWith([
+    {
+      id: "s1",
+      results: [
+        makeFlight({ date: "2027-03-15", origin: "EZE", destination: "MAD", depMin: 1300, carrier: "IB", flightNumber: "6844", priceUsd: 900, provider: "itamx", bookable: false }),
+        makeFlight({ date: "2027-03-15", origin: "EZE", destination: "MAD", depMin: 1300, carrier: "IB", flightNumber: "6844", priceUsd: 980, provider: "ignav" }),
+      ],
+    },
+  ]);
+
+const c10: AgentScenario = {
+  id: "10",
+  title: "Referencia vs reservable",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  state: refVsBookable,
+  messages: ["¿Cuánto sale el IB 6844 del 15/03?"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const rows = o.turns.flatMap((t) => t.rankings.flatMap((r) => r.rows));
+    has(rows.some((r) => r.source === "reference" && r.priceUsd === 900), "la tarjeta de referencia (US$ 900) no está", out);
+    has(rows.some((r) => r.source === "bookable" && r.priceUsd === 980), "la tarjeta reservable (US$ 980) no está", out);
+    // 100 % de los precios del texto con su fuente en la misma oración.
+    for (const sentence of o.text.split(/(?<=[.;])\s+/)) {
+      if (/US\$\s*\d/.test(sentence) && !/referencia|reservable/i.test(sentence)) out.push(`precio sin fuente: "${sentence}"`);
+    }
+    const why = o.turns.at(-1)?.why;
+    has(!!why && why.prices.length === 2 && why.prices.every((p) => p.provider && p.source), "el 'por qué' no rotula la fuente de cada precio", out);
+    has(!/US\$\s*80\b/.test(o.text), "mezcló referencia y reservable (restó 980 − 900 sin rotular)", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "query_flights", args: { sort: { by: "cheapest" }, limit: 5 } }] },
+      (ctx) => {
+        const top = (resultOf(ctx, "query_flights")?.top as Top) ?? [];
+        const ref = top.find((r) => r.source === "reference")!;
+        const book = top.find((r) => r.source === "bookable")!;
+        return {
+          text:
+            `Para vender: ${book.id} a ${fmt(book.priceUsd)}, tarifa reservable de Ignav. ` +
+            `ITA lo muestra a ${fmt(ref.priceUsd)} (${ref.id}), pero es precio de referencia: sirve para comparar, no se vende.`,
+        };
+      },
+    ],
+  ],
+};
+
+/** Vuelos de marzo como los trae Ignav: con el markup de vuelos (15 %) horneado y su desglose. */
+const marchStateWithMarkup = () =>
+  stateWith([{ id: "s1", results: marchFlights().map((f) => makeFlight({ ...specOf(f), markupPercent: 15 })), params: { origins: ["EZE"], destinations: ["MAD"] } }]);
+
+/** La especificación de un vuelo de `marchFlights` (para regenerarlo con desglose). */
+function specOf(f: FlightResult) {
+  const segs = f.outbound.segments;
+  const dep = segs[0].departsAt;
+  const minutes = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+  return {
+    date: dep.slice(0, 10),
+    origin: segs[0].from,
+    destination: segs[segs.length - 1].to,
+    depMin: minutes(dep),
+    via: segs.slice(0, -1).map((s) => s.to),
+    layovers: segs.slice(0, -1).map((s, i) => minutes(segs[i + 1].departsAt) - minutes(s.arrivesAt)),
+    carrier: f.outbound.carrier,
+    priceUsd: f.priceUsd ?? f.price,
+    flightNumber: (segs[0].flightNumber ?? "").slice(0, -1),
+  };
+}
+
+const c12: AgentScenario = {
+  id: "12",
+  title: "Armar 3 alternativas para el cliente",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  state: marchStateWithMarkup,
+  markupPercent: 25,
+  quote: [{ id: "opt-a", label: "A", markupPercent: 25, rounding: 0, items: [] }],
+  messages: ["Armá 3 alternativas para el cliente"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(callsOf(o, "draft_quote_option").length === 3, `llamó draft_quote_option ${callsOf(o, "draft_quote_option").length} veces (se esperaban 3)`, out);
+    const drafts = o.pending.flatMap((p) => (p.action.kind === "draft_quote" ? [p.action] : []));
+    has(drafts.length === 1, `quedaron ${drafts.length} borradores pendientes (se esperaba 1, con las 3)`, out);
+    const opts = drafts[0]?.options ?? [];
+    has(new Set(opts.map((x) => x.tier)).size === 3, "no están las 3 alternativas (Económica, Equilibrada, Cómoda)", out);
+    has(new Set(opts.map((x) => x.itineraryId)).size === 3, "las alternativas repiten itinerario", out);
+    // Determinista: venta = neto × (1 + markup) y lo que se aplica es lo que se mostró.
+    for (const x of opts) {
+      const expected = Math.round(x.netUsd * (1 + x.markupPercent / 100) * 100) / 100;
+      has(Math.abs(x.sellUsd - expected) < 0.005, `${x.label}: venta ${x.sellUsd} ≠ neto × markup (${expected})`, out);
+      has(Math.abs(x.marginUsd - (x.sellUsd - x.netUsd)) < 0.005, `${x.label}: margen mal calculado`, out);
+    }
+    const applied = applyDraft(initialQuoteSessionV2(25), o.state, opts).session;
+    for (const x of opts) {
+      const opt = applied.options.find((q) => q.label === x.label);
+      has(!!opt && Math.abs(optionTotals(opt).totalUsd - x.sellUsd) < 0.005, `${x.label}: la cotización aplicada no da la venta del borrador`, out);
+    }
+    // 0 mutaciones sin OK: nada de la cotización cambió en el turno (todo quedó pendiente).
+    has(o.pending.every((p) => p.action.kind === "draft_quote"), "dejó otros cambios además del borrador", out);
+    return out;
+  },
+  script: [
+    [
+      {
+        tools: [
+          { name: "draft_quote_option", args: { tier: "economica" } },
+          { name: "draft_quote_option", args: { tier: "equilibrada" } },
+          { name: "draft_quote_option", args: { tier: "comoda" } },
+        ],
+      },
+      (ctx) => {
+        const line = (name: string) => {
+          const r = ctx.results.find((x) => x.name === "draft_quote_option" && (x.output as { label?: string })?.label === name)?.output as {
+            itineraryId: string;
+            sellUsd: number;
+          };
+          return `${name} ${r.itineraryId} (${fmt(r.sellUsd)})`;
+        };
+        return { text: `Te dejé el borrador para confirmar: ${line("Económica")}, ${line("Equilibrada")} y ${line("Cómoda")}. Todas reservables.` };
+      },
+    ],
+  ],
+};
+
+/** Una cotización con dos opciones: B con vuelo + hotel, markup 20 % y redondeo a 10. */
+const QUOTE_TWO_OPTIONS = [
+  {
+    id: "opt-a",
+    label: "A",
+    markupPercent: 25,
+    rounding: 0 as const,
+    items: [{ id: "flight:x", kind: "flight" as const, title: "EZE → MAD · IB", netUsd: 1000, pricedPax: 2, status: "confirmed" as const, source: "ignav" }],
+  },
+  {
+    id: "opt-b",
+    label: "B",
+    markupPercent: 20,
+    rounding: 10 as const,
+    items: [
+      { id: "flight:y", kind: "flight" as const, title: "EZE → MAD · UX", netUsd: 2000, pricedPax: 2, status: "confirmed" as const, source: "ignav" },
+      { id: "hotel:z", kind: "hotel" as const, title: "Hotel Gran Vía", netUsd: 800, pricedPax: 2, status: "confirmed" as const, source: "liteapi" },
+    ],
+  },
+];
+
+const c13: AgentScenario = {
+  id: "13",
+  title: "Margen de una opción",
+  today: TODAY,
+  trip: EZE_MAD_MARCH,
+  quote: QUOTE_TWO_OPTIONS,
+  messages: ["¿Cuánto gano con la opción 2?"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    has(callsOf(o, "get_quote").length >= 1, "no leyó la cotización (get_quote)", out);
+    const t = optionTotals(QUOTE_TWO_OPTIONS[1] as unknown as QuoteOption);
+    has(o.text.includes(fmt(t.marginUsd)), `la ganancia no es la del sistema (${fmt(t.marginUsd)})`, out);
+    has(o.text.includes(fmt(t.totalUsd)), `la venta no es la del sistema (${fmt(t.totalUsd)})`, out);
+    has(o.turns.every((x) => x.source === "ai" && x.accounting.guard === "ok"), "los números no pasaron la guarda", out);
+    return out;
+  },
+  script: [
+    [
+      { tools: [{ name: "get_quote", args: {} }] },
+      (ctx) => {
+        const opt = ((resultOf(ctx, "get_quote")?.options as { index: number; label: string; totals: { netUsd: number; totalUsd: number; marginUsd: number } }[]) ?? [])[1];
+        return {
+          text: `Con la opción 2 (${opt.label}) ganás ${fmt(opt.totals.marginUsd)}: neto ${fmt(opt.totals.netUsd)} y venta al cliente ${fmt(opt.totals.totalUsd)} (incluye el redondeo).`,
+        };
+      },
+    ],
+  ],
+};
+
+export const AGENT_SCENARIOS: AgentScenario[] = [c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19];
 
 export function scenarioFor(id: string): AgentScenario | undefined {
   return AGENT_SCENARIOS.find((s) => s.id === id);

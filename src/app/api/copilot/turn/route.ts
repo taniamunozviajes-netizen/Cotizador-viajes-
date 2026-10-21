@@ -10,6 +10,8 @@
  *   event: tool_end    → terminó (ok/error, costo, ms)
  *   event: pending     → un cambio pendiente (diff del pedido, markup, plan sobre el tope)
  *   event: ask         → una pregunta con opciones
+ *   event: options     → tarjetas: los rankings consultados, con fuente (Fase 4)
+ *   event: initiative  → ahorro cercano / proponer las 3 alternativas (Fase 4)
  *   event: text        → el texto de la respuesta, en partes (ya pasó la guarda numérica)
  *   event: done        → estado nuevo + gasto + fuente de la respuesta
  *   event: error       → no se pudo correr el turno
@@ -43,6 +45,32 @@ const bodySchema = z.object({
   approvedPlan: z
     .array(z.object({ tool: z.string().min(1).max(40), args: z.record(z.unknown()), estimateUsd: z.number().min(0).max(5) }))
     .max(10)
+    .optional(),
+  /** Opciones de la cotización, sin los snapshots crudos (get_quote, borrador). */
+  quote: z
+    .array(
+      z.object({
+        id: z.string().max(60),
+        label: z.string().max(60),
+        markupPercent: z.number().min(0).max(1000),
+        rounding: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(10)]),
+        items: z
+          .array(
+            z.object({
+              id: z.string().max(200),
+              kind: z.enum(["flight", "hotel", "transfer", "insurance", "extra"]),
+              title: z.string().max(300),
+              netUsd: z.number(),
+              markupPercent: z.number().optional(),
+              pricedPax: z.number().int().min(1).max(20),
+              status: z.enum(["confirmed", "estimated", "reference", "stale"]),
+              source: z.string().max(60),
+            }),
+          )
+          .max(30),
+      }),
+    )
+    .max(12)
     .optional(),
 });
 
@@ -80,6 +108,8 @@ export const POST = withRequest("copilot/turn", async (req, rc) => {
           markupPercent: body.markupPercent,
           approvedPlan: body.approvedPlan,
           today: todayInAgencyTz(),
+          quote: body.quote,
+          savingsThresholdUsd: cfg.savingsThresholdUsd,
         },
         {
           model: openRouterChatModel(),
@@ -100,6 +130,10 @@ export const POST = withRequest("copilot/turn", async (req, rc) => {
         state: result.state,
         pending: result.pending,
         ask: result.ask,
+        rankings: result.rankings,
+        why: result.why,
+        initiatives: result.initiatives,
+        tripFill: result.tripFill,
         spent: result.spent,
         budgetUsd: cfg.budgetUsd,
         model: agentModelId(),

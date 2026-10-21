@@ -7,7 +7,8 @@ import type { QuoteIntent } from "@/lib/quote/session";
 import type { QuoteSearchState } from "../state";
 import type { PlannedCall } from "../thread";
 import type { HistoryMessage } from "./prompt";
-import type { PendingChange } from "./orchestrator";
+import type { Initiative, PendingChange, QuoteOptionInput, TripFill } from "./orchestrator";
+import type { Ranking, WhyInfo } from "../presentation";
 
 /** El flag se fija al compilar (next.config expone COPILOT_AGENT). */
 export const AGENT_ENABLED = process.env.NEXT_PUBLIC_COPILOT_AGENT === "1";
@@ -26,6 +27,7 @@ export interface AgentTurnBody {
   history?: HistoryMessage[];
   markupPercent?: number;
   approvedPlan?: PlannedCall[];
+  quote?: QuoteOptionInput[];
 }
 
 export interface AgentDone {
@@ -35,6 +37,10 @@ export interface AgentDone {
   state: QuoteSearchState;
   pending: PendingChange[];
   ask: { question: string; options: string[] } | null;
+  rankings: Ranking[];
+  why: WhyInfo | null;
+  initiatives: Initiative[];
+  tripFill: TripFill | null;
   spent: { llmUsd: number; providerUsd: number; totalUsd: number };
   budgetUsd: number;
   model: string;
@@ -42,11 +48,13 @@ export interface AgentDone {
 
 export interface AgentHandlers {
   onPlan?: (p: { calls: PlannedCall[]; estimateUsd: number; needsConfirmation: boolean }) => void;
-  onToolStart?: (t: { id: string; tool: string; estimateUsd: number }) => void;
+  onToolStart?: (t: { id: string; tool: string; args: unknown; estimateUsd: number }) => void;
   onToolEnd?: (t: { id: string; tool: string; ok: boolean; costUsd: number; error?: string }) => void;
   onPending?: (c: PendingChange) => void;
   onAsk?: (q: { question: string; options: string[] }) => void;
   onText?: (delta: string) => void;
+  onOptions?: (rankings: Ranking[]) => void;
+  onInitiative?: (i: Initiative) => void;
 }
 
 export class AgentUnavailableError extends Error {
@@ -90,6 +98,8 @@ export async function streamAgentTurn(body: AgentTurnBody, signal: AbortSignal, 
       else if (event === "pending") h.onPending?.(data.change);
       else if (event === "ask") h.onAsk?.(data);
       else if (event === "text") h.onText?.(data.delta);
+      else if (event === "options") h.onOptions?.(data.rankings);
+      else if (event === "initiative") h.onInitiative?.(data.initiative);
       else if (event === "done") done = data as AgentDone;
       else if (event === "error") throw new AgentUnavailableError(data?.error?.message ?? "El copiloto no pudo completar el pedido.");
     }

@@ -87,7 +87,11 @@ describe("loop de tool calling", () => {
     expect(r.source).toBe("ai");
     expect(r.accounting.guard).toBe("ok");
     expect(r.spent.providerUsd).toBeGreaterThan(0);
-    expect(events.map((e) => e.type)).toEqual(["plan", "tool_start", "tool_end", ...events.filter((e) => e.type === "text").map(() => "text")]);
+    const types = events.map((e) => e.type);
+    // Fase 4: después de las tools, las tarjetas (y las iniciativas); el texto, al final.
+    expect(types.slice(0, 4)).toEqual(["plan", "tool_start", "tool_end", "options"]);
+    expect(types.slice(types.indexOf("text"))).toEqual(types.filter((t) => t === "text"));
+    expect(r.rankings[0]?.rows[0]?.source).toBeDefined();
     // Lo que mostró queda como decisión (resuelve "la segunda opción anterior").
     expect(r.state.decisions.at(-1)?.itineraryIds?.length).toBe(1);
   });
@@ -206,5 +210,64 @@ describe("guarda numérica (T3.5)", () => {
     expect(fb.source).toBe("fallback");
     expect(fb.text).not.toMatch(/77777|66666/);
     expect(fb.text).toMatch(/Busqué vuelos/);
+  });
+});
+
+describe("Fase 4: lo que el hilo muestra además del texto", () => {
+  const near = () =>
+    stateWith([
+      {
+        id: "s1",
+        results: [
+          makeFlight({ date: "2027-03-12", origin: "EZE", destination: "MAD", priceUsd: 1000, flightNumber: "1" }),
+          makeFlight({ date: "2027-03-13", origin: "EZE", destination: "MAD", priceUsd: 900, flightNumber: "2" }),
+        ],
+      },
+    ]);
+  const queryCheapestOn12 = (): ScriptStep[] => [
+    { tools: [{ name: "query_flights", args: { filter: { dateFrom: "2027-03-12", dateTo: "2027-03-12" } } }] },
+    { text: "Listo, ahí está la del 12." },
+  ];
+
+  it("ahorro cercano: se avisa una sola vez por búsqueda, con el umbral configurado", async () => {
+    const first = run(queryCheapestOn12(), { state: near(), savingsThresholdUsd: 50 });
+    const r1 = await first.p;
+    expect(r1.initiatives).toEqual([expect.objectContaining({ kind: "savings", text: expect.stringMatching(/saliendo el 13\/03 sale US\$ 100 menos/) })]);
+    expect(first.events.some((e) => e.type === "initiative")).toBe(true);
+    const r2 = await run(queryCheapestOn12(), { state: r1.state, savingsThresholdUsd: 50 }).p;
+    expect(r2.initiatives).toEqual([]);
+    const r3 = await run(queryCheapestOn12(), { state: near(), savingsThresholdUsd: 150 }).p;
+    expect(r3.initiatives).toEqual([]);
+  });
+
+  it("con el pedido vacío, la ficha se completa con lo buscado y marca lo asumido", async () => {
+    const r = await run([{ tools: [{ name: "search_flights", args: { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-03-12" } }] }, { text: "Listo." }], {
+      trip: {},
+      message: "TUC a AEP el 12/03",
+    }).p;
+    expect(r.tripFill?.patch).toMatchObject({ route: { origins: ["TUC"], destinations: ["AEP"] }, dateWindow: { start: "2027-03-12", windowDays: 1 } });
+    expect(r.tripFill?.assumptions.map((a) => a.field)).toEqual(["pax", "nights"]);
+    // Al terminar la búsqueda, propone las 3 alternativas.
+    expect(r.initiatives.some((i) => i.kind === "alternatives")).toBe(true);
+  });
+
+  it("get_quote devuelve los totales del sistema y el borrador queda pendiente, sin tocar nada", async () => {
+    const quote = [
+      { id: "opt-a", label: "A", markupPercent: 20, rounding: 10 as const, items: [{ id: "f", kind: "flight" as const, title: "x", netUsd: 1234, pricedPax: 1, status: "confirmed" as const, source: "ignav" }] },
+    ];
+    const r = await run(
+      [
+        { tools: [{ name: "get_quote", args: {} }] },
+        (ctx) => {
+          const t = (ctx.results[0].output as { options: { totals: { marginUsd: number; totalUsd: number } }[] }).options[0].totals;
+          return { text: `Ganás US$ ${t.marginUsd} sobre US$ ${t.totalUsd}.` };
+        },
+      ],
+      { quote },
+    ).p;
+    // 1234 × 1,2 = 1480,8 → redondeo a 10 = 1490; ganancia 256.
+    expect(r.text).toBe("Ganás US$ 256 sobre US$ 1490.");
+    expect(r.accounting.guard).toBe("ok");
+    expect(r.pending).toEqual([]);
   });
 });

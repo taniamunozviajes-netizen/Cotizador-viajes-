@@ -12,7 +12,14 @@ import type { FlightResult, FlightSearchParams } from "@/lib/flights/types";
 import { buildSearchRecord, searchStateReducer, type QuoteSearchState } from "../state";
 import { ToolError, type ApiCaller, type ApiPath } from "../tools/types";
 import type { ChatMessage, ChatModel, ChatResponse } from "../agent/model";
-import { AgentAbortedError, runAgentTurn, type AgentEvent, type AgentTurnResult, type PendingChange } from "../agent/orchestrator";
+import {
+  AgentAbortedError,
+  runAgentTurn,
+  type AgentEvent,
+  type AgentTurnResult,
+  type PendingChange,
+  type QuoteOptionInput,
+} from "../agent/orchestrator";
 import type { HistoryMessage } from "../agent/prompt";
 import { fakeResults } from "./fixtures";
 
@@ -148,6 +155,8 @@ export interface AgentScenario {
   /** Tope por pedido (default US$ 0,50). */
   budgetUsd?: number;
   markupPercent?: number;
+  /** Opciones de la cotización (get_quote, borrador). */
+  quote?: QuoteOptionInput[];
   trip: QuoteIntent;
   state?: () => QuoteSearchState;
   /** Uno o varios pedidos seguidos (los cambios pendientes se confirman entre turnos). */
@@ -213,7 +222,7 @@ export async function runAgentScenario(sc: AgentScenario, modelFor: (turn: numbe
     const started = Date.now();
     try {
       const r = await runAgentTurn(
-        { message, trip, state, history: [...history], budgetUsd: sc.budgetUsd ?? 0.5, markupPercent: sc.markupPercent, today: sc.today },
+        { message, trip, state, history: [...history], budgetUsd: sc.budgetUsd ?? 0.5, markupPercent: sc.markupPercent, quote: sc.quote, today: sc.today },
         {
           model: modelFor(i, () => {
             if (ctrl.signal.aborted) modelCallsAfterAbort++;

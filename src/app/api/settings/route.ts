@@ -26,6 +26,8 @@ function effective() {
     itamxSalesCity: itamxConfig().salesCity,
     explorationSources: explorationSources(),
     copilotBudgetUsd: copilotConfig().budgetUsd,
+    copilotSavingsUsd: copilotConfig().savingsThresholdUsd,
+    copilotPriceTtlHours: copilotConfig().priceTtlHours,
   };
 }
 
@@ -43,6 +45,8 @@ const patchSchema = z.object({
   itamxSalesCity: z.string().trim().max(4).optional(),
   explorationSources: z.array(z.enum(EXPLORATION_SOURCE_IDS)).max(EXPLORATION_SOURCE_IDS.length).optional(),
   copilotBudgetUsd: z.number().min(0).max(5).optional(),
+  copilotSavingsUsd: z.number().min(0).max(5000).optional(),
+  copilotPriceTtlHours: z.number().min(0).max(240).optional(),
 });
 
 export const PUT = withRequest("settings", async (req) => {

@@ -87,4 +87,40 @@ describe("sanitizeThread", () => {
     expect(t?.entries[3]).toMatchObject({ status: "dismissed", target: "flights", action: { kind: "compare_structures", offerId: "off-1" } });
     expect(sanitizeThread("nada")).toBeUndefined();
   });
+
+  it("Fase 4: plan, tarjetas, pregunta, iniciativa y borrador sobreviven al recargar (lo que corría, cortado)", () => {
+    const row = { id: "ignav-1", source: "bookable", provider: "ignav", priceUsd: 210, departureDate: "2027-01-03", layovers: [{ airport: "COR", minutes: 55 }], stops: 1 };
+    const t = sanitizeThread({
+      entries: [
+        { id: "pl", at: AT, type: "plan", runId: "r", status: "running", spentUsd: 0.01, capUsd: 0.5, steps: [{ id: "s", tool: "search_flights", label: "Buscar", status: "running", estimateUsd: 0.06, costUsd: 0 }] },
+        { id: "op", at: AT, type: "options", runId: "r", rankings: [{ key: "cheapest", title: "Más barato", rows: [row, { id: 3 }] }], discarded: ["x"] },
+        { id: "q", at: AT, type: "ask", question: "¿Ida y vuelta?", options: ["Solo ida", "Ida y vuelta"], status: "pending" },
+        { id: "tp", at: AT, type: "tip", kind: "savings", text: "Ahorro", itineraryId: "ignav-2" },
+        { id: "dq", at: AT, type: "proposal", title: "Borrador", status: "pending", action: { kind: "draft_quote", options: [{ tier: "economica", label: "Económica", itineraryId: "ignav-1", netUsd: 180, markupPercent: 15, sellUsd: 207, marginUsd: 27 }, { tier: "vip" }] } },
+        { id: "m", at: AT, type: "message", role: "assistant", text: "Hola", why: { criteria: [{ label: "sin escalas", met: ["a"], failed: [] }], prices: [], assumptions: ["1 adulto"] } },
+      ],
+    });
+    const [plan, options, ask, tip, draft, msg] = t!.entries;
+    expect(plan).toMatchObject({ type: "plan", status: "stopped", steps: [{ status: "done" }] });
+    expect(options).toMatchObject({ type: "options", discarded: ["x"], rankings: [{ key: "cheapest", rows: [{ id: "ignav-1", layovers: [{ airport: "COR", minutes: 55, leg: "outbound" }] }] }] });
+    expect(ask).toMatchObject({ type: "ask", status: "expired" });
+    expect(tip).toMatchObject({ type: "tip", kind: "savings", done: false });
+    expect(draft).toMatchObject({ status: "dismissed", action: { kind: "draft_quote", options: [{ tier: "economica", sellUsd: 207 }] } });
+    expect(msg).toMatchObject({ why: { criteria: [{ strength: "constraint" }], assumptions: ["1 adulto"] } });
+  });
+
+  it("UPSERT reemplaza en el lugar; descartar una tarjeta y contestar una pregunta", () => {
+    let t = threadReducer(EMPTY_THREAD, { type: "UPSERT", entry: { id: "pl", at: AT, type: "plan", runId: "r", steps: [], spentUsd: 0, capUsd: 0.5, status: "running" } });
+    t = threadReducer(t, { type: "UPSERT", entry: { id: "pl", at: AT, type: "plan", runId: "r", steps: [], spentUsd: 0.02, capUsd: 0.5, status: "done" } });
+    expect(t.entries).toHaveLength(1);
+    expect(t.entries[0]).toMatchObject({ status: "done", spentUsd: 0.02 });
+    t = threadReducer(t, { type: "ADD", entry: { id: "q", at: AT, type: "ask", question: "¿?", options: ["a", "b"], status: "pending" } });
+    t = threadReducer(t, { type: "ANSWER_ASK", id: "q", answer: "b" });
+    t = threadReducer(t, { type: "ANSWER_ASK", id: "q", answer: "a" });
+    expect(t.entries[1]).toMatchObject({ status: "answered", answer: "b" });
+    t = threadReducer(t, { type: "ADD", entry: { id: "op", at: AT, type: "options", runId: "r", rankings: [], discarded: [] } });
+    t = threadReducer(t, { type: "DISCARD_OPTION", id: "op", itineraryId: "ignav-1" });
+    t = threadReducer(t, { type: "DISCARD_OPTION", id: "op", itineraryId: "ignav-1" });
+    expect(t.entries[2]).toMatchObject({ discarded: ["ignav-1"] });
+  });
 });

@@ -32,7 +32,28 @@ import { zodToJsonSchema } from "./jsonSchema";
 import type { ChatMessage, ChatModel, ToolCall, ToolSpec } from "./model";
 import { SYSTEM_PROMPT, serializeState, summarizeHistory, type HistoryMessage } from "./prompt";
 import { AllowedNumbers, checkNumbers } from "./guard";
-import { ASK_USER, SET_MARKUP, agentOnlySpecs, askUserInput, setMarkupInput } from "./agentTools";
+import {
+  ASK_USER,
+  DRAFT_QUOTE,
+  GET_QUOTE,
+  SET_MARKUP,
+  agentOnlySpecs,
+  askUserInput,
+  draftQuoteInput,
+  setMarkupInput,
+} from "./agentTools";
+import type { QuoteItem, QuoteOption } from "@/lib/quote/v2/types";
+import { optionTotals, sellUsd } from "@/lib/quote/v2/selectors";
+import { draftOption, draftableRows, type DraftOption } from "../draft";
+import {
+  DEFAULT_SAVINGS_THRESHOLD_USD,
+  buildWhy,
+  nearbySaving,
+  rankingsFromCalls,
+  type Ranking,
+  type WhyInfo,
+} from "../presentation";
+import { initiativesOf, findSearch } from "../state";
 
 export const DEFAULT_MAX_ITERATIONS = 6;
 export const DEFAULT_TURN_TIMEOUT_MS = 90_000;
@@ -55,6 +76,29 @@ export interface AgentTurnInput {
   approvedPlan?: PlannedCall[];
   /** "Hoy" YYYY-MM-DD. */
   today: string;
+  /** Las opciones de la cotización (para get_quote y para no duplicar el borrador). */
+  quote?: QuoteOptionInput[];
+  /** Ahorro mínimo que vale la pena avisar (US$, iniciativa de ahorro cercano). */
+  savingsThresholdUsd?: number;
+}
+
+/** Lo que la cotización le pasa al agente de cada opción (sin los snapshots crudos). */
+export type QuoteOptionInput = Pick<QuoteOption, "id" | "label" | "markupPercent" | "rounding"> & {
+  items: Pick<QuoteItem, "id" | "kind" | "title" | "netUsd" | "markupPercent" | "pricedPax" | "status" | "source">[];
+};
+
+/** Una iniciativa del copiloto (T4.7), calculada sin IA y sin gasto. */
+export interface Initiative {
+  kind: "savings" | "alternatives";
+  text: string;
+  itineraryId?: string;
+}
+
+/** El pedido vacío que se completa con lo que el agente buscó (la ficha queda al día). */
+export interface TripFill {
+  patch: Partial<QuoteIntent>;
+  assumptions: { field: string; text: string }[];
+  diff: string[];
 }
 
 export type AgentEvent =
@@ -63,7 +107,10 @@ export type AgentEvent =
   | { type: "tool_end"; id: string; tool: string; ok: boolean; costUsd: number; ms: number; error?: string }
   | { type: "text"; delta: string }
   | { type: "pending"; change: PendingChange }
-  | { type: "ask"; question: string; options: string[] };
+  | { type: "ask"; question: string; options: string[] }
+  /** Tarjetas de opciones (T4.3): los rankings que el agente consultó, con fuente. */
+  | { type: "options"; rankings: Ranking[] }
+  | { type: "initiative"; initiative: Initiative };
 
 export interface PendingChange {
   title: string;
@@ -103,6 +150,11 @@ export interface AgentTurnResult {
   toolCallErrors: number;
   /** Por qué terminó el loop. */
   stoppedBy: "answer" | "ask" | "budget" | "max_iterations" | "timeout" | "llm_error";
+  /** Fase 4: tarjetas, "ver por qué", iniciativas y la ficha completada. */
+  rankings: Ranking[];
+  why: WhyInfo | null;
+  initiatives: Initiative[];
+  tripFill: TripFill | null;
 }
 
 export class AgentAbortedError extends Error {
@@ -192,6 +244,12 @@ export function describeOutcome(c: AgentTurnResult["toolCalls"][number]): string
     }
     case "update_search":
       return `Te dejé para confirmar: ${((o.diff as string[]) ?? []).join(" · ") || "sin cambios"}.`;
+    case "draft_quote_option":
+      return `Borrador ${o.label}: ${o.itineraryId} · neto ${usd(Number(o.netUsd))} + markup ${o.markupPercent}% = venta ${usd(Number(o.sellUsd))} (pendiente).`;
+    case "get_quote": {
+      const opts = (o.options as { index: number; label: string; totals: { netUsd: number; totalUsd: number; marginUsd: number } }[] | undefined) ?? [];
+      return opts.map((x) => `Opción ${x.index} (${x.label}): neto ${usd(x.totals.netUsd)}, venta ${usd(x.totals.totalUsd)}, ganancia ${usd(x.totals.marginUsd)}.`).join("\n");
+    }
     case "get_state":
       return "";
     default:
@@ -225,6 +283,78 @@ function blockedText(estimateUsd: number, capUsd: number, spentUsd: number, n: n
     `${spentUsd > EPS ? ` (ya van ${usdCents(spentUsd)} en este pedido)` : ""} y el tope por pedido es ${usdCents(capUsd)}. ` +
     "No lo corrí: te lo dejo para confirmar."
   );
+}
+
+// ---------------------------------------------------------------- cotización y ficha
+
+/** get_quote: cada opción con sus totales, con las funciones de la cotización (deterministas). */
+export function quoteView(quote: QuoteOptionInput[] = []) {
+  return {
+    options: quote.map((raw, i) => {
+      const o = raw as unknown as QuoteOption;
+      const t = optionTotals(o);
+      return {
+        index: i + 1,
+        label: o.label,
+        markupPercent: o.markupPercent,
+        items: o.items.map((it) => ({
+          kind: it.kind,
+          title: it.title,
+          netUsd: it.netUsd,
+          markupPercent: typeof it.markupPercent === "number" ? it.markupPercent : o.markupPercent,
+          sellUsd: sellUsd(it as QuoteItem, o),
+          status: it.status,
+        })),
+        totals: { netUsd: t.netUsd, sellUsd: t.sellUsd, roundingUsd: t.roundingUsd, totalUsd: t.totalUsd, marginUsd: t.marginUsd, marginPct: t.marginPct, perPaxUsd: t.perPaxUsd },
+      };
+    }),
+    note: "Ganancia = total al cliente − neto (incluye el redondeo). Calculado por el sistema.",
+  };
+}
+
+const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/**
+ * Si el pedido estaba vacío y el agente buscó, la ficha se completa con esa búsqueda
+ * (determinista: no depende de que el modelo se acuerde de update_search). Lo que no
+ * vino en la búsqueda y se asumió (pasajeros) queda marcado como supuesto.
+ */
+export function tripFillFrom(trip: QuoteIntent, calls: AgentTurnResult["toolCalls"]): TripFill | null {
+  if (trip.route?.destinations?.length) return null;
+  const c = calls.find((x) => x.ok && (x.name === "search_flights" || x.name === "explore_dates"));
+  if (!c) return null;
+  const a = (c.args ?? {}) as Record<string, unknown>;
+  const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? [v] : []);
+  const origins = strs(c.name === "search_flights" ? a.origins : a.origin).map((s) => s.toUpperCase());
+  const destinations = strs(c.name === "search_flights" ? a.destinations : a.destination).map((s) => s.toUpperCase());
+  if (!origins.length || !destinations.length) return null;
+  const patch: Partial<QuoteIntent> = { route: { origins, destinations } };
+  const dates = strs(a.departureDates).sort();
+  const start = dates[0] ?? (typeof a.departureDate === "string" ? a.departureDate : typeof a.startDate === "string" ? a.startDate : undefined);
+  if (start) {
+    const windowDays = dates.length > 1 ? dates.length : typeof a.windowDays === "number" ? a.windowDays : 1;
+    patch.dateWindow = { start, windowDays };
+  }
+  if (typeof a.nightsMin === "number") patch.nightsRange = { min: a.nightsMin, max: typeof a.nightsMax === "number" ? a.nightsMax : a.nightsMin };
+  const assumptions: TripFill["assumptions"] = [];
+  const adults = typeof a.adults === "number" ? a.adults : undefined;
+  if (!trip.passengers) {
+    patch.passengers = {
+      adults: adults ?? 1,
+      children: typeof a.children === "number" ? a.children : 0,
+      infantsInSeat: typeof a.infantsInSeat === "number" ? a.infantsInSeat : 0,
+      infantsOnLap: typeof a.infantsOnLap === "number" ? a.infantsOnLap : 0,
+    };
+    if (adults === undefined || adults === 1) assumptions.push({ field: "pax", text: `${patch.passengers.adults} ${patch.passengers.adults === 1 ? "adulto" : "adultos"} (no lo dijiste)` });
+  }
+  if (!a.returnDate && !patch.nightsRange && c.name === "search_flights") assumptions.push({ field: "nights", text: "Solo ida" });
+  const diff = [
+    `Ruta: ${origins.join(", ")} → ${destinations.join(", ")}`,
+    ...(patch.dateWindow ? [`Salida: ${patch.dateWindow.windowDays > 1 ? `${dm(patch.dateWindow.start)} a ${dm(dates[dates.length - 1] ?? patch.dateWindow.start)}` : dm(patch.dateWindow.start)}`] : []),
+    ...(patch.nightsRange ? [`Noches: ${patch.nightsRange.min}–${patch.nightsRange.max}`] : []),
+    ...(patch.passengers ? [`Pasajeros: ${patch.passengers.adults} ${patch.passengers.adults === 1 ? "adulto" : "adultos"}`] : []),
+  ];
+  return { patch, assumptions, diff };
 }
 
 // ---------------------------------------------------------------- loop
@@ -262,6 +392,11 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   const toolLog: AgentTurnAccounting["tools"] = [];
   let ask: AgentTurnResult["ask"] = null;
   let blockedPlan: AgentTurnResult["blockedPlan"] = null;
+  /** Alternativas del borrador armadas en este turno (un solo cambio pendiente al final). */
+  const drafts: DraftOption[] = [];
+  const pax = input.trip.passengers;
+  const payingPax = pax ? Math.max(1, pax.adults + pax.children + pax.infantsInSeat) : 1;
+  const optionMarkup = input.markupPercent ?? input.quote?.[0]?.markupPercent ?? 0;
   const approvedUsd = (input.approvedPlan ?? []).reduce((a, c) => a + c.estimateUsd, 0);
   const capUsd = Math.max(0, input.budgetUsd) + approvedUsd;
 
@@ -308,12 +443,12 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     clearTimeout(timer);
     deps.signal?.removeEventListener("abort", onAbort);
     // Lo que se mostró queda registrado: "la segunda opción anterior" se resuelve por id.
+    const cited = rowsOf(state)
+      .map((r) => r.id)
+      .filter((id) => text.includes(id))
+      .sort((a, b) => text.indexOf(a) - text.indexOf(b))
+      .slice(0, 10);
     if (source === "ai") {
-      const cited = rowsOf(state)
-        .map((r) => r.id)
-        .filter((id) => text.includes(id))
-        .sort((a, b) => text.indexOf(a) - text.indexOf(b))
-        .slice(0, 10);
       if (cited.length) {
         state = searchStateReducer(state, {
           type: "ADD_DECISION",
@@ -321,8 +456,55 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         });
       }
     }
+    // --- Fase 4: lo que el hilo muestra además del texto (determinista, sin IA ni gasto).
+    // El borrador: las alternativas del turno en UN cambio pendiente.
+    if (drafts.length) {
+      const change: PendingChange = {
+        title: drafts.length === 1 ? `Borrador: opción ${drafts[0].label}` : `Borrador: ${drafts.length} alternativas para el cliente`,
+        detail: drafts.map((d) => `${d.label}: ${d.itineraryId}`).join(" · "),
+        action: { kind: "draft_quote", options: drafts },
+      };
+      pending.push(change);
+      emit({ type: "pending", change });
+    }
+    const rankings = stoppedBy === "ask" || stoppedBy === "budget" ? [] : rankingsFromCalls(toolCalls, state);
+    if (rankings.length) emit({ type: "options", rankings });
+    const tripFill = tripFillFrom(input.trip, toolCalls);
+    const pendingAssumptions = pending.flatMap((p) => (p.action.kind === "apply_intent" ? (p.action.assumptions ?? []) : []));
+    const why = buildWhy(
+      state,
+      cited.length ? cited : rankings.map((r) => r.rows[0]?.id).filter((id): id is string => !!id),
+      [...pendingAssumptions, ...(tripFill?.assumptions.map((x) => x.text) ?? [])],
+      payingPax,
+    );
+    const initiatives: Initiative[] = [];
+    const searched = toolCalls.some((c) => c.ok && (c.name === "search_flights" || c.name === "explore_dates" || c.name === "run_research"));
+    // Ahorro cercano: sobre la primera opción que se mostró, una vez por búsqueda.
+    const anchor = rankings[0]?.rows[0]?.id ?? cited[0];
+    if (anchor) {
+      const s = nearbySaving(state, anchor, input.savingsThresholdUsd ?? DEFAULT_SAVINGS_THRESHOLD_USD);
+      const search = s ? findSearch(state, s.searchId) : undefined;
+      if (s && search && !initiativesOf(search).includes("savings")) {
+        state = searchStateReducer(state, { type: "MARK_INITIATIVE", searchId: s.searchId, key: "savings" });
+        initiatives.push({
+          kind: "savings",
+          itineraryId: s.id,
+          text: `Ahorro cercano: ${s.reason} sale ${usd(s.deltaUsd)} menos que ${s.anchorId} (${s.id}, misma fuente y no más escalas).`,
+        });
+      }
+    }
+    // Al terminar una búsqueda: proponer las 3 alternativas (gratis, con lo cargado).
+    if (searched && !drafts.length && !(input.quote ?? []).some((o) => o.items.some((i) => i.kind === "flight")) && draftableRows(state).length >= 2) {
+      initiatives.push({ kind: "alternatives", text: "¿Te armo el borrador con 3 alternativas (Económica, Equilibrada, Cómoda) con lo que ya encontré? Es gratis." });
+    }
+    for (const i of initiatives) emit({ type: "initiative", initiative: i });
+
     for (const chunk of text.match(/[\s\S]{1,48}(\s|$)/g) ?? [text]) emit({ type: "text", delta: chunk });
     return {
+      rankings,
+      why,
+      initiatives,
+      tripFill,
       text,
       source,
       state,
@@ -363,6 +545,42 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       toolCalls.push({ name: call.name, args, ok: true, output });
       allowed.addValue(output);
       return JSON.stringify({ ok: true, output });
+    }
+
+    if (call.name === DRAFT_QUOTE || call.name === GET_QUOTE) {
+      emit({ type: "tool_start", id: call.id, tool: call.name, args, estimateUsd: 0 });
+      const fail = (code: string, message: string) => {
+        if (code === "invalid_args") toolCallErrors++;
+        toolCalls.push({ name: call.name, args, ok: false, error: message });
+        toolLog.push({ name: call.name, ok: false, costUsd: 0, ms: 0, error: code });
+        emit({ type: "tool_end", id: call.id, tool: call.name, ok: false, costUsd: 0, ms: 0, error: message });
+        allowed.addValue(message);
+        return JSON.stringify({ ok: false, error: { code, message } });
+      };
+      let output: unknown;
+      if (call.name === GET_QUOTE) {
+        output = quoteView(input.quote);
+      } else {
+        const parsed = draftQuoteInput.safeParse(args);
+        if (!parsed.success) return fail("invalid_args", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+        // Sin itineraryId, cada nivel elige el suyo sin repetir (pickTiers).
+        const r = draftOption(state, parsed.data.tier, {
+          itineraryId: parsed.data.itineraryId,
+          pax,
+          optionMarkup,
+          markupPercent: parsed.data.markupPercent,
+        });
+        if (!r.ok) return fail(r.error.code, r.error.message);
+        const prev = drafts.findIndex((d) => d.tier === r.option.tier);
+        if (prev >= 0) drafts.splice(prev, 1, r.option);
+        else drafts.push(r.option);
+        output = { pending: true, ...r.option, note: "Queda en el borrador pendiente: la vendedora lo confirma. Nunca se reserva." };
+      }
+      toolCalls.push({ name: call.name, args, ok: true, output });
+      toolLog.push({ name: call.name, ok: true, costUsd: 0, ms: 0 });
+      emit({ type: "tool_end", id: call.id, tool: call.name, ok: true, costUsd: 0, ms: 0 });
+      allowed.addValue(output);
+      return clip(JSON.stringify({ ok: true, output }));
     }
 
     const tool = getTool(call.name);

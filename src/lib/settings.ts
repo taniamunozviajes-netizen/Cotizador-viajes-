@@ -40,6 +40,10 @@ export interface RuntimeSettings {
   scoringPremiumUplift?: number;
   /** Tope de gasto del copiloto por pedido (US$, IA + proveedores). 0 = preguntar siempre. */
   copilotBudgetUsd?: number;
+  /** Ahorro mínimo (US$) para que el copiloto avise de una alternativa cercana. */
+  copilotSavingsUsd?: number;
+  /** Horas tras las que un precio se re-verifica antes de cerrar la cotización. */
+  copilotPriceTtlHours?: number;
 }
 
 const FILE = dataPath(".runtime-settings.json");
@@ -82,6 +86,8 @@ const KEYS: (keyof RuntimeSettings)[] = [
   "scoringWeights",
   "scoringPremiumUplift",
   "copilotBudgetUsd",
+  "copilotSavingsUsd",
+  "copilotPriceTtlHours",
 ];
 
 /** Mergea un patch sobre el override actual, lo persiste y devuelve el resultado. */
