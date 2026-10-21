@@ -80,3 +80,26 @@ npx vite-node --config vitest.config.ts scripts/eval-models.ts -- --models anthr
 ```
 
 El script lee `OPENROUTER_API_KEY` del entorno o de `.env.local` (nunca la imprime) y corta solo al llegar a `--max-usd`.
+
+## Ajustes de los pendientes (2026-10-20)
+
+Rama `claude/copiloto-ajustes-eval-eeada3`, un commit por ajuste:
+
+1. **Lo último mostrado** (`2a944af`). Cada turno deja en el estado (`shown`, tope 12) lo que la vendedora vio: los ids citados en el texto, las filas de las tarjetas y las del borrador. Cada ítem guarda id, etiqueta corta, total, por persona, pax, fuente y búsqueda de origen. Viaja al modelo como `lastShown` con el precio **vigente**: si una re-verificación cambió el precio, va el nuevo con `verified: "changed"`. La guarda no lo suma a los números permitidos en general. Un monto de ahí vale solo si la misma oración cita su id (o su etiqueta) y es su precio vigente, total o por persona.
+2. **Total vs por persona** (`12d74e8`). Todas las tools que devuelven precios devuelven `totalUsd` + `perPersonUsd` + `pax`, nunca un `priceUsd` suelto. Los pax salen de la búsqueda de cada fila. El estado serializado también los trae (`minTotalUsd` / `minPerPersonUsd`). La guarda ya no divide por pasajeros: acepta los dos montos porque vienen explícitos, y permite diferencias solo entre montos del mismo tipo. Las tarjetas, la comparación, el "por qué" y el borrador muestran el total y, con 2 o más pasajeros, el por persona. El banco suma a todos los escenarios el check "nunca llamar 'por persona' a un total de grupo".
+3. **Ficha determinista** (`ed3ee5b`). Si el modelo busca con parámetros que no están en la ficha (pedido vacío, otra ruta, fechas fuera de la ventana, noches fuera del rango u otros pasajeros), el orquestador arma el patch y el diff, emite `trip_fill` y la UI lo aplica. Lo que la vendedora no dijo (pax por defecto, solo ida, una ruta o una salida que no nombró) queda como supuesto. Buscar dentro de lo cargado no cambia nada. Lo que ya propone un `update_search` pendiente del mismo turno tampoco se pisa.
+
+Banco con el modelo grabado: 1267 tests en verde (antes 1257) y `tsc --noEmit` limpio.
+
+### Corrida corta con `anthropic/claude-haiku-5.5` (casos 15, 4, 1, 19)
+
+Proveedores falsos (0 búsquedas pagas). Gasto en IA: US$ 0,0622 la corrida más US$ 0,0065 al repetir el caso 19 con el check corregido. Total: **US$ 0,0687** (tope US$ 0,15).
+
+| Caso | Resultado | Guarda | Qué mostró |
+|---|---|---|---|
+| #15 25 turnos con cambios | **falla**: repreguntó 1 vez | **0 intervenciones** (24 ok + 1 pregunta) | Era el caso de la regresión: ya no hay precios de turnos anteriores frenados. La falla es otra: en "¿Falta algo para buscar?" preguntó si el viaje es ida y vuelta. Además, en casi todos los turnos repite que "con el tope de US$ 0,5 cada búsqueda va a necesitar aprobación", y eso no es cierto. |
+| #4 Tope por persona | ok | ok | Rotula bien los dos montos: "US$ 1.050 por persona (US$ 2.100 en total)", con 2 adultos. |
+| #1 Parámetros exactos | ok | 1 reintento | La API falsa devuelve solo ida aunque se pida vuelta, así que buscó la vuelta aparte y **sumó** ida + vuelta (223 y 351). La guarda no deja pasar sumas, y eso no tiene que ver con los 3 ajustes. Lo correcto sería `compare_structures`, que devuelve la suma calculada. |
+| #19 Un mes entero | ok (al repetirlo) | ok | En la primera corrida falló el check de la Fase 4, que miraba solo `tripFill`. El modelo había propuesto `update_search` con la ruta, y el ajuste 3 a propósito no pisa eso. Ahora el check mira la ficha final (pendientes confirmados + sincronización). |
+
+Pendientes nuevos: (a) sumas de tramos (ida + vuelta comprados aparte) como monto permitido solo si salen de `compare_structures`; (b) el prompt debería decir que un tope de US$ 0,50 alcanza para varias búsquedas, para que el modelo no lo repita en cada turno ni repregunte.

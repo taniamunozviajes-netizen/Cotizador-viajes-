@@ -614,7 +614,8 @@ const c19: AgentScenario = {
     const rankings = o.turns.at(-1)?.rankings ?? [];
     has(["shortestLayover", "cheapest"].every((k) => rankings.some((r) => r.key === k && r.rows.length > 0)), "no muestra las tarjetas de los dos rankings", out);
     has(rankings.every((r) => r.rows.every((x) => x.departureDate && x.source)), "una tarjeta no tiene fecha o fuente", out);
-    has(o.turns.at(-1)?.tripFill?.patch.route?.origins?.[0] === "TUC", "la ficha no se completó con la búsqueda", out);
+    // La ficha final (sincronizada sola o con el update_search que propuso el modelo) tiene lo buscado.
+    has(o.trip.route?.origins?.[0] === "TUC", `la ficha no se completó con la búsqueda (${JSON.stringify(o.trip.route)})`, out);
     return out;
   },
   script: [
