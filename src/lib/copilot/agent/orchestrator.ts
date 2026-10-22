@@ -59,7 +59,7 @@ import { explicitUsd, payingPax } from "../pricing";
 import { refreshShown, shownItemsFor } from "../shown";
 import { criterionLabel, stepLabel } from "../presentation";
 import { recommendedPicks } from "../workspaceView";
-import { stepParams, stepResults, tripLines, type ActivityStep, type TurnActivity } from "../activity";
+import { sourceLabel, stepParams, stepResults, tripLines, type ActivityStep, type TurnActivity } from "../activity";
 
 export const DEFAULT_MAX_ITERATIONS = 6;
 /**
@@ -74,7 +74,8 @@ export const DEFAULT_TURN_TIMEOUT_MS = 120_000;
  */
 export const TOOL_SOFT_TIMEOUT_MS: Record<string, number> = {
   search_flights: 35_000,
-  price_calendar: 30_000,
+  // Google responde en ~1 s; el calendario de ITA tarda ~50 s igual: no vale esperarlo.
+  price_calendar: 20_000,
   explore_dates: 40_000,
   confirm_bookable: 30_000,
   run_research: 60_000,
@@ -86,6 +87,20 @@ export const TOOL_HARD_GRACE_MS = 10_000;
 export const ANSWER_RESERVE_MS = 20_000;
 /** Lo que sigue en segundo plano después de la respuesta, como mucho. */
 export const BACKGROUND_MAX_MS = 150_000;
+/**
+ * Tools de proveedores que, pedidas en el mismo paso, corren EN PARALELO (dos
+ * calendarios, búsquedas de dos rutas): solo agregan búsquedas al estado, que se unen.
+ */
+export const PARALLEL_SAFE_TOOLS = new Set(["search_flights", "price_calendar", "explore_dates", "confirm_bookable", "verify_price", "compare_markets", "price_context"]);
+
+/** Une al estado actual las búsquedas que agregó una tool que corrió en paralelo con otras. */
+function mergeSearches(current: QuoteSearchState, before: QuoteSearchState, after: QuoteSearchState): QuoteSearchState {
+  if (current === before) return after;
+  const known = new Set(before.searches.map((s) => s.id));
+  let out = current;
+  for (const s of after.searches) if (!known.has(s.id)) out = searchStateReducer(out, { type: "ADD_SEARCH", search: s });
+  return out;
+}
 /** Tope de caracteres de un resultado de tool que vuelve al modelo. */
 export const MAX_TOOL_RESULT_CHARS = 14_000;
 const EPS = 1e-6;
@@ -736,7 +751,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       picks: picks.map((p) => ({ label: p.label, id: p.row.id, source: p.row.source, provider: p.row.provider, totalUsd: p.row.priceUsd })),
       reasons: [
         ...(why?.criteria ?? []).map((c) => `${c.label}: ${c.met.length ? `cumplen ${c.met.join(", ")}` : "ninguna cumple"}${c.failed.length ? `; no cumplen ${c.failed.join(", ")}` : ""}`),
-        ...(why?.prices ?? []).map((x) => `${x.id}: ${typeof x.priceUsd === "number" ? `US$ ${Math.round(x.priceUsd).toLocaleString("es-AR")}` : "s/precio"} ${x.source === "bookable" ? "reservable" : "referencia"} (${x.provider})`),
+        ...(why?.prices ?? []).map((x) => `${x.id}: ${typeof x.priceUsd === "number" ? `US$ ${Math.round(x.priceUsd).toLocaleString("es-AR")}` : "s/precio"} ${x.source === "bookable" ? "reservable" : "referencia"} (${sourceLabel(x.provider)})`),
       ],
     };
     act.answer = { source, stoppedBy, guard, excerpt: text.slice(0, 400) };
@@ -887,7 +902,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       ...results,
       ...(outcome.ok ? (outcome.warnings.length ? { notes: outcome.warnings.slice(0, 8) } : {}) : { error: outcome.error.message }),
     });
-    state = outcome.state;
+    state = mergeSearches(state, ctx.state, outcome.state);
     providerUsd += outcome.spentUsd;
     if (!outcome.ok && (outcome.error.code === "unknown_tool" || outcome.error.code === "invalid_args")) toolCallErrors++;
     emit({
@@ -1020,20 +1035,31 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         }
 
         messages.push({ role: "assistant", content: res.content, tool_calls: res.toolCalls });
-        for (const p of parsed) {
-          let content: string;
+        const runOne = async (p: (typeof parsed)[number]): Promise<string> => {
           if (!p.args.ok) {
             toolCallErrors++;
             toolCalls.push({ name: p.call.name, args: p.call.arguments, ok: false, error: "invalid_json" });
-            content = JSON.stringify({ ok: false, error: { code: "invalid_args", message: "Los argumentos no son JSON válido." } });
-          } else if (p.call.name === ASK_USER) {
-            content = JSON.stringify({ ok: false, error: { code: "invalid_args", message: "ask_user necesita question y 2 a 4 options." } });
-          } else {
-            content = await execute(p.call, p.args.value);
+            return JSON.stringify({ ok: false, error: { code: "invalid_args", message: "Los argumentos no son JSON válido." } });
           }
-          messages.push({ role: "tool", tool_call_id: p.call.id, name: p.call.name, content });
+          if (p.call.name === ASK_USER) {
+            return JSON.stringify({ ok: false, error: { code: "invalid_args", message: "ask_user necesita question y 2 a 4 options." } });
+          }
+          return execute(p.call, p.args.value);
+        };
+        // Varias búsquedas independientes del mismo paso (dos calendarios, dos rutas) corren
+        // juntas: el paso tarda lo que la más lenta, no la suma. Lo demás, en orden.
+        if (parsed.length > 1 && parsed.every((p) => p.args.ok && PARALLEL_SAFE_TOOLS.has(p.call.name))) {
+          const contents = await Promise.all(parsed.map(runOne));
+          parsed.forEach((p, i) => messages.push({ role: "tool", tool_call_id: p.call.id, name: p.call.name, content: contents[i] }));
           checkAbort();
           if (timedOut) return finish(fallbackText({ toolCalls, stoppedBy: "timeout" }), "fallback", "timeout");
+        } else {
+          for (const p of parsed) {
+            const content = await runOne(p);
+            messages.push({ role: "tool", tool_call_id: p.call.id, name: p.call.name, content });
+            checkAbort();
+            if (timedOut) return finish(fallbackText({ toolCalls, stoppedBy: "timeout" }), "fallback", "timeout");
+          }
         }
         if (iterations >= maxIterations) return finish(fallbackText({ toolCalls, stoppedBy: "max_iterations" }), "fallback", "max_iterations");
         continue;

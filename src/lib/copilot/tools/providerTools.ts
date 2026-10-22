@@ -584,7 +584,7 @@ function mergeSourceCalendars(parts: Array<{ id: string; cal: CalendarLike }>, s
     parts.map((p) => ({
       id: p.id,
       cal: {
-        days: (p.cal.days ?? []).map((d, offset) => ({ ...d, offset, result: null, empty: d.price === null })),
+        days: (p.cal.days ?? []).map((d, offset) => ({ ...d, offset, result: (d as { result?: FlightResult | null }).result ?? null, empty: d.price === null })),
         cheapestDate: p.cal.cheapestDate ?? null,
         cheapestPrice: p.cal.cheapestPrice ?? null,
         currency: "USD",
@@ -701,7 +701,10 @@ export const priceCalendar = defineTool({
         pax: groupPax,
         days,
         daysWithPrice: summary.daysWithPrice,
-        sources: attempts.map((x) => ({ id: x.id, status: x.status })),
+        sources: attempts.map((x) => {
+          const days = (parts.find((p) => p.id === x.id)?.cal.days ?? []).filter((d) => d.price !== null);
+          return { id: x.id, status: x.status, daysWithPrice: days.length, cheapestTotalUsd: days.length ? Math.min(...days.map((d) => d.price as number)) : null };
+        }),
         bestDates: best,
         note: "Precios de REFERENCIA estimados (ITA/Google), total del grupo y por persona. Para el detalle buscá search_flights en las mejores fechas; para vender, confirm_bookable.",
       },

@@ -59,7 +59,7 @@ function Step({ s }: { s: ActivityStep }) {
             {sources.map(([id, v]) => (
               <tr key={id}>
                 <th scope="row">{sourceLabel(id)}</th>
-                <td>{v.count || "—"}</td>
+                <td>{v.count ? `${v.count}${v.note ? " días" : ""}` : "—"}</td>
                 <td>{usd(v.minTotalUsd)}</td>
                 <td>{v.status ?? "ok"}</td>
               </tr>
@@ -83,18 +83,18 @@ function Step({ s }: { s: ActivityStep }) {
   );
 }
 
-/** Un pedido entero, para la pestaña Actividad IA. */
-export function ActivityRun({ run, open }: { run: TurnActivity; open?: boolean }) {
+/** Un pedido entero, para la pestaña Actividad IA. `focus`: abrirlo y llevarlo a la vista. */
+export function ActivityRun({ run, defaultOpen, focus }: { run: TurnActivity; defaultOpen?: boolean; focus?: boolean }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (open && ref.current) {
+    if (focus && ref.current) {
       ref.current.open = true;
       ref.current.scrollIntoView({ block: "start", behavior: "smooth" });
     }
-  }, [open]);
+  }, [focus]);
   const u = run.understood;
   return (
-    <details className="act-run" data-status={run.status} open={open || run.status === "running" || undefined} ref={ref}>
+    <details className="act-run" data-status={run.status} open={defaultOpen || undefined} ref={ref}>
       <summary className="act-run-head">
         <span className="act-run-time">{stampLabel(run.at)}</span>
         <span className="act-run-request">«{run.request}»</span>
@@ -178,8 +178,9 @@ export default function AgentActivity({ runs, focusId }: { runs: TurnActivity[];
   }
   return (
     <div className="act-list">
-      {[...runs].reverse().map((r) => (
-        <ActivityRun key={r.id} run={r} open={r.id === focusId} />
+      {/* El más reciente (o el que se pidió ver) abierto; los demás, plegados. */}
+      {[...runs].reverse().map((r, i) => (
+        <ActivityRun key={r.id} run={r} defaultOpen={i === 0 || r.id === focusId} focus={r.id === focusId} />
       ))}
     </div>
   );

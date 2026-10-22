@@ -41,7 +41,7 @@ function daysInMonth(year: number, month: number): number {
 interface Props {
   calendar: FlightCalendarResult;
   selectedDate?: string;
-  onPick: (date: string, flight: FlightResult) => void;
+  onPick: (date: string, flight: FlightResult | null) => void;
   /** Días (0 = domingo) en que el cliente no puede salir: se rayan. */
   excludedDeparture?: number[];
 }
@@ -149,7 +149,9 @@ export default function FlightCalendar({ calendar, selectedDate, onPick, exclude
             const date = `${block.year}-${String(block.month).padStart(2, "0")}-${String(dnum).padStart(2, "0")}`;
             const day = byDate.get(date);
             const inRange = !!day;
-            const hasPrice = !!day && day.price !== null && !!day.result;
+            // Con precio aunque no traiga el vuelo (calendario de varias fuentes del copiloto):
+            // elegir el día igual busca esa fecha completa.
+            const hasPrice = !!day && day.price !== null;
 
             if (!inRange) {
               cells.push(
@@ -177,8 +179,14 @@ export default function FlightCalendar({ calendar, selectedDate, onPick, exclude
                 key={date}
                 type="button"
                 className={`cal-cell ${level(date, price)} ${isSelected ? "selected" : ""} ${isExcludedDate(date, excludedDeparture) ? "is-excluded" : ""}`}
-                onClick={() => day!.result && onPick(date, day!.result)}
-                title={`${dnum} ${MONTHS[block.month - 1]} · ${money(price, day!.currency ?? currency ?? "USD")}`}
+                onClick={() => onPick(date, day!.result)}
+                title={`${dnum} ${MONTHS[block.month - 1]} · ${money(price, day!.currency ?? currency ?? "USD")}${
+                  day!.references
+                    ? ` · ${Object.entries(day!.references)
+                        .map(([src, usd]) => `${src === "itamx" ? "ITA Matrix" : src === "gflights" ? "Google Flights" : src} ${money(usd, "USD")}`)
+                        .join(" · ")} (referencia)`
+                    : ""
+                }`}
               >
                 <span className="d">{dnum}</span>
                 <span className="p">{money(price, day!.currency ?? currency ?? "USD")}</span>

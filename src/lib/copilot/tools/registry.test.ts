@@ -431,7 +431,7 @@ describe("plazos: lo lento sigue en la pestaña", () => {
     const r = await runTool("price_calendar", { origin: "TUC", destination: "AEP", startDate: "2027-01-01", days: 7 }, ctx);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.output).toMatchObject({ sources: expect.arrayContaining([{ id: "itamx", status: "timeout" }]) });
+    expect(r.output).toMatchObject({ sources: expect.arrayContaining([expect.objectContaining({ id: "itamx", status: "timeout" })]) });
     await deferred[0];
     // Google primero (95); cuando llega ITA, la pestaña se actualiza con el más barato (80).
     expect(shown).toEqual([95, 80]);

@@ -254,7 +254,7 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
           </div>
         )}
         {c.agentView && (activeTab === "flights" || activeTab === "dates") && <AgentViewNote c={c} />}
-        {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
+        {c.searchInfo && activeTab !== "activity" && <p className="ws-info">{c.searchInfo}</p>}
         {c.resultsStale && (
           <div className="ws-stale" role="status">
             <b>Resultados desactualizados.</b> Son de antes del ajuste ({c.resultsStale}).{" "}

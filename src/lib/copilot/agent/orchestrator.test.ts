@@ -506,3 +506,27 @@ describe("robustez: una fuente lenta no tira el turno", () => {
     expect(r.background.pending).toBe(0);
   });
 });
+
+describe("búsquedas del mismo paso en paralelo", () => {
+  it("dos calendarios corren juntos (el paso tarda lo que el más lento) y las dos búsquedas quedan en el estado", async () => {
+    const api = fakeApi({ itaSlowMs: 300 });
+    const started = Date.now();
+    const r = await runAgentTurn(input(), {
+      model: scriptedModel([
+        {
+          tools: [
+            { name: "price_calendar", args: { origin: "TUC", destination: "AEP", startDate: "2027-01-01", days: 7 } },
+            { name: "price_calendar", args: { origin: "TUC", destination: "EZE", startDate: "2027-01-01", days: 7 } },
+          ],
+        },
+        { text: "Listo el calendario." },
+      ]),
+      api: api.api,
+    });
+    const ms = Date.now() - started;
+    expect(r.toolCalls.filter((c) => c.name === "price_calendar" && c.ok)).toHaveLength(2);
+    expect(r.state.searches.filter((s) => s.tool === "price_calendar")).toHaveLength(2);
+    // Cada calendario espera a ITA (300 ms); en serie serían ≥ 600 ms.
+    expect(ms).toBeLessThan(550);
+  });
+});

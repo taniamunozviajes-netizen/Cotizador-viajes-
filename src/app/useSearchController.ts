@@ -905,10 +905,11 @@ export function useSearchController() {
   // Al elegir un día del calendario: corremos una BÚSQUEDA COMPLETA de esa fecha
   // (Ignav reservable + referencia), para ver todas las opciones — no solo el
   // precio de referencia más barato que muestra la celda.
-  function pickCalendarDay(date: string, _flight: FlightResult) {
+  function pickCalendarDay(date: string, _flight: FlightResult | null) {
     const base = calendarFormRef.current;
     if (!base) {
       // Sin contexto del calendario: mostramos al menos el vuelo de la celda.
+      if (!_flight) return;
       selectFlight(_flight);
       setFlights([_flight]);
       return;

@@ -13,6 +13,8 @@ import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import { providerMetric } from "@/lib/flights/metrics";
 import { sidecarState } from "@/lib/flights/sidecarHealth";
 import { withRequest } from "@/lib/requestContext";
+import { gflightsConfig, ignavConfig, itamxConfig, liteApiConfig, liteApiFlightsConfig, searchApiConfig } from "@/lib/config";
+import { agentModelId } from "@/lib/copilot/agent/model";
 
 export const GET = withRequest("flights/providers", async () => {
   const enabled = enabledFlightProviders();
@@ -33,5 +35,16 @@ export const GET = withRequest("flights/providers", async () => {
       estimatedSpendUsd: cost == null ? null : Math.round(metrics.realCalls * cost * 1000) / 1000,
     };
   });
-  return NextResponse.json({ providers });
+  // Qué corre en modo de prueba (sin red ni gasto): para comprobarlo antes de probar
+  // en local. Solo banderas, ninguna clave.
+  const mocks = {
+    ignav: ignavConfig().useMock,
+    liteapi: liteApiConfig().useMock,
+    liteapiFlights: liteApiFlightsConfig().useMock,
+    searchapi: searchApiConfig().useMock,
+    itamx: itamxConfig().useMock,
+    gflights: gflightsConfig().useMock,
+    copilotModel: agentModelId(),
+  };
+  return NextResponse.json({ providers, mocks });
 });

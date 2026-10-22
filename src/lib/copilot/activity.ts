@@ -213,9 +213,10 @@ export function stepResults(tool: string, output: unknown): Pick<ActivityStep, "
     }
     case "price_calendar": {
       const bySource: ActivityStep["bySource"] = {};
-      for (const s of (o.sources ?? []) as { id: string; status: string }[]) bySource[s.id] = { count: 0, minTotalUsd: null, status: s.status };
-      const best = ((o.bestDates ?? []) as { date: string; totalUsd?: number; bySource?: Record<string, number> }[])[0];
-      for (const [k, v] of Object.entries(best?.bySource ?? {})) if (bySource[k]) bySource[k].minTotalUsd = v;
+      for (const s of (o.sources ?? []) as { id: string; status: string; daysWithPrice?: number; cheapestTotalUsd?: number | null }[]) {
+        bySource[s.id] = { count: s.daysWithPrice ?? 0, minTotalUsd: s.cheapestTotalUsd ?? null, status: s.status, note: "días con precio" };
+      }
+      const best = ((o.bestDates ?? []) as { date: string; totalUsd?: number }[])[0];
       return { summary: `${o.daysWithPrice ?? 0} de ${o.days ?? "?"} días con precio${best ? ` · más barato ${dm(best.date)} ${usdText(best.totalUsd)}` : ""}`, bySource };
     }
     case "explore_dates": {
