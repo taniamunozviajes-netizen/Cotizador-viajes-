@@ -39,8 +39,9 @@ export interface IntentToken {
 export function intentTokens(session: QuoteSessionV2): IntentToken[] {
   const i = session.intent;
   const out: IntentToken[] = [];
-  const from = i.route?.origins?.join("·") || "—";
-  const to = i.route?.destinations?.length ? i.route.destinations.join("·") : "¿destino?";
+  // Coma y no "·": en la barra el punto medio se perdía y se leía "AEPEZE".
+  const from = i.route?.origins?.join(", ") || "—";
+  const to = i.route?.destinations?.length ? i.route.destinations.join(", ") : "¿destino?";
   out.push({ field: "route", label: `${from} → ${to}` });
   out.push({
     field: "dates",
