@@ -13,6 +13,7 @@
  *   event: ask         → una pregunta con opciones
  *   event: options     → tarjetas: los rankings consultados, con fuente (Fase 4)
  *   event: initiative  → ahorro cercano / proponer las 3 alternativas (Fase 4)
+ *   event: activity    → el registro del pedido en vivo (pestaña Actividad IA)
  *   event: text        → el texto de la respuesta, en partes (ya pasó la guarda numérica)
  *   event: done        → estado nuevo + gasto + fuente de la respuesta
  *   event: error       → no se pudo correr el turno
@@ -115,6 +116,7 @@ export const POST = withRequest("copilot/turn", async (req, rc) => {
         },
         {
           model: isMockAgentModel() ? mockChatModel : openRouterChatModel(),
+          modelId: isMockAgentModel() ? "mock" : agentModelId(),
           api: inProcessApi,
           signal,
           emit: (e) => {
@@ -136,6 +138,7 @@ export const POST = withRequest("copilot/turn", async (req, rc) => {
         why: result.why,
         initiatives: result.initiatives,
         tripFill: result.tripFill,
+        activityId: result.activity.id,
         spent: result.spent,
         budgetUsd: cfg.budgetUsd,
         model: agentModelId(),

@@ -57,6 +57,9 @@ import {
 import { initiativesOf, findSearch } from "../state";
 import { explicitUsd, payingPax } from "../pricing";
 import { refreshShown, shownItemsFor } from "../shown";
+import { criterionLabel, stepLabel } from "../presentation";
+import { recommendedPicks } from "../workspaceView";
+import { stepParams, stepResults, tripLines, type ActivityStep, type TurnActivity } from "../activity";
 
 export const DEFAULT_MAX_ITERATIONS = 6;
 export const DEFAULT_TURN_TIMEOUT_MS = 90_000;
@@ -117,7 +120,9 @@ export type AgentEvent =
   | { type: "options"; rankings: Ranking[] }
   | { type: "initiative"; initiative: Initiative }
   /** La ficha sincronizada con lo que se buscó (ajuste 3): patch, supuestos y diff. */
-  | { type: "trip_fill"; fill: TripFill };
+  | { type: "trip_fill"; fill: TripFill }
+  /** El registro del pedido, en vivo (se reemplaza por id). */
+  | { type: "activity"; activity: TurnActivity };
 
 export interface PendingChange {
   title: string;
@@ -136,6 +141,8 @@ export interface AgentDeps {
   newId?: (prefix: string) => string;
   maxIterations?: number;
   timeoutMs?: number;
+  /** Modelo que responde (va al registro de actividad). */
+  modelId?: string;
 }
 
 export interface AgentTurnResult {
@@ -157,6 +164,8 @@ export interface AgentTurnResult {
   toolCallErrors: number;
   /** Por qué terminó el loop. */
   stoppedBy: "answer" | "ask" | "budget" | "max_iterations" | "timeout" | "llm_error";
+  /** Qué hizo el copiloto en el pedido (pestaña Actividad IA, desplegable "qué hice"). */
+  activity: TurnActivity;
   /** Fase 4: tarjetas, "ver por qué", iniciativas y la ficha completada. */
   rankings: Ranking[];
   why: WhyInfo | null;
@@ -508,6 +517,35 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   const allowed = new AllowedNumbers();
   allowed.addText(input.message);
 
+  // --- Actividad del pedido: qué entendió, cada tool con sus parámetros y lo que trajo
+  // por fuente, errores, por qué recomendó, tiempo y costo. Se emite en vivo.
+  const wallStart = Date.now();
+  let llmMs = 0;
+  let providersMs = 0;
+  const act: TurnActivity = {
+    id: newId("run"),
+    at: now().toISOString(),
+    request: input.message,
+    status: "running",
+    understood: {
+      trip: tripLines(input.trip),
+      assumptions: state.intent.assumptions.filter((a) => !a.confirmed).map((a) => a.text),
+      requirements: state.intent.requirements.map((r) => `${r.strength === "constraint" ? "restricción" : "preferencia"}: ${r.text?.trim() || criterionLabel(r.criterion)}`),
+    },
+    steps: [],
+    ...(deps.modelId ? { model: deps.modelId } : {}),
+  };
+  const pushActivity = () => emit({ type: "activity", activity: { ...act, steps: act.steps.map((s) => ({ ...s })) } });
+  const stepStart = (id: string, tool: string, args: unknown, estimateUsd: number) => {
+    act.steps.push({ id, tool, label: stepLabel(tool, args), params: stepParams(tool, args), status: "running", at: now().toISOString(), ms: null, estimateUsd, costUsd: 0 });
+    pushActivity();
+  };
+  const stepEnd = (id: string, patch: Partial<ActivityStep>) => {
+    const s = act.steps.find((x) => x.id === id);
+    if (s) Object.assign(s, patch);
+    pushActivity();
+  };
+
   const stateText = () => serializeState(input.trip, state, { capUsd: input.budgetUsd });
   const history = summarizeHistory(input.history);
   const messages: ChatMessage[] = [
@@ -620,8 +658,26 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     const items = shownItemsFor(state, seen, now().toISOString(), tripPax);
     if (items.length) state = searchStateReducer(state, { type: "RECORD_SHOWN", items });
 
+    // El registro del pedido, completo.
+    const picks = recommendedPicks(rankings);
+    act.understood.assumptions = [...new Set([...act.understood.assumptions, ...pendingAssumptions, ...(tripFill?.assumptions.map((x) => x.text) ?? [])])];
+    if (tripFill) act.understood.trip = tripLines({ ...input.trip, ...tripFill.patch });
+    act.recommendation = {
+      picks: picks.map((p) => ({ label: p.label, id: p.row.id, source: p.row.source, provider: p.row.provider, totalUsd: p.row.priceUsd })),
+      reasons: [
+        ...(why?.criteria ?? []).map((c) => `${c.label}: ${c.met.length ? `cumplen ${c.met.join(", ")}` : "ninguna cumple"}${c.failed.length ? `; no cumplen ${c.failed.join(", ")}` : ""}`),
+        ...(why?.prices ?? []).map((x) => `${x.id}: ${typeof x.priceUsd === "number" ? `US$ ${Math.round(x.priceUsd).toLocaleString("es-AR")}` : "s/precio"} ${x.source === "bookable" ? "reservable" : "referencia"} (${x.provider})`),
+      ],
+    };
+    act.answer = { source, stoppedBy, guard, excerpt: text.slice(0, 400) };
+    act.timing = { totalMs: Date.now() - wallStart, llmMs, providersMs };
+    act.cost = { llmUsd: round4(llmUsd), providerUsd: round4(providerUsd), totalUsd: round4(llmUsd + providerUsd), budgetUsd: input.budgetUsd };
+    act.status = stoppedBy === "budget" ? "blocked" : stoppedBy === "llm_error" ? "error" : "done";
+    pushActivity();
+
     for (const chunk of text.match(/[\s\S]{1,48}(\s|$)/g) ?? [text]) emit({ type: "text", delta: chunk });
     return {
+      activity: { ...act, steps: act.steps.map((s) => ({ ...s })) },
       rankings,
       why,
       initiatives,
@@ -643,6 +699,8 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
 
   const checkAbort = () => {
     if (userAborted()) {
+      act.status = "stopped";
+      for (const s of act.steps) if (s.status === "running") Object.assign(s, { status: "error", error: "detenido" });
       clearTimeout(timer);
       throw new AgentAbortedError(accountingNow());
     }
@@ -663,6 +721,8 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       pending.push(change);
       emit({ type: "pending", change });
       const output = { pending: true, diff, note: "Queda pendiente: la vendedora lo confirma. No se manda nada al cliente." };
+      stepStart(call.id, call.name, args, 0);
+      stepEnd(call.id, { status: "ok", ms: 0, summary: `pendiente: ${diff.join(" · ")}` });
       toolCalls.push({ name: call.name, args, ok: true, output });
       allowed.addValue(output);
       return JSON.stringify({ ok: true, output });
@@ -670,7 +730,9 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
 
     if (call.name === DRAFT_QUOTE || call.name === GET_QUOTE) {
       emit({ type: "tool_start", id: call.id, tool: call.name, args, estimateUsd: 0 });
+      stepStart(call.id, call.name, args, 0);
       const fail = (code: string, message: string) => {
+        stepEnd(call.id, { status: "error", ms: 0, error: message });
         if (code === "invalid_args") toolCallErrors++;
         toolCalls.push({ name: call.name, args, ok: false, error: message });
         toolLog.push({ name: call.name, ok: false, costUsd: 0, ms: 0, error: code });
@@ -703,6 +765,11 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         };
       }
       toolCalls.push({ name: call.name, args, ok: true, output });
+      stepEnd(call.id, {
+        status: "ok",
+        ms: 0,
+        summary: call.name === GET_QUOTE ? "leí las opciones de la cotización" : `borrador pendiente: ${String((output as { label?: string }).label ?? "")} ${String((output as { itineraryId?: string }).itineraryId ?? "")}`.trim(),
+      });
       toolLog.push({ name: call.name, ok: true, costUsd: 0, ms: 0 });
       emit({ type: "tool_end", id: call.id, tool: call.name, ok: true, costUsd: 0, ms: 0 });
       allowed.addValue(output);
@@ -712,10 +779,20 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     const tool = getTool(call.name);
     const estimateUsd = tool?.cost.kind === "paid" ? estimateOf(call.name, args) : 0;
     emit({ type: "tool_start", id: call.id, tool: call.name, args, estimateUsd });
+    stepStart(call.id, call.name, args, estimateUsd);
     checkAbort();
     const started = Date.now();
     const outcome = await runTool(call.name, args, ctxFor(call));
     const ms = Date.now() - started;
+    providersMs += ms;
+    const results = outcome.ok ? stepResults(call.name, outcome.output) : {};
+    stepEnd(call.id, {
+      status: outcome.ok ? "ok" : outcome.error.code === "timeout" ? "timeout" : "error",
+      ms,
+      costUsd: round4(outcome.spentUsd),
+      ...results,
+      ...(outcome.ok ? (outcome.warnings.length ? { notes: outcome.warnings.slice(0, 8) } : {}) : { error: outcome.error.message }),
+    });
     state = outcome.state;
     providerUsd += outcome.spentUsd;
     if (!outcome.ok && (outcome.error.code === "unknown_tool" || outcome.error.code === "invalid_args")) toolCallErrors++;
@@ -729,7 +806,15 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       ...(outcome.ok ? {} : { error: outcome.error.message }),
     });
     if (outcome.ok && outcome.display) emit({ type: "results", id: call.id, tool: call.name, display: outcome.display });
-    toolLog.push({ name: call.name, ok: outcome.ok, costUsd: round4(outcome.spentUsd), ms, ...(outcome.ok ? {} : { error: outcome.error.code }) });
+    toolLog.push({
+      name: call.name,
+      ok: outcome.ok,
+      costUsd: round4(outcome.spentUsd),
+      ms,
+      ...(outcome.ok ? {} : { error: outcome.error.code }),
+      params: stepParams(call.name, args).slice(0, 8),
+      ...(results.summary ? { results: results.summary } : {}),
+    });
     toolCalls.push({ name: call.name, args, ok: outcome.ok, ...(outcome.ok ? { output: outcome.output } : { error: outcome.error.message }) });
     allowed.addValue(outcome.ok ? outcome.output : outcome.error.message);
 
@@ -784,6 +869,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         llmCalls++;
         res = await deps.model({ messages, tools: agentToolSpecs(), signal, toolChoice: lastStep || retriedGuard ? "none" : "auto" });
         deps.onLlm?.(res.usage);
+        llmMs += res.usage.latencyMs ?? 0;
         llmUsd += res.usage.costUsd ?? 0;
       } catch (err) {
         deps.onLlm?.(null, err);
@@ -805,6 +891,8 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
           if (a?.success) {
             ask = { question: a.data.question, options: a.data.options };
             toolCalls.push({ name: ASK_USER, args: a.data, ok: true });
+            stepStart(askCall.call.id, ASK_USER, a.data, 0);
+            stepEnd(askCall.call.id, { status: "ok", ms: 0, summary: a.data.question });
             emit({ type: "ask", ...ask });
             return finish(a.data.question, "ai", "ask");
           }
@@ -823,6 +911,9 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         emit({ type: "plan", calls: planned, estimateUsd, budgetUsd: input.budgetUsd, spentUsd: round4(spentUsd), needsConfirmation: over });
         if (over) {
           blockedPlan = { calls: planned, estimateUsd };
+          for (const [i, c] of planned.entries()) {
+            act.steps.push({ id: `blocked_${i}`, tool: c.tool, label: stepLabel(c.tool, c.args), params: stepParams(c.tool, c.args), status: "blocked", at: now().toISOString(), ms: null, estimateUsd: c.estimateUsd, costUsd: 0 });
+          }
           const change: PendingChange = {
             title: `Correr ${planned.length === 1 ? "la búsqueda" : `${planned.length} búsquedas`} (${usdCents(estimateUsd)})`,
             detail: planned.map((c) => c.tool).join(" · "),

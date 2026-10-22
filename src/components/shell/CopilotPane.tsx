@@ -18,6 +18,7 @@ import OptionCards, { OptionCard } from "@/components/copilot/OptionCards";
 import { AskCard, DraftTable, PlanCard, SearchBrief, TipCard, WhyDetails, cents } from "@/components/copilot/AgentEntries";
 import { REVERIFY_USD, staleDraftOptions } from "@/lib/copilot/draft";
 import { optionRowOf } from "@/lib/copilot/presentation";
+import { DidSummary } from "@/components/copilot/AgentActivity";
 
 interface Props {
   c: SearchController;
@@ -50,6 +51,7 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
         <div className="cp-msg" data-role={e.role}>
           <p>{e.text}</p>
           {e.why && <WhyDetails why={e.why} />}
+          {e.activityId && <Did id={e.activityId} c={c} />}
         </div>
       );
     case "plan":
@@ -143,6 +145,12 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
         </div>
       );
   }
+}
+
+/** "Qué hice" bajo una respuesta del agente (el detalle completo, en la pestaña Actividad IA). */
+function Did({ id, c }: { id: string; c: SearchController }) {
+  const run = c.copilotState.activity?.find((r) => r.id === id);
+  return run ? <DidSummary run={run} onOpen={() => c.showTab("activity", id)} /> : null;
 }
 
 /** "Aplicar", o lo que de verdad va a pasar al aplicar (re-verificar precios vencidos). */

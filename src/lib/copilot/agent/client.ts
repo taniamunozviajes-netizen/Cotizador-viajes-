@@ -10,6 +10,7 @@ import type { HistoryMessage } from "./prompt";
 import type { Initiative, PendingChange, QuoteOptionInput, TripFill } from "./orchestrator";
 import type { Ranking, WhyInfo } from "../presentation";
 import type { ToolDisplay } from "../tools/types";
+import type { TurnActivity } from "../activity";
 
 /** El flag se fija al compilar (next.config expone COPILOT_AGENT). */
 export const AGENT_ENABLED = process.env.NEXT_PUBLIC_COPILOT_AGENT === "1";
@@ -42,6 +43,8 @@ export interface AgentDone {
   why: WhyInfo | null;
   initiatives: Initiative[];
   tripFill: TripFill | null;
+  /** El registro del pedido (llega en vivo por `onActivity`). */
+  activityId: string;
   spent: { llmUsd: number; providerUsd: number; totalUsd: number };
   budgetUsd: number;
   model: string;
@@ -55,6 +58,8 @@ export interface AgentHandlers {
   onAsk?: (q: { question: string; options: string[] }) => void;
   onText?: (delta: string) => void;
   onOptions?: (rankings: Ranking[]) => void;
+  /** El registro del pedido, en vivo (se reemplaza por id). */
+  onActivity?: (a: TurnActivity) => void;
   /** Resultados de una tool para el workspace, apenas termina (no al final del turno). */
   onResults?: (r: { id: string; tool: string; display: ToolDisplay }) => void;
   onInitiative?: (i: Initiative) => void;
@@ -105,6 +110,7 @@ export async function streamAgentTurn(body: AgentTurnBody, signal: AbortSignal, 
       else if (event === "text") h.onText?.(data.delta);
       else if (event === "options") h.onOptions?.(data.rankings);
       else if (event === "results") h.onResults?.(data);
+      else if (event === "activity") h.onActivity?.(data.activity);
       else if (event === "initiative") h.onInitiative?.(data.initiative);
       else if (event === "trip_fill") h.onTripFill?.(data.fill);
       else if (event === "done") done = data as AgentDone;

@@ -84,3 +84,172 @@ export function stampLabel(iso: string | undefined): string {
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 }
+
+// ---------------------------------------------------------------- registro de un pedido
+
+/** Un paso del pedido: una tool, con lo que pidió y lo que trajo cada fuente. */
+export interface ActivityStep {
+  /** Id de la tool call. */
+  id: string;
+  tool: string;
+  /** "Calendario ITA + Google TUC → AEP · 30 días". */
+  label: string;
+  /** Parámetros legibles (ruta, fechas, fuentes; o filtros/orden de query_flights). */
+  params: string[];
+  status: "running" | "ok" | "error" | "timeout" | "blocked";
+  /** ISO de inicio. */
+  at: string;
+  ms: number | null;
+  estimateUsd: number;
+  costUsd: number;
+  /** Resumen de lo que trajo ("214 itinerarios · 30 fechas"). */
+  summary?: string;
+  /** Por fuente: cuántos resultados y el mínimo (total del grupo). */
+  bySource?: Record<string, { count: number; minTotalUsd: number | null; status?: string; note?: string }>;
+  /** Ids que devolvió (top de una consulta, confirmados…). */
+  ids?: string[];
+  /** Avisos de la tool (una fuente que falló o tardó, el respaldo pago de Google…). */
+  notes?: string[];
+  error?: string;
+  /** Lo que llegó DESPUÉS de cortar la tool por tiempo (se completó en la pestaña). */
+  late?: { at: string; summary: string };
+}
+
+/** Lo que hizo el copiloto en UN pedido (se guarda con la cotización). */
+export interface TurnActivity {
+  id: string;
+  /** ISO de inicio. */
+  at: string;
+  request: string;
+  status: "running" | "done" | "blocked" | "error" | "stopped";
+  /** Qué entendió: la ficha, los supuestos y las restricciones. */
+  understood: { trip: string[]; assumptions: string[]; requirements: string[] };
+  steps: ActivityStep[];
+  /** Por qué recomendó lo que recomendó. */
+  recommendation?: { picks: { label: string; id: string; source: string; provider: string; totalUsd: number | null }[]; reasons: string[] };
+  answer?: { source: "ai" | "fallback"; stoppedBy: string; guard?: string; excerpt: string };
+  timing?: { totalMs: number; llmMs: number; providersMs: number };
+  cost?: { llmUsd: number; providerUsd: number; totalUsd: number; budgetUsd: number };
+  model?: string;
+}
+
+/** Pedidos guardados por cotización (los más viejos se descartan). */
+export const MAX_ACTIVITY = 20;
+
+const usdText = (n: number | null | undefined) => (typeof n === "number" ? `US$ ${Math.round(n).toLocaleString("es-AR")}` : "s/precio");
+
+/** La ficha del pedido en líneas. */
+export function tripLines(trip: { route?: { origins?: string[]; destinations?: string[] }; dateWindow?: { start: string; windowDays: number }; nightsRange?: { min: number; max: number }; passengers?: Record<string, unknown> }): string[] {
+  const out: string[] = [];
+  if (trip.route?.origins?.length || trip.route?.destinations?.length) out.push(`${codes(trip.route?.origins)} → ${codes(trip.route?.destinations)}`);
+  if (trip.dateWindow) out.push(trip.dateWindow.windowDays > 1 ? `salida ${dm(trip.dateWindow.start)} + ${trip.dateWindow.windowDays} días` : `salida ${dm(trip.dateWindow.start)}`);
+  if (trip.nightsRange) out.push(trip.nightsRange.min === trip.nightsRange.max ? `${trip.nightsRange.min} noches` : `${trip.nightsRange.min}–${trip.nightsRange.max} noches`);
+  if (trip.passengers) out.push(paxText(trip.passengers));
+  return out.length ? out : ["(pedido vacío)"];
+}
+
+const SORT_LABEL: Record<string, string> = {
+  cheapest: "más barato",
+  priceUsd: "más barato",
+  shortestLayover: "escala más corta",
+  longestLayoverMinutes: "escala más corta",
+  fastest: "más rápido",
+  durationMinutes: "más rápido",
+  bestValue: "mejor precio/calidad",
+  bestSchedule: "mejores horarios",
+  bestOverall: "mejor en general",
+};
+
+/** Filtros, orden y agrupación de una consulta query_flights, en palabras. */
+export function queryLines(args: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const f = (args.filter ?? {}) as Record<string, unknown>;
+  const parts = Object.entries(f).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join("/") : typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+  if (parts.length) out.push(`filtro ${parts.join(", ")}`);
+  const sort = (args.sort ?? {}) as { by?: string; dir?: string };
+  if (sort.by) out.push(`orden: ${SORT_LABEL[sort.by] ?? sort.by}${sort.dir === "desc" ? " (desc.)" : ""}`);
+  if (typeof args.groupBy === "string") out.push(`agrupado por ${args.groupBy}`);
+  if (typeof args.limit === "number") out.push(`top ${args.limit}`);
+  if (Array.isArray(args.searchIds)) out.push(`sobre ${(args.searchIds as string[]).join(", ")}`);
+  if (args.applyConstraints === false) out.push("sin las restricciones del pedido");
+  return out.length ? out : ["todo el dataset"];
+}
+
+/** Parámetros legibles de una tool call. */
+export function stepParams(tool: string, args: unknown): string[] {
+  const a = (args ?? {}) as Record<string, unknown>;
+  if (tool === "query_flights") return queryLines(a);
+  if (tool === "compare_options" || tool === "confirm_bookable") return Array.isArray(a.ids) ? [`ids: ${(a.ids as string[]).join(", ")}`] : [];
+  if (tool === "verify_price" || tool === "compare_markets" || tool === "price_context") return typeof a.id === "string" ? [`id: ${a.id}`] : paramsLines(a);
+  if (tool === "search_flights") {
+    const src = Array.isArray(a.sources) ? (a.sources as string[]) : ["ita", "google"];
+    const lines = paramsLines(a);
+    return [...lines, `fuentes: ${src.map((x) => ({ ita: "ITA Matrix", google: "Google Flights", ignav: "Ignav" })[x] ?? x).join(", ")}`];
+  }
+  if (tool === "price_calendar" || tool === "explore_dates") {
+    const src = Array.isArray(a.sources) ? (a.sources as string[]) : ["ita", "google"];
+    return [
+      ...paramsLines(a),
+      ...(tool === "price_calendar" && typeof a.nights !== "number" ? ["solo ida"] : []),
+      `fuentes: ${src.map((x) => ({ ita: "ITA Matrix", google: "Google Flights" })[x] ?? x).join(", ")}`,
+      ...(tool === "explore_dates" ? [`verifica en Ignav: ${typeof a.verifyTop === "number" ? a.verifyTop : 5} celdas`] : []),
+    ];
+  }
+  return paramsLines(a);
+}
+
+type Out = Record<string, unknown>;
+type SrcStats = { itineraries?: number; minTotalUsd?: number | null };
+
+/** Lo que trajo una tool, en un resumen y por fuente (sin datos crudos). */
+export function stepResults(tool: string, output: unknown): Pick<ActivityStep, "summary" | "bySource" | "ids"> {
+  const o = (output ?? {}) as Out;
+  const tops = (v: unknown) => (Array.isArray(v) ? v.map((x) => (x as { id?: string })?.id).filter((x): x is string => typeof x === "string") : []);
+  switch (tool) {
+    case "search_flights": {
+      const bySource: ActivityStep["bySource"] = {};
+      for (const [k, v] of Object.entries((o.bySource ?? {}) as Record<string, SrcStats>)) bySource[k] = { count: v.itineraries ?? 0, minTotalUsd: v.minTotalUsd ?? null };
+      return { summary: `${o.itineraries ?? 0} itinerarios · ${o.dates ?? 1} ${o.dates === 1 ? "fecha" : "fechas"}`, bySource, ids: tops(o.top).slice(0, 5) };
+    }
+    case "price_calendar": {
+      const bySource: ActivityStep["bySource"] = {};
+      for (const s of (o.sources ?? []) as { id: string; status: string }[]) bySource[s.id] = { count: 0, minTotalUsd: null, status: s.status };
+      const best = ((o.bestDates ?? []) as { date: string; totalUsd?: number; bySource?: Record<string, number> }[])[0];
+      for (const [k, v] of Object.entries(best?.bySource ?? {})) if (bySource[k]) bySource[k].minTotalUsd = v;
+      return { summary: `${o.daysWithPrice ?? 0} de ${o.days ?? "?"} días con precio${best ? ` · más barato ${dm(best.date)} ${usdText(best.totalUsd)}` : ""}`, bySource };
+    }
+    case "explore_dates": {
+      const bySource: ActivityStep["bySource"] = {};
+      for (const s of (o.attempts ?? []) as { id: string; status: string; cells?: number | null }[]) bySource[s.id] = { count: s.cells ?? 0, minTotalUsd: null, status: s.status };
+      return { summary: `${o.cellsWithPrice ?? 0} celdas con precio de ${o.totalCells ?? 0} · ${o.verifiedCells ?? 0} verificadas en Ignav`, bySource };
+    }
+    case "confirm_bookable": {
+      const ms = (o.matches ?? []) as { id: string; status: string; bookableId?: string; bookableTotalUsd?: number; referenceTotalUsd?: number }[];
+      return {
+        summary: `${o.confirmed ?? 0} de ${ms.length} confirmadas en Ignav${ms.length ? `: ${ms.map((m) => (m.status === "confirmed" ? `${m.id} ${usdText(m.referenceTotalUsd)} ref. → ${usdText(m.bookableTotalUsd)} reservable` : `${m.id} no está`)).join(" · ")}` : ""}`,
+        ids: ms.map((m) => m.bookableId ?? m.id),
+      };
+    }
+    case "query_flights":
+      return { summary: `${o.matched ?? 0} de ${o.total ?? 0} cumplen${typeof o.groupCount === "number" ? ` · ${o.groupCount} grupos` : ""}`, ids: tops(o.top).slice(0, 5) };
+    case "compare_options":
+      return { summary: `${tops(o.options).length} opciones comparadas`, ids: tops(o.options) };
+    case "verify_price":
+      return { summary: `estado: ${String(o.status ?? "?")}` };
+    case "run_research":
+      return { summary: `${((o.champions ?? []) as unknown[]).length} destinos con campeón (solo confirmados)` };
+    default:
+      return {};
+  }
+}
+
+/** Una línea por paso para el desplegable del chat ("qué hice"). */
+export function stepLine(s: ActivityStep): string {
+  const src = Object.entries(s.bySource ?? {})
+    .map(([k, v]) => `${sourceLabel(k)} ${v.status && v.status !== "ok" ? v.status : v.count || "✓"}`)
+    .join(", ");
+  const time = s.ms === null ? "" : ` · ${(s.ms / 1000).toLocaleString("es-AR", { maximumFractionDigits: 1 })} s`;
+  const cost = s.costUsd > 0 ? ` · US$ ${s.costUsd.toLocaleString("es-AR", { maximumFractionDigits: 3 })}` : "";
+  const state = s.status === "ok" ? "" : s.status === "running" ? " · en curso" : s.status === "blocked" ? " · frenado por el tope" : ` · ${s.status}${s.error ? `: ${s.error}` : ""}`;
+  return `${s.label}${s.summary ? ` — ${s.summary}` : ""}${src ? ` (${src})` : ""}${time}${cost}${state}`;
+}

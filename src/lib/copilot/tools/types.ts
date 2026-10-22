@@ -48,7 +48,7 @@ export interface ToolContext {
   onDisplay?: (d: ToolDisplay) => void;
 }
 
-export type ToolErrorCode = "unknown_tool" | "invalid_args" | "guard" | "not_found" | "provider_error";
+export type ToolErrorCode = "unknown_tool" | "invalid_args" | "guard" | "not_found" | "provider_error" | "timeout";
 
 export class ToolError extends Error {
   constructor(

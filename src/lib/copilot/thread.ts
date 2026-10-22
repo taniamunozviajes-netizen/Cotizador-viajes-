@@ -73,6 +73,8 @@ export interface MessageEntry extends Base {
   source?: "ai" | "rules";
   /** "Ver por qué" (Fase 4, T4.5): criterios, fuente de cada precio, supuestos. */
   why?: WhyInfo;
+  /** El registro del pedido que respondió (desplegable "qué hice" / pestaña Actividad IA). */
+  activityId?: string;
 }
 
 export interface ActivityEntry extends Base {
@@ -409,6 +411,7 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
         text: x.text,
         source: x.source === "ai" || x.source === "rules" ? x.source : undefined,
         ...(why ? { why } : {}),
+        ...(typeof x.activityId === "string" ? { activityId: x.activityId } : {}),
       });
     } else if (x.type === "activity" && typeof x.runId === "string" && typeof x.summary === "string") {
       // Una actividad que quedó "en curso" al cerrar la página ya no corre.

@@ -410,3 +410,44 @@ describe("ajuste 3: la ficha sigue a lo que se buscó", () => {
     expect(r.tripFill?.diff).toEqual([expect.stringMatching(/^Pasajeros:/)]);
   });
 });
+
+describe("Actividad IA: el registro del pedido", () => {
+  it("qué entendió, cada tool con parámetros y resultados por fuente, por qué recomendó, tiempo y costo", async () => {
+    const { p, events } = run([
+      { tools: [{ name: "search_flights", args: SEARCH }] },
+      (ctx) => {
+        const id = (ctx.results[0].output as { searchId: string }).searchId;
+        return { tools: [{ name: "query_flights", args: { searchIds: [id], sort: { by: "cheapest" }, limit: 3 } }] };
+      },
+      (ctx) => ({ text: `La más barata es ${(ctx.results[0].output as { top: { id: string }[] }).top[0].id}.` }),
+    ]);
+    const r = await p;
+    const a = r.activity;
+    expect(a.status).toBe("done");
+    expect(a.request).toMatch(/EZE a MAD/);
+    expect(a.understood.trip).toEqual(["EZE → MAD", "salida 12/03", "2 adultos"]);
+    expect(a.steps.map((s) => [s.tool, s.status])).toEqual([
+      ["search_flights", "ok"],
+      ["query_flights", "ok"],
+    ]);
+    expect(a.steps[0].params).toEqual(expect.arrayContaining(["EZE → MAD", "fuentes: ITA Matrix, Google Flights"]));
+    expect(Object.keys(a.steps[0].bySource ?? {}).sort()).toEqual(["gflights", "itamx"]);
+    expect(a.steps[1].params).toEqual(expect.arrayContaining(["orden: más barato", "top 3"]));
+    expect(a.steps[1].summary).toMatch(/cumplen/);
+    expect(a.recommendation?.picks[0]).toMatchObject({ label: "Más barato", source: "reference" });
+    expect(a.cost).toMatchObject({ providerUsd: 0, budgetUsd: 0.5 });
+    expect(a.answer).toMatchObject({ source: "ai", stoppedBy: "answer", guard: "ok" });
+    // En vivo: el primer evento es el paso corriendo; el último, el pedido terminado.
+    const live = events.filter((e) => e.type === "activity").map((e) => (e.type === "activity" ? e.activity : null));
+    expect(live[0]?.steps[0]?.status).toBe("running");
+    expect(live.at(-1)?.status).toBe("done");
+    // El turnLog guarda los parámetros y el resumen (para comprobar después).
+    expect(r.accounting.tools[0]).toMatchObject({ name: "search_flights", params: expect.arrayContaining(["EZE → MAD"]), results: expect.stringMatching(/itinerarios/) });
+  });
+
+  it("un plan sobre el tope queda en el registro como pasos frenados, con su estimado", async () => {
+    const r = await run([{ tools: [{ name: "search_flights", args: { ...SEARCH, sources: ["ignav"] } }] }], { budgetUsd: 0 }).p;
+    expect(r.activity.status).toBe("blocked");
+    expect(r.activity.steps).toEqual([expect.objectContaining({ tool: "search_flights", status: "blocked", estimateUsd: 0.002 })]);
+  });
+});

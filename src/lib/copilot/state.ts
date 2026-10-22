@@ -17,6 +17,7 @@
 
 import type { FlightResult } from "@/lib/flights/types";
 import { normalizeItinerary, type Layover, type NormalizedItinerary } from "@/lib/flights/itinerary";
+import { MAX_ACTIVITY, type ActivityStep, type TurnActivity } from "./activity";
 
 // ---------------------------------------------------------------- intent
 
@@ -169,6 +170,11 @@ export interface QuoteSearchState {
   budgetSpentUsd: number;
   /** Lo último mostrado, lo más reciente primero (tope `MAX_SHOWN`). */
   shown?: ShownItem[];
+  /**
+   * Lo que hizo el copiloto en cada pedido (pestaña Actividad IA), el más viejo primero.
+   * Vive en el cliente: no viaja al server en cada turno (el server no lo lee).
+   */
+  activity?: TurnActivity[];
 }
 
 export const EMPTY_SEARCH_STATE: QuoteSearchState = {
@@ -299,6 +305,8 @@ export type SearchStateAction =
   | { type: "RECORD_SHOWN"; items: ShownItem[] }
   /** El estado que devuelve un turno del agente (Fase 3: el orquestador corre en el server). */
   | { type: "REPLACE"; state: QuoteSearchState }
+  /** El registro de un pedido (en vivo: se reemplaza por id a medida que avanza). */
+  | { type: "UPSERT_ACTIVITY"; activity: TurnActivity }
   | { type: "CLEAR" };
 
 const capTail = <T>(list: T[], max: number) => (list.length > max ? list.slice(list.length - max) : list);
@@ -347,8 +355,13 @@ export function searchStateReducer(s: QuoteSearchState, a: SearchStateAction): Q
       const ids = new Set(a.items.map((x) => x.id));
       return { ...s, shown: [...a.items, ...(s.shown ?? []).filter((x) => !ids.has(x.id))].slice(0, MAX_SHOWN) };
     }
-    case "REPLACE":
-      return sanitizeSearchState(a.state) ?? s;
+    case "REPLACE": {
+      // El server no conoce la actividad (no viaja): se conserva la del cliente.
+      const next = sanitizeSearchState(a.state);
+      return next ? { ...next, ...(next.activity ?? s.activity ? { activity: next.activity ?? s.activity } : {}) } : s;
+    }
+    case "UPSERT_ACTIVITY":
+      return { ...s, activity: upsert(s.activity ?? [], a.activity, MAX_ACTIVITY) };
     case "CLEAR":
       return EMPTY_SEARCH_STATE;
     default:
@@ -588,6 +601,7 @@ export function sanitizeSearchState(raw: unknown): QuoteSearchState | undefined 
       at: str(x.at) ?? "",
       ...(x.verified === "confirmed" || x.verified === "changed" ? { verified: x.verified } : {}),
     }));
+  const activity = (Array.isArray(raw.activity) ? raw.activity : []).map(activityFrom).filter((x): x is TurnActivity => x !== null);
   return {
     intent: { assumptions: capTail(assumptions, MAX_ASSUMPTIONS), requirements: capTail(requirements, MAX_REQUIREMENTS) },
     searches: capTail(searches, MAX_SEARCHES),
@@ -595,5 +609,46 @@ export function sanitizeSearchState(raw: unknown): QuoteSearchState | undefined 
     decisions: capTail(decisions, MAX_DECISIONS),
     budgetSpentUsd: Math.max(0, num(raw.budgetSpentUsd) ?? 0),
     ...(shown.length ? { shown } : {}),
+    ...(activity.length ? { activity: capTail(activity, MAX_ACTIVITY) } : {}),
+  };
+}
+
+const STEP_STATUS: ActivityStep["status"][] = ["running", "ok", "error", "timeout", "blocked"];
+const TURN_STATUS: TurnActivity["status"][] = ["running", "done", "blocked", "error", "stopped"];
+
+/** Un registro de actividad persistido: lo válido, con los textos acotados. */
+function activityFrom(v: unknown): TurnActivity | null {
+  if (!isObj(v) || typeof v.id !== "string" || typeof v.at !== "string") return null;
+  const und = isObj(v.understood) ? v.understood : {};
+  const steps: ActivityStep[] = (Array.isArray(v.steps) ? v.steps : []).filter(isObj).slice(0, 40).map((x) => ({
+    id: str(x.id) ?? "",
+    tool: str(x.tool) ?? "",
+    label: str(x.label) ?? "",
+    params: strList(x.params).slice(0, 12),
+    // Un paso que quedó "en curso" al cerrar la página ya no corre.
+    status: STEP_STATUS.find((st) => st === x.status && st !== "running") ?? (x.status === "running" ? "error" : "ok"),
+    at: str(x.at) ?? "",
+    ms: num(x.ms),
+    estimateUsd: num(x.estimateUsd) ?? 0,
+    costUsd: num(x.costUsd) ?? 0,
+    ...(typeof x.summary === "string" ? { summary: x.summary.slice(0, 600) } : {}),
+    ...(isObj(x.bySource) ? { bySource: x.bySource as ActivityStep["bySource"] } : {}),
+    ...(Array.isArray(x.ids) ? { ids: strList(x.ids).slice(0, 12) } : {}),
+    ...(Array.isArray(x.notes) ? { notes: strList(x.notes).slice(0, 8) } : {}),
+    ...(typeof x.error === "string" ? { error: x.error.slice(0, 300) } : {}),
+    ...(isObj(x.late) && typeof x.late.summary === "string" ? { late: { at: str(x.late.at) ?? "", summary: x.late.summary } } : {}),
+  }));
+  return {
+    id: v.id,
+    at: v.at,
+    request: (str(v.request) ?? "").slice(0, 2000),
+    status: TURN_STATUS.find((st) => st === v.status && st !== "running") ?? (v.status === "running" ? "stopped" : "done"),
+    understood: { trip: strList(und.trip), assumptions: strList(und.assumptions), requirements: strList(und.requirements) },
+    steps,
+    ...(isObj(v.recommendation) ? { recommendation: v.recommendation as TurnActivity["recommendation"] } : {}),
+    ...(isObj(v.answer) ? { answer: v.answer as TurnActivity["answer"] } : {}),
+    ...(isObj(v.timing) ? { timing: v.timing as TurnActivity["timing"] } : {}),
+    ...(isObj(v.cost) ? { cost: v.cost as TurnActivity["cost"] } : {}),
+    ...(typeof v.model === "string" ? { model: v.model } : {}),
   };
 }

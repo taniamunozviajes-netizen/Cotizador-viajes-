@@ -48,6 +48,7 @@ import type { Initiative, PendingChange, QuoteOptionInput, TripFill } from "@/li
 import type { PlanEntry, PlannedCall } from "@/lib/copilot/thread";
 import { EMPTY_SEARCH_STATE, findOffer } from "@/lib/copilot/state";
 import type { ToolDisplay } from "@/lib/copilot/tools/types";
+import type { TurnActivity } from "@/lib/copilot/activity";
 import { formFromDisplay, recommendedPicks } from "@/lib/copilot/workspaceView";
 import { criterionLabel, stepLabel, type OptionRow, type Ranking } from "@/lib/copilot/presentation";
 import {
@@ -195,8 +196,8 @@ export function useSearchController() {
   // el chat queda con el resumen y los resultados están en la pestaña).
   const agentEpochRef = useRef(-1);
   // Pedido de mostrar una pestaña del workspace ("Ver en Vuelos" desde el chat).
-  const [viewRequest, setViewRequest] = useState<{ tab: AgentTab; n: number }>({ tab: "flights", n: 0 });
-  const showTab = useCallback((tab: AgentTab) => setViewRequest((v) => ({ tab, n: v.n + 1 })), []);
+  const [viewRequest, setViewRequest] = useState<{ tab: AgentTab; n: number; runId?: string }>({ tab: "flights", n: 0 });
+  const showTab = useCallback((tab: AgentTab, runId?: string) => setViewRequest((v) => ({ tab, n: v.n + 1, ...(runId ? { runId } : {}) })), []);
   // Lo que el copiloto puso en el workspace (el aviso arriba de la pestaña).
   const [agentView, setAgentView] = useState<AgentView | null>(null);
   // Tras un ajuste que cambia lo que se busca, lo que está en pantalla es de ANTES:
@@ -1687,10 +1688,12 @@ export function useSearchController() {
     };
     const later: { pending: PendingChange[]; rankings: Ranking[]; initiatives: Initiative[] } = { pending: [], rankings: [], initiatives: [] };
     let shownResults = false;
+    let lastActivity: TurnActivity | null = null;
     const history = thread.entries.flatMap((e) => (e.type === "message" ? [{ role: e.role, text: e.text }] : [])).slice(-12);
     try {
       const done = await streamAgentTurn(
-        { message, trip: session.intent, state: session.copilot, history, markupPercent: option.markupPercent, approvedPlan, quote: quoteForAgent() },
+        // La actividad vive en el cliente: no viaja en cada turno.
+        { message, trip: session.intent, state: session.copilot ? { ...session.copilot, activity: undefined } : undefined, history, markupPercent: option.markupPercent, approvedPlan, quote: quoteForAgent() },
         signal,
         {
           onToolStart: (t) => {
@@ -1704,6 +1707,10 @@ export function useSearchController() {
               steps: (p?.steps ?? []).map((s) => (s.id === t.id ? { ...s, status: t.ok ? "done" : "error", costUsd: t.costUsd, ...(t.error ? { error: t.error } : {}) } : s)),
               spentUsd: Math.round(((p?.spentUsd ?? 0) + t.costUsd) * 10000) / 10000,
             });
+          },
+          onActivity: (a) => {
+            lastActivity = a;
+            dispatch({ type: "COPILOT", action: { type: "UPSERT_ACTIVITY", activity: a } });
           },
           onResults: (r) => {
             showAgentResults(r.display, { runId, request: message, first: !shownResults });
@@ -1725,7 +1732,16 @@ export function useSearchController() {
       } else {
         threadDo({
           type: "ADD",
-          entry: { id: entryId("m", at), at, type: "message", role: "assistant", text: plainText(done.text), source: done.source === "ai" ? "ai" : "rules", ...(done.why ? { why: done.why } : {}) },
+          entry: {
+            id: entryId("m", at),
+            at,
+            type: "message",
+            role: "assistant",
+            text: plainText(done.text),
+            source: done.source === "ai" ? "ai" : "rules",
+            ...(done.why ? { why: done.why } : {}),
+            activityId: done.activityId,
+          },
         });
       }
       if (later.rankings.length) {
@@ -1742,6 +1758,13 @@ export function useSearchController() {
       }
     } catch (e) {
       const p = plan as PlanEntry | null;
+      const la = lastActivity as TurnActivity | null;
+      if (la && la.status === "running") {
+        dispatch({
+          type: "COPILOT",
+          action: { type: "UPSERT_ACTIVITY", activity: { ...la, status: isAbort(e) ? "stopped" : "error", steps: la.steps.map((s) => (s.status === "running" ? { ...s, status: "error", error: isAbort(e) ? "detenido" : "sin respuesta" } : s)) } },
+        });
+      }
       if (isAbort(e)) {
         if (p) putPlan({ status: "stopped", steps: p.steps.map((s) => (s.status === "running" ? { ...s, status: "error", error: "detenido" } : s)) });
         say("assistant", "Detenido: no apliqué nada de este pedido.", "rules");

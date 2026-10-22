@@ -142,3 +142,25 @@ describe("lo último mostrado (ajuste 1)", () => {
     expect(sanitizeSearchState(EMPTY_SEARCH_STATE)?.shown).toBeUndefined();
   });
 });
+
+describe("actividad del copiloto en el estado", () => {
+  const run = (status: "running" | "done") => ({
+    id: "run1",
+    at: "2026-10-22T15:00:00.000Z",
+    request: "TUC a BUE en enero",
+    status,
+    understood: { trip: ["TUC → AEP/EZE"], assumptions: [], requirements: [] },
+    steps: [{ id: "c1", tool: "price_calendar", label: "Calendario", params: [], status, at: "2026-10-22T15:00:00.000Z", ms: null, estimateUsd: 0, costUsd: 0 }],
+  });
+  it("UPSERT por id; REPLACE (el estado del server, sin actividad) la conserva; lo persistido 'en curso' queda detenido", () => {
+    let s = searchStateReducer(EMPTY_SEARCH_STATE, { type: "UPSERT_ACTIVITY", activity: run("running") as never });
+    s = searchStateReducer(s, { type: "UPSERT_ACTIVITY", activity: run("done") as never });
+    expect(s.activity).toHaveLength(1);
+    expect(s.activity?.[0].status).toBe("done");
+    const replaced = searchStateReducer(s, { type: "REPLACE", state: { ...EMPTY_SEARCH_STATE, budgetSpentUsd: 0.01 } });
+    expect(replaced.activity?.[0].id).toBe("run1");
+    const loaded = sanitizeSearchState({ ...EMPTY_SEARCH_STATE, activity: [run("running")] });
+    expect(loaded?.activity?.[0].status).toBe("stopped");
+    expect(loaded?.activity?.[0].steps[0].status).toBe("error");
+  });
+});

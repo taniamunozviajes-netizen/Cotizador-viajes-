@@ -54,7 +54,12 @@ export interface AgentTurnAccounting {
   /** IA + proveedores. */
   totalUsd: number;
   iterations: number;
-  tools: { name: string; ok: boolean; costUsd: number; ms: number; error?: string }[];
+  /**
+   * Cada tool: costo, tiempo, error y, para comprobar después, los parámetros legibles
+   * (ruta, fechas, fuentes, filtros) y el resumen de lo que trajo por fuente. Sin datos
+   * sensibles: no hay pasajeros por nombre ni nada del cliente en una búsqueda.
+   */
+  tools: { name: string; ok: boolean; costUsd: number; ms: number; error?: string; params?: string[]; results?: string }[];
   /** La guarda numérica: pasó, pasó al reintentar o cayó al fallback. */
   guard: "ok" | "retry" | "fallback" | "n/a";
   /** Números que la guarda rechazó en los borradores (para afinarla con datos). */

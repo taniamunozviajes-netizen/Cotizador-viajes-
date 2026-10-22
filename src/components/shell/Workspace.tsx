@@ -24,8 +24,9 @@ import { flightExclusion } from "@/lib/quote/constraints";
 import { pendingProposals, type WorkspaceTarget } from "@/lib/copilot/thread";
 import type { OriginSearch } from "@/components/PriceOrigin";
 import { recommendedPicks } from "@/lib/copilot/workspaceView";
+import AgentActivity from "@/components/copilot/AgentActivity";
 
-export type WorkspaceTab = "search" | "destinations" | "dates" | "flights" | "hotels";
+export type WorkspaceTab = "search" | "destinations" | "dates" | "flights" | "hotels" | "activity";
 
 /**
  * Aviso arriba de Vuelos / Fechas cuando lo que se ve lo buscó el copiloto: qué pedido
@@ -94,9 +95,9 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
     if (searchRequest > 0) setTab("search");
   }, [searchRequest]);
 
-  // "Ver en Vuelos" desde el chat del copiloto: la pestaña que pide, aunque se haya tocado otra.
+  // "Ver en Vuelos" / "Ver en Actividad IA" desde el chat: la pestaña que pide, aunque se haya tocado otra.
   useEffect(() => {
-    if (c.viewRequest.n > 0 && c.viewRequest.tab !== "activity") setTab(c.viewRequest.tab);
+    if (c.viewRequest.n > 0) setTab(c.viewRequest.tab);
   }, [c.viewRequest]);
 
   function pick(t: WorkspaceTab) {
@@ -109,7 +110,7 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
   const [stuck, setStuck] = useState(false);
 
   // Dirección del cambio de pestaña (el contenido entra desde ese lado).
-  const ORDER: WorkspaceTab[] = ["search", "destinations", "dates", "flights", "hotels"];
+  const ORDER: WorkspaceTab[] = ["search", "destinations", "dates", "flights", "hotels", "activity"];
   const prevTab = useRef<WorkspaceTab>(tab);
   const [dir, setDir] = useState<"left" | "right">("right");
   useEffect(() => {
@@ -119,6 +120,7 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
+  const runs = c.copilotState.activity ?? [];
   const destCount = c.session.intent.route?.destinations?.length ?? 0;
   const showDestinations = destCount >= 2 || Boolean(c.research) || c.researchStreaming;
   const flight = c.selectedFlight;
@@ -140,6 +142,12 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
       id: "hotels",
       label: "Hoteles",
       sub: c.selectedHotel ? `${c.selectedHotel.hotelName} ✓` : c.hotels.length ? `${c.hotels.length} opciones` : "—",
+    },
+    {
+      id: "activity",
+      label: "Actividad IA",
+      hidden: !c.agentEnabled,
+      sub: runs.some((r) => r.status === "running") ? "en curso…" : runs.length ? `${runs.length} ${runs.length === 1 ? "pedido" : "pedidos"}` : "—",
     },
   ];
   const visibleTabs = tabs.filter((t) => !t.hidden);
@@ -396,6 +404,10 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
                 },
               }}
             />
+        </section>
+
+        <section role="tabpanel" hidden={activeTab !== "activity"}>
+          {activeTab === "activity" && <AgentActivity runs={runs} focusId={c.viewRequest.tab === "activity" ? c.viewRequest.runId : null} />}
         </section>
 
         <section role="tabpanel" hidden={activeTab !== "hotels"}>
