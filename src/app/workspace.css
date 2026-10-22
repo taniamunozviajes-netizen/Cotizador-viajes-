@@ -3516,6 +3516,23 @@ button.mx-cell:active:not(:disabled) {
 .cp-card-detail { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--hairline); }
 .cp-card-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
 .cp-card-actions .cp-mini-primary { margin-left: auto; }
+.cp-view-all { justify-self: start; }
+
+/* Aviso arriba de Vuelos / Fechas: lo buscó el copiloto (con cuántos de cada fuente). */
+.ws-agent-note {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-row);
+  background: var(--paper-2);
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.ws-agent-note svg { flex: none; align-self: center; }
 
 /* Comparar y borrador: tablas que se desplazan solas en angosto */
 .cp-compare,

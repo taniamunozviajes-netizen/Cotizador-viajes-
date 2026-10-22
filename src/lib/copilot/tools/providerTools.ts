@@ -12,6 +12,7 @@ import { buildSearchRecord, findOffer, findRow, searchStateReducer, type GridCel
 import { queryFlights } from "../query";
 import { explicitPrices, explicitRow, explicitUsd, payingPax, searchPax } from "../pricing";
 import { checkDates, checkIata, checkPax, emptyGuard, type GuardResult } from "../guards";
+import { pickDisplayResults } from "../workspaceView";
 import { cabinClass, iata, isoDate, market, paxFields } from "./schemas";
 import { ToolError, defineTool, type ToolContext } from "./types";
 
@@ -145,10 +146,12 @@ export const searchFlights = defineTool({
     });
     const rec = state.searches[state.searches.length - 1];
     const q = queryFlights(rec.rows, { limit: 5 });
+    const results = data.results ?? [];
     return {
       state,
       spentUsd: costUsd,
       warnings,
+      display: { kind: "flights", searchId: id, tool: "search_flights", params: body, results: pickDisplayResults(results), total: results.length },
       output: {
         searchId: id,
         itineraries: rec.rows.length,
@@ -262,6 +265,7 @@ export const exploreDates = defineTool({
       state,
       spentUsd: costUsd,
       warnings,
+      display: { kind: "grid", searchId: id, tool: "explore_dates", params: body, grid: data as Record<string, unknown> },
       output: {
         searchId: id,
         pax: payingPax(pax),

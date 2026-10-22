@@ -11,6 +11,7 @@
  */
 
 import type { z } from "zod";
+import type { FlightResult } from "@/lib/flights/types";
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { QuoteSearchState } from "../state";
 
@@ -54,6 +55,16 @@ export class ToolError extends Error {
   }
 }
 
+/**
+ * Lo que una tool deja para MOSTRAR en el workspace (pestañas Vuelos / Fechas), con
+ * los mismos datos que una búsqueda manual: así la vendedora comprueba en la pestaña
+ * todo lo que el copiloto encontró, no solo las tarjetas del chat. No va al modelo.
+ */
+export type ToolDisplay =
+  | { kind: "flights"; searchId: string; tool: string; params: Record<string, unknown>; results: FlightResult[]; total: number }
+  | { kind: "grid"; searchId: string; tool: string; params: Record<string, unknown>; grid: Record<string, unknown>; partial?: boolean }
+  | { kind: "calendar"; searchId: string; tool: string; params: Record<string, unknown>; calendar: Record<string, unknown> };
+
 export interface ToolRun<O> {
   output: O;
   /** Estado nuevo (el mismo objeto si la tool no lo tocó). */
@@ -61,6 +72,8 @@ export interface ToolRun<O> {
   /** Lo que se gastó de verdad en proveedores (US$). */
   spentUsd?: number;
   warnings?: string[];
+  /** Resultados para el workspace (no van al modelo). */
+  display?: ToolDisplay;
 }
 
 export interface ToolDef<S extends z.ZodTypeAny = z.ZodTypeAny, O = unknown> {
@@ -78,7 +91,7 @@ export interface ToolDef<S extends z.ZodTypeAny = z.ZodTypeAny, O = unknown> {
 }
 
 export type ToolOutcome =
-  | { ok: true; tool: string; output: unknown; state: QuoteSearchState; spentUsd: number; warnings: string[] }
+  | { ok: true; tool: string; output: unknown; state: QuoteSearchState; spentUsd: number; warnings: string[]; display?: ToolDisplay }
   | {
       ok: false;
       tool: string;

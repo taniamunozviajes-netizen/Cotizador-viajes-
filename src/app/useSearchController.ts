@@ -47,6 +47,8 @@ import { AGENT_ENABLED, streamAgentTurn } from "@/lib/copilot/agent/client";
 import type { Initiative, PendingChange, QuoteOptionInput, TripFill } from "@/lib/copilot/agent/orchestrator";
 import type { PlanEntry, PlannedCall } from "@/lib/copilot/thread";
 import { EMPTY_SEARCH_STATE, findOffer } from "@/lib/copilot/state";
+import type { ToolDisplay } from "@/lib/copilot/tools/types";
+import { formFromDisplay, recommendedPicks } from "@/lib/copilot/workspaceView";
 import { criterionLabel, stepLabel, type OptionRow, type Ranking } from "@/lib/copilot/presentation";
 import {
   DEFAULT_PRICE_TTL_HOURS,
@@ -106,6 +108,19 @@ type OpKind = "flights" | "research" | "hotels" | "insights" | "copilot";
 /** Toma el primer código IATA de un campo separado por comas. */
 function firstCode(s: string): string {
   return (s.split(",")[0] ?? "").trim().toUpperCase();
+}
+
+/** Pestañas del workspace que el copiloto puede pedir mostrar. */
+export type AgentTab = "flights" | "dates" | "activity";
+
+/** Lo que el copiloto puso en el workspace en el último pedido. */
+export interface AgentView {
+  runId: string;
+  /** El pedido de la vendedora. */
+  request: string;
+  /** Búsquedas del dataset que alimentan la pestaña. */
+  searchIds: string[];
+  at: string;
 }
 
 /** Fusiona listas de vuelos, deduplica por id y ordena por precio ascendente. */
@@ -176,6 +191,14 @@ export function useSearchController() {
   }, []);
   useEffect(() => () => cancel(), [cancel]);
   const [searchEpoch, setSearchEpoch] = useState(0);
+  // Época de la última búsqueda que hizo el copiloto (sus hitos no se anuncian en el hilo:
+  // el chat queda con el resumen y los resultados están en la pestaña).
+  const agentEpochRef = useRef(-1);
+  // Pedido de mostrar una pestaña del workspace ("Ver en Vuelos" desde el chat).
+  const [viewRequest, setViewRequest] = useState<{ tab: AgentTab; n: number }>({ tab: "flights", n: 0 });
+  const showTab = useCallback((tab: AgentTab) => setViewRequest((v) => ({ tab, n: v.n + 1 })), []);
+  // Lo que el copiloto puso en el workspace (el aviso arriba de la pestaña).
+  const [agentView, setAgentView] = useState<AgentView | null>(null);
   // Tras un ajuste que cambia lo que se busca, lo que está en pantalla es de ANTES:
   // se marca (con qué cambió) hasta la próxima búsqueda. null = al día.
   const [resultsStale, setResultsStale] = useState<string | null>(null);
@@ -1606,6 +1629,47 @@ export function useSearchController() {
   }
 
   /**
+   * Resultados de una tool del agente → el workspace, con los mismos componentes que una
+   * búsqueda manual. El primer resultado de un pedido reemplaza lo que había y cambia
+   * la pestaña (salvo que la vendedora la haya cambiado a mano en este pedido).
+   */
+  function showAgentResults(d: ToolDisplay, run: { runId: string; request: string; first: boolean }) {
+    const form = formFromDisplay(d);
+    if (run.first) {
+      searchSeq.current += 1; // invalida referencias pendientes de una búsqueda manual
+      setSearchEpoch((n) => (agentEpochRef.current = n + 1));
+      setResultsStale(null);
+      setError(null);
+      setSearchInfo(null);
+      setFlights([]);
+      setFlightSearched(false);
+      setCalendar(null);
+      setDiscovery(null);
+      setMatrix(null);
+    }
+    if (d.kind === "flights") {
+      lastSearchRef.current = form; // contexto para los links de reserva
+      setFlights((prev) => mergeFlights(prev, d.results));
+      setFlightSearched(true);
+      if (d.total > d.results.length) setSearchInfo(`Se muestran ${d.results.length} de ${d.total} itinerarios (los más baratos, los de escala más corta y los más rápidos).`);
+    } else if (d.kind === "grid") {
+      calendarFormRef.current = form; // elegir una celda busca esa combinación, como a mano
+      setDiscovery(d.grid as unknown as DiscoveryGridResult);
+      agentGridRef.current = d.grid;
+    } else {
+      calendarFormRef.current = form;
+      setCalendar(d.calendar as unknown as FlightCalendarResult);
+    }
+    setAgentView((v) => ({
+      runId: run.runId,
+      request: run.request,
+      searchIds: [...(v && v.runId === run.runId ? v.searchIds : []), d.searchId],
+      at: new Date().toISOString(),
+    }));
+  }
+  const agentGridRef = useRef<unknown>(null);
+
+  /**
    * Un pedido al agente (o la continuación de un plan aprobado). El plan se ve en vivo
    * (cada tool se marca al terminar, con su costo contra el tope); lo demás — respuesta,
    * tarjetas, cambios pendientes, iniciativas — entra al hilo cuando el turno termina,
@@ -1622,6 +1686,7 @@ export function useSearchController() {
       threadDo({ type: "UPSERT", entry: plan });
     };
     const later: { pending: PendingChange[]; rankings: Ranking[]; initiatives: Initiative[] } = { pending: [], rankings: [], initiatives: [] };
+    let shownResults = false;
     const history = thread.entries.flatMap((e) => (e.type === "message" ? [{ role: e.role, text: e.text }] : [])).slice(-12);
     try {
       const done = await streamAgentTurn(
@@ -1639,6 +1704,10 @@ export function useSearchController() {
               steps: (p?.steps ?? []).map((s) => (s.id === t.id ? { ...s, status: t.ok ? "done" : "error", costUsd: t.costUsd, ...(t.error ? { error: t.error } : {}) } : s)),
               spentUsd: Math.round(((p?.spentUsd ?? 0) + t.costUsd) * 10000) / 10000,
             });
+          },
+          onResults: (r) => {
+            showAgentResults(r.display, { runId, request: message, first: !shownResults });
+            shownResults = true;
           },
           onPending: (c) => later.pending.push(c),
           onOptions: (r) => (later.rankings = r),
@@ -1661,6 +1730,11 @@ export function useSearchController() {
       }
       if (later.rankings.length) {
         threadDo({ type: "ADD", entry: { id: `opt-${runId}`, at, type: "options", runId, rankings: later.rankings, discarded: [] } });
+        // Las recomendadas siempre están en la pestaña Vuelos (aunque no entraran en lo mostrado).
+        const recommended = recommendedPicks(later.rankings)
+          .map((p) => findOffer(done.state, p.row.id))
+          .filter((f): f is FlightResult => !!f);
+        if (shownResults && recommended.length) setFlights((prev) => mergeFlights(prev, recommended));
       }
       for (const c of later.pending) proposeAgentChange(c);
       for (const [i, tip] of later.initiatives.entries()) {
@@ -1958,6 +2032,7 @@ export function useSearchController() {
   useEffect(() => {
     if (flightLoading || !flightSearched || searchEpoch === lastFlightsNote.current) return;
     lastFlightsNote.current = searchEpoch;
+    if (searchEpoch === agentEpochRef.current) return; // lo del copiloto ya está en su respuesta
     note(flights.length ? `${flights.length} ${flights.length === 1 ? "vuelo encontrado" : "vuelos encontrados"}` : "Sin vuelos para esa búsqueda");
     if (flights.length > 1 && policyFor(autonomyRef.current).autoRecommend) {
       void explainFlightsChat("¿Cuál conviene y por qué? Respondé en pocas líneas.");
@@ -1968,6 +2043,7 @@ export function useSearchController() {
   useEffect(() => {
     if (!discovery || discovery === lastGridNote.current) return;
     lastGridNote.current = discovery;
+    if (discovery === agentGridRef.current) return;
     const best = topGridOptions(discovery, 1)[0];
     note(best ? `Grilla lista · desde US$ ${Math.round(best.priceUsd).toLocaleString("es-AR")}` : "Grilla lista, sin precios en esa ventana");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2047,6 +2123,9 @@ export function useSearchController() {
     autonomy,
     setAutonomy,
     agentEnabled: AGENT_ENABLED,
+    agentView,
+    viewRequest,
+    showTab,
     copilotBudget,
     setCopilotBudget,
     answerAgentQuestion,

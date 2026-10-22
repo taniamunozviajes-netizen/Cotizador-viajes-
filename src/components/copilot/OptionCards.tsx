@@ -5,11 +5,12 @@ import { LegDetail, money, providerLabel } from "@/components/FlightResults";
 import { formatDuration } from "@/lib/flights/format";
 import type { FlightResult } from "@/lib/flights/types";
 import type { OptionRow, Ranking } from "@/lib/copilot/presentation";
+import { recommendedPicks } from "@/lib/copilot/workspaceView";
 
 /**
- * Tarjetas de opciones del copiloto (Fase 4, T4.3). Cada ranking que consultó el agente
- * ("Escalas más cortas", "Más barato"…) es una columna; dos o más quedan lado a lado
- * cuando hay ancho y se apilan en pantallas angostas.
+ * Tarjetas de opciones del copiloto (Fase 4, T4.3). En el chat quedan SOLO las 2-3
+ * recomendadas (la mejor de cada ranking que consultó el agente: "Escalas más cortas",
+ * "Más barato"…); todo lo demás está en la pestaña Vuelos, con los filtros de siempre.
  *
  * Todo número sale del dataset (no lo redacta la IA) y cada precio lleva su fuente:
  * REFERENCIA (ITA/Google: compara, no se vende) o RESERVABLE (Ignav: se vende).
@@ -208,30 +209,45 @@ function CompareTable({ rows, onClose }: { rows: OptionRow[]; onClose: () => voi
   );
 }
 
-export default function OptionCards({ rankings, discarded, actions }: { rankings: Ranking[]; discarded: string[]; actions: CardActions }) {
+export default function OptionCards({
+  rankings,
+  discarded,
+  actions,
+  onViewAll,
+  totalInTab,
+}: {
+  rankings: Ranking[];
+  discarded: string[];
+  actions: CardActions;
+  /** "Ver en Vuelos": lleva a la pestaña con todos los resultados. */
+  onViewAll?: () => void;
+  /** Cuántas opciones hay en la pestaña Vuelos. */
+  totalInTab?: number;
+}) {
   const [compare, setCompare] = useState<string[]>([]);
-  const visible = useMemo(
-    () => rankings.map((r) => ({ ...r, rows: r.rows.filter((x) => !discarded.includes(x.id)) })).filter((r) => r.rows.length),
-    [rankings, discarded],
-  );
-  const byId = new Map(rankings.flatMap((r) => r.rows).map((r) => [r.id, r]));
+  const picks = useMemo(() => recommendedPicks(rankings, discarded), [rankings, discarded]);
+  const byId = new Map(picks.map((p) => [p.row.id, p.row]));
   const compared = compare.map((id) => byId.get(id)).filter((r): r is OptionRow => !!r);
   const toggle = (id: string) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id].slice(-4)));
-  if (!visible.length) return <p className="cp-system">Descartaste todas las opciones de esta respuesta.</p>;
+  const viewAll = onViewAll && (
+    <button type="button" className="ws-btn cp-view-all" onClick={onViewAll}>
+      {totalInTab && totalInTab > picks.length ? `Ver las ${totalInTab} opciones en Vuelos` : "Ver en Vuelos"}
+    </button>
+  );
+  if (!picks.length) return <p className="cp-system">Descartaste todas las opciones de esta respuesta. {viewAll}</p>;
   return (
     <div className="cp-options">
-      <div className="cp-rankings" data-count={visible.length}>
-        {visible.map((r) => (
-          <section key={r.key} className="cp-ranking" aria-label={r.title}>
-            <h3 className="cp-ranking-title">{r.title}</h3>
-            {r.rows.map((row) => (
-              <OptionCard key={row.id} row={row} actions={actions} compared={compare.includes(row.id)} onToggleCompare={() => toggle(row.id)} />
-            ))}
+      <div className="cp-rankings" data-count={picks.length}>
+        {picks.map(({ label, row }) => (
+          <section key={row.id} className="cp-ranking" aria-label={label}>
+            <h3 className="cp-ranking-title">{label}</h3>
+            <OptionCard row={row} actions={actions} compared={compare.includes(row.id)} onToggleCompare={picks.length > 1 ? () => toggle(row.id) : undefined} />
           </section>
         ))}
       </div>
       {compared.length >= 2 && <CompareTable rows={compared} onClose={() => setCompare([])} />}
       {compared.length === 1 && <p className="cp-hint">Elegí otra tarjeta para comparar.</p>}
+      {viewAll}
     </div>
   );
 }

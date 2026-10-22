@@ -8,6 +8,7 @@
  *   event: plan        → las llamadas pagas que el modelo quiere hacer, con su costo
  *   event: tool_start  → arranca una tool
  *   event: tool_end    → terminó (ok/error, costo, ms)
+ *   event: results     → lo que trajo esa tool, para las pestañas Vuelos / Fechas (en vivo)
  *   event: pending     → un cambio pendiente (diff del pedido, markup, plan sobre el tope)
  *   event: ask         → una pregunta con opciones
  *   event: options     → tarjetas: los rankings consultados, con fuente (Fase 4)

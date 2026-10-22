@@ -13,7 +13,7 @@ import type { FlightFormValues } from "@/components/SearchForm";
 import type { SearchPlan } from "./planSearch";
 
 /** Valores base del formulario (los que el plan no fija quedan en su default sano). */
-const BASE: FlightFormValues = {
+export const BASE_FORM: FlightFormValues = {
   origin: "",
   destination: "",
   departureDate: "",
@@ -52,7 +52,7 @@ const BASE: FlightFormValues = {
 export function planToFormValues(plan: SearchPlan): FlightFormValues {
   const f = plan.flight;
   const common: FlightFormValues = {
-    ...BASE,
+    ...BASE_FORM,
     origin: f.origins.join(", "),
     destination: f.destinations.join(", "),
     departureDate: f.departureDate,
@@ -72,9 +72,9 @@ export function planToFormValues(plan: SearchPlan): FlightFormValues {
       roundTrip: true,
       calMode: "month",
       returnDate: "",
-      windowDays: f.windowDays ?? BASE.windowDays,
-      nightsMin: f.nightsMin ?? BASE.nightsMin,
-      nightsMax: f.nightsMax ?? BASE.nightsMax,
+      windowDays: f.windowDays ?? BASE_FORM.windowDays,
+      nightsMin: f.nightsMin ?? BASE_FORM.nightsMin,
+      nightsMax: f.nightsMax ?? BASE_FORM.nightsMax,
     };
   }
 

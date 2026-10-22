@@ -27,7 +27,7 @@ import type { AgentTurnAccounting } from "@/lib/ai/turnLog";
 import type { PlannedCall, ProposalAction } from "../thread";
 import { rowsOf, searchStateReducer, type QuoteSearchState } from "../state";
 import { TOOLS, getTool, runTool } from "../tools/registry";
-import type { ApiCaller, ToolContext, ToolOutcome } from "../tools/types";
+import type { ApiCaller, ToolContext, ToolDisplay, ToolOutcome } from "../tools/types";
 import { zodToJsonSchema } from "./jsonSchema";
 import type { ChatMessage, ChatModel, ToolCall, ToolSpec } from "./model";
 import { SYSTEM_PROMPT, serializeState, summarizeHistory, type HistoryMessage } from "./prompt";
@@ -108,6 +108,8 @@ export type AgentEvent =
   | { type: "plan"; calls: PlannedCall[]; estimateUsd: number; budgetUsd: number; spentUsd: number; needsConfirmation: boolean }
   | { type: "tool_start"; id: string; tool: string; args: unknown; estimateUsd: number }
   | { type: "tool_end"; id: string; tool: string; ok: boolean; costUsd: number; ms: number; error?: string }
+  /** Lo que trajo una tool, para el workspace (pestañas Vuelos / Fechas), apenas termina. */
+  | { type: "results"; id: string; tool: string; display: ToolDisplay }
   | { type: "text"; delta: string }
   | { type: "pending"; change: PendingChange }
   | { type: "ask"; question: string; options: string[] }
@@ -709,6 +711,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       ms,
       ...(outcome.ok ? {} : { error: outcome.error.message }),
     });
+    if (outcome.ok && outcome.display) emit({ type: "results", id: call.id, tool: call.name, display: outcome.display });
     toolLog.push({ name: call.name, ok: outcome.ok, costUsd: round4(outcome.spentUsd), ms, ...(outcome.ok ? {} : { error: outcome.error.code }) });
     toolCalls.push({ name: call.name, args, ok: outcome.ok, ...(outcome.ok ? { output: outcome.output } : { error: outcome.error.message }) });
     allowed.addValue(outcome.ok ? outcome.output : outcome.error.message);

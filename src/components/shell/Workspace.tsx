@@ -6,7 +6,7 @@ import { spring } from "@/lib/ui/motion";
 import DiscoveryGrid from "@/components/DiscoveryGrid";
 import FlightCalendar from "@/components/FlightCalendar";
 import FlightMatrix from "@/components/FlightMatrix";
-import FlightResults from "@/components/FlightResults";
+import FlightResults, { providerLabel } from "@/components/FlightResults";
 import RisksDialog from "./RisksDialog";
 import type { TripStructure } from "@/lib/flights/tripStructure";
 import HotelResults from "@/components/HotelResults";
@@ -24,6 +24,27 @@ import { flightExclusion } from "@/lib/quote/constraints";
 import { pendingProposals, type WorkspaceTarget } from "@/lib/copilot/thread";
 
 export type WorkspaceTab = "search" | "destinations" | "dates" | "flights" | "hotels";
+
+/**
+ * Aviso arriba de Vuelos / Fechas cuando lo que se ve lo buscó el copiloto: qué pedido
+ * y cuántos resultados de cada fuente (referencia vs reservable), para comprobarlo.
+ */
+function AgentViewNote({ c }: { c: SearchController }) {
+  const v = c.agentView;
+  if (!v) return null;
+  const bySource = new Map<string, number>();
+  for (const f of c.flights) bySource.set(f.provider, (bySource.get(f.provider) ?? 0) + 1);
+  const parts = [...bySource.entries()].map(([p, n]) => `${providerLabel(p)} ${n}`);
+  return (
+    <div className="ws-agent-note" role="status">
+      <IconSpark size={13} />
+      <span>
+        Lo buscó el copiloto: «{v.request.length > 90 ? `${v.request.slice(0, 90)}…` : v.request}»
+        {parts.length > 0 && <> · {parts.join(" · ")}</>}
+      </span>
+    </div>
+  );
+}
 
 interface Props {
   c: SearchController;
@@ -70,6 +91,11 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
   useEffect(() => {
     if (searchRequest > 0) setTab("search");
   }, [searchRequest]);
+
+  // "Ver en Vuelos" desde el chat del copiloto: la pestaña que pide, aunque se haya tocado otra.
+  useEffect(() => {
+    if (c.viewRequest.n > 0 && c.viewRequest.tab !== "activity") setTab(c.viewRequest.tab);
+  }, [c.viewRequest]);
 
   function pick(t: WorkspaceTab) {
     touchedEpoch.current = c.searchEpoch;
@@ -200,6 +226,7 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
             </button>
           </div>
         )}
+        {c.agentView && (activeTab === "flights" || activeTab === "dates") && <AgentViewNote c={c} />}
         {c.searchInfo && <p className="ws-info">{c.searchInfo}</p>}
         {c.resultsStale && (
           <div className="ws-stale" role="status">

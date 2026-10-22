@@ -59,6 +59,8 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
         <OptionCards
           rankings={e.rankings}
           discarded={e.discarded}
+          onViewAll={() => c.showTab("flights")}
+          totalInTab={c.flights.length}
           actions={{
             offerOf: c.offerOfRow,
             onAdd: c.addRowToQuote,

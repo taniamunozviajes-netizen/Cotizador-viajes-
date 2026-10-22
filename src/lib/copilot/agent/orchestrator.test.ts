@@ -88,8 +88,14 @@ describe("loop de tool calling", () => {
     expect(r.accounting.guard).toBe("ok");
     expect(r.spent.providerUsd).toBeGreaterThan(0);
     const types = events.map((e) => e.type);
-    // Fase 4: después de las tools, las tarjetas (y las iniciativas); el texto, al final.
-    expect(types.slice(0, 4)).toEqual(["plan", "tool_start", "tool_end", "options"]);
+    // Los resultados van al workspace apenas termina la tool; después las tarjetas; el texto, al final.
+    expect(types.slice(0, 5)).toEqual(["plan", "tool_start", "tool_end", "results", "options"]);
+    const shown = events.find((e) => e.type === "results");
+    expect(shown).toMatchObject({ type: "results", tool: "search_flights", display: { kind: "flights", tool: "search_flights" } });
+    if (shown?.type === "results" && shown.display.kind === "flights") {
+      expect(shown.display.results.length).toBe(shown.display.total);
+      expect(shown.display.searchId).toBe(r.state.searches.at(-1)?.id);
+    }
     expect(types.slice(types.indexOf("text"))).toEqual(types.filter((t) => t === "text"));
     expect(r.rankings[0]?.rows[0]?.source).toBeDefined();
     // Lo que mostró queda como decisión (resuelve "la segunda opción anterior").

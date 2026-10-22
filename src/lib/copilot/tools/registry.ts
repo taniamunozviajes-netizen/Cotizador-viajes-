@@ -50,7 +50,7 @@ export async function runTool(name: string, rawArgs: unknown, ctx: ToolContext):
   }
   try {
     const r = await tool.run(parsed.data, ctx);
-    return { ok: true, tool: name, output: r.output, state: r.state, spentUsd: r.spentUsd ?? 0, warnings: r.warnings ?? [] };
+    return { ok: true, tool: name, output: r.output, state: r.state, spentUsd: r.spentUsd ?? 0, warnings: r.warnings ?? [], ...(r.display ? { display: r.display } : {}) };
   } catch (err) {
     // Una tool paga que falló deja registrada la búsqueda (con su costo estimado) en
     // el estado que adjunta al error: el gasto del pedido nunca se subestima.
