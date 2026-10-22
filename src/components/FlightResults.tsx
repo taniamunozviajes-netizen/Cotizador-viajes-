@@ -29,7 +29,8 @@ import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
 import type { TripStructure } from "@/lib/flights/tripStructure";
 import type { PriceContext } from "@/lib/flights/priceIntelligence";
 import type { VerifyOutcome } from "@/lib/flights/verifyParams";
-import { deltaLabel, marketReferences } from "@/lib/flights/marketReference";
+import { bookableTwins, deltaLabel, marketReferences } from "@/lib/flights/marketReference";
+import PriceOrigin, { type OriginSearch } from "./PriceOrigin";
 
 export function money(n: number, currency: string) {
   return new Intl.NumberFormat("es-AR", {
@@ -55,6 +56,16 @@ export function providerLabel(id: string): string {
     default:
       return id;
   }
+}
+
+/** Hora de consulta de un precio ("14:32"), en la zona de la agencia. */
+function fetchedTime(f: FlightResult): string {
+  const iso = f.provenance?.fetchedAt ?? f.fetchedAt;
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ""
+    : d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 }
 
 /** Iniciales de la aerolínea para el avatar. */
@@ -131,6 +142,10 @@ interface Props {
   onLoadBookingOptions: (flight: FlightResult) => Promise<BookingOption[]>;
   /** Pasajeros que pagan tarifa: el precio del proveedor es el total para todos. */
   pax?: number;
+  /** Búsqueda del copiloto que trajo cada vuelo (por id): va en "de dónde salió". */
+  origins?: Map<string, OriginSearch>;
+  /** Vuelos que recomendó el copiloto (id → por qué: "Más barato"…). */
+  recommended?: Map<string, string>;
   /** F7-UI: las cuatro consultas sobre una oferta. Sin esto, la fila no las ofrece. */
   insights?: Omit<OfferInsightsProps, "verify" | "markets" | "structures" | "priceContext"> & {
     /** La oferta abierta (o null al cerrarla): el copiloto la toma como contexto. */
@@ -149,6 +164,8 @@ export default function FlightResults({
   onLoadBookingOptions,
   pax = 1,
   insights,
+  origins,
+  recommended,
 }: Props) {
   const [filters, setFilters] = useState<FlightFilterState>(defaultFilterState);
   const [showMore, setShowMore] = useState(false);
@@ -160,6 +177,8 @@ export default function FlightResults({
   const airlines = useMemo(() => availableAirlines(results), [results]);
   // Referencia de mercado de cada vendible (mismo itinerario en ITA / Google Flights).
   const refs = useMemo(() => marketReferences(results), [results]);
+  // Y al revés: la tarifa reservable de cada precio de referencia (si se confirmó en Ignav).
+  const twins = useMemo(() => bookableTwins(results), [results]);
   const sorted = useMemo(() => filterAndSortFlights(results, filters), [results, filters]);
 
   // Orden estable: con el puntero o el foco dentro de la lista nada cambia de lugar
@@ -510,6 +529,16 @@ export default function FlightResults({
                       </span>
                     )}
                     {f.id === cheapestId && <span className="badge cheapest">más barato</span>}
+                    {recommended?.get(f.id) && (
+                      <span className="badge is-copilot" title="Lo recomendó el copiloto">
+                        ✦ {recommended.get(f.id)}
+                      </span>
+                    )}
+                    {f.bookable && (
+                      <span className="badge is-bookable" title={`Tarifa vendible de ${providerLabel(f.provider)}`}>
+                        reservable
+                      </span>
+                    )}
                     {f.confidence === "estimated" && (
                       <span
                         className="badge is-warn"
@@ -527,7 +556,10 @@ export default function FlightResults({
                   <div className="row-meta">
                     {out.carrier} · {metaParts.join(" · ")}
                     {f.bags?.checked ? " · bodega incluida" : f.bags?.carryOn ? " · solo equipaje de mano" : ""}
-                    <span data-seller> · {providerLabel(f.provider)}</span>
+                    <span data-seller>
+                      {" "}· {providerLabel(f.provider)}
+                      {fetchedTime(f) ? ` · consultado ${fetchedTime(f)}` : ""}
+                    </span>
                   </div>
                   {f.requiresSelfTransfer && (
                     <div className="warn">⚠ Requiere autoconexión (la gestionás vos)</div>
@@ -539,6 +571,11 @@ export default function FlightResults({
                     <div className="sub row-ref" data-seller title="Precio de mercado del mismo itinerario en la fuente de referencia">
                       {providerLabel(refs.get(f.id)!.provider)} {money(refs.get(f.id)!.priceUsd, "USD")}
                       {refs.get(f.id)!.delta !== null && ` · ${deltaLabel(refs.get(f.id)!.delta as number)}`}
+                    </div>
+                  )}
+                  {twins.get(f.id) && (
+                    <div className="sub row-ref" data-seller title="Tarifa reservable del mismo itinerario">
+                      {providerLabel(twins.get(f.id)!.provider)} {money(twins.get(f.id)!.priceUsd, "USD")} reservable
                     </div>
                   )}
                   <div className="sub">
@@ -641,6 +678,24 @@ export default function FlightResults({
                       )}
                     </div>
                   )}
+
+                  <div className="u-mt6" data-seller>
+                    <div className="leg-title">De dónde salió</div>
+                    <PriceOrigin
+                      provider={f.provider}
+                      source={f.bookable ? "bookable" : "reference"}
+                      at={f.provenance?.fetchedAt ?? f.fetchedAt}
+                      provenance={f.provenance}
+                      search={origins?.get(f.id) ?? null}
+                      twin={
+                        twins.get(f.id)
+                          ? { provider: twins.get(f.id)!.provider, source: "bookable", priceUsd: twins.get(f.id)!.priceUsd, at: twins.get(f.id)!.at }
+                          : refs.get(f.id)
+                            ? { provider: refs.get(f.id)!.provider, source: "reference", priceUsd: refs.get(f.id)!.priceUsd, at: refs.get(f.id)!.at }
+                            : null
+                      }
+                    />
+                  </div>
 
                   {insights && (
                     <OfferInsights

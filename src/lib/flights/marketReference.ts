@@ -64,3 +64,36 @@ export function deltaLabel(delta: number): string {
   if (pct === 0) return "igual";
   return `${pct > 0 ? "+" : "−"}${Math.abs(pct).toLocaleString("es-AR", { maximumFractionDigits: 1 })} %`;
 }
+
+/** Tarifa reservable del mismo itinerario, por id de vuelo de REFERENCIA. */
+export interface BookableTwin {
+  priceUsd: number;
+  provider: string;
+  at?: string;
+  /** Id del vuelo reservable (para ir a él en la lista). */
+  id: string;
+}
+
+/**
+ * El espejo de `marketReferences`: para cada precio de referencia (ITA, Google) la
+ * tarifa RESERVABLE del mismo itinerario, si se buscó. Si hay varias, la más barata.
+ */
+export function bookableTwins(flights: readonly FlightResult[]): Map<string, BookableTwin> {
+  const cheapestBookable = new Map<string, { usd: number; f: FlightResult }>();
+  for (const f of flights) {
+    if (!f.bookable) continue;
+    const usd = usdOf(f);
+    if (usd === null) continue;
+    const key = flightItineraryKey(f);
+    const prev = cheapestBookable.get(key);
+    if (!prev || usd < prev.usd) cheapestBookable.set(key, { usd, f });
+  }
+  const out = new Map<string, BookableTwin>();
+  if (cheapestBookable.size === 0) return out;
+  for (const f of flights) {
+    if (f.bookable) continue;
+    const twin = cheapestBookable.get(flightItineraryKey(f));
+    if (twin) out.set(f.id, { priceUsd: twin.usd, provider: twin.f.provider, at: twin.f.provenance?.fetchedAt ?? twin.f.fetchedAt, id: twin.f.id });
+  }
+  return out;
+}

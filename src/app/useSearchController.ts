@@ -1764,6 +1764,11 @@ export function useSearchController() {
   // --- Fase 4: acciones de las tarjetas, la ficha y las iniciativas -------------
   /** La oferta cruda de una tarjeta (la guardada en el dataset del copiloto). */
   const offerOfRow = (row: OptionRow) => findOffer(sessionRef.current.copilot ?? EMPTY_SEARCH_STATE, row.id);
+  /** La búsqueda que trajo una tarjeta (para "de dónde salió"). */
+  const originOfRow = (row: OptionRow) => {
+    const s = (sessionRef.current.copilot ?? EMPTY_SEARCH_STATE).searches.find((x) => x.id === row.searchId);
+    return s ? { searchId: s.id, tool: s.tool, at: s.at, params: s.params } : null;
+  };
 
   function decide(text: string, itineraryIds?: string[]) {
     const at = new Date().toISOString();
@@ -2133,6 +2138,7 @@ export function useSearchController() {
     copilotState,
     priceTtlHours,
     offerOfRow,
+    originOfRow,
     addRowToQuote,
     discardRow,
     proposeAlternatives,

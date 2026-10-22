@@ -63,6 +63,7 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
           totalInTab={c.flights.length}
           actions={{
             offerOf: c.offerOfRow,
+            originOf: c.originOfRow,
             onAdd: c.addRowToQuote,
             onDiscard: (row) => c.discardRow(e.id, row),
             selectedOfferId: c.selectedFlight?.id,
@@ -81,6 +82,7 @@ function Entry({ e, c }: { e: ThreadEntry; c: SearchController }) {
               row={row}
               actions={{
                 offerOf: c.offerOfRow,
+                originOf: c.originOfRow,
                 onAdd: (r) => {
                   c.addRowToQuote(r);
                   done();

@@ -2305,6 +2305,16 @@ body:has(.ws-list-page) {
 .card-head.is-bare { padding: 0; border: 0; }
 .dot.is-accent { background: var(--text); }
 .badge.is-warn { background: var(--warn-soft); color: var(--warn); }
+.badge.is-bookable { background: transparent; border: 1px solid var(--text-2); color: var(--text); padding: 1px 7px; }
+.badge.is-copilot { background: var(--text); color: var(--bg, var(--paper)); }
+
+/* "De dónde salió" un precio (vuelos del workspace y tarjetas del copiloto). */
+.price-origin { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; margin: 4px 0 0; font-size: 12px; color: var(--text-2); }
+.price-origin dt { color: var(--text-3); }
+.price-origin dd { margin: 0; overflow-wrap: anywhere; }
+.price-origin b { font-weight: 650; color: var(--text); }
+.price-origin code { font-size: 11px; }
+.price-origin-params { display: block; color: var(--text-3); }
 
 /* TripBrief — "Contame el viaje" dentro del copiloto */
 .tb { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
@@ -3513,6 +3523,9 @@ button.mx-cell:active:not(:disabled) {
 .cp-card-meta { overflow-wrap: anywhere; }
 .cp-card-id { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; color: var(--text-3); overflow-wrap: anywhere; }
 .cp-card-id[data-stale] { color: var(--warn); }
+.cp-card-twin { color: var(--text); font-variant-numeric: tabular-nums; }
+.cp-card-twin[data-source="reference"] { color: var(--text-2); }
+.cp-card-twin .cp-price-pp { display: inline; margin-left: 4px; }
 .cp-card-detail { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--hairline); }
 .cp-card-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
 .cp-card-actions .cp-mini-primary { margin-left: auto; }

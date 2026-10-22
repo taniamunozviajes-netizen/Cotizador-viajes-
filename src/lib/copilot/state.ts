@@ -460,6 +460,7 @@ function rowFrom(v: unknown, searchId: string): FlightRow | null {
   return {
     id,
     offerId: str(v.offerId) ?? id,
+    itineraryHash: str(v.itineraryHash) ?? "",
     provider: str(v.provider) ?? "",
     bookable: v.bookable === true,
     departureDate,

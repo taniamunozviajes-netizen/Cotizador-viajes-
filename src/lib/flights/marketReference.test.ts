@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deltaLabel, marketReferences } from "./marketReference";
+import { bookableTwins, deltaLabel, marketReferences } from "./marketReference";
 import { itemFromFlight } from "@/lib/quote/v2/items";
 import type { FlightResult } from "./types";
 
@@ -64,5 +64,19 @@ describe("itemFromFlight — la referencia viaja con el ítem", () => {
 
   it("sin referencia, el ítem no la inventa", () => {
     expect(itemFromFlight(flight("s1", "ignav", true, 1040), { pax, optionMarkup: 15 }).reference).toBeUndefined();
+  });
+});
+
+describe("bookableTwins", () => {
+  it("cada referencia con la tarifa reservable más barata del mismo itinerario", () => {
+    const twins = bookableTwins([
+      flight("ita-1", "itamx", false, 900),
+      flight("ig-1", "ignav", true, 990),
+      flight("ig-2", "ignav", true, 980),
+      flight("ita-2", "itamx", false, 700, "100"),
+    ]);
+    expect(twins.get("ita-1")).toMatchObject({ id: "ig-2", provider: "ignav", priceUsd: 980 });
+    expect(twins.has("ita-2")).toBe(false);
+    expect(twins.has("ig-1")).toBe(false);
   });
 });

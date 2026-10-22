@@ -11,7 +11,7 @@
  */
 
 import { layoverMinutes } from "./format";
-import { productKey } from "./identity";
+import { flightItineraryKey, productKey } from "./identity";
 import type { FlightLeg, FlightResult } from "./types";
 
 export interface Layover {
@@ -28,6 +28,11 @@ export interface NormalizedItinerary {
   id: string;
   /** Id del resultado en pantalla (el de FlightResult, para seleccionarlo). */
   offerId: string;
+  /**
+   * Hash del itinerario SIN proveedor (vuelos + horarios): el mismo vuelo en ITA, Google
+   * e Ignav da el mismo valor. Empareja la referencia con su tarifa reservable.
+   */
+  itineraryHash: string;
   provider: string;
   bookable: boolean;
   /** Fecha local de salida (YYYY-MM-DD). */
@@ -113,6 +118,7 @@ export function normalizeItinerary(r: FlightResult): NormalizedItinerary {
   return {
     id: stableItineraryId(r),
     offerId: r.id,
+    itineraryHash: hash36(flightItineraryKey(r)),
     provider: r.provider,
     bookable: r.bookable,
     departureDate: (first?.departsAt ?? "").slice(0, 10),

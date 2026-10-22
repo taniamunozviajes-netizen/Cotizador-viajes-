@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeFlight, syntheticMonth } from "./fixtures";
 import { stateWith } from "./eval/agent";
 import { searchStateReducer } from "./state";
-import { buildWhy, nearbySaving, rankingsFromCalls, stepLabel } from "./presentation";
+import { buildWhy, nearbySaving, optionRowOf, rankingsFromCalls, stepLabel } from "./presentation";
 import { queryFlights } from "./query";
 import { rowsOf } from "./state";
 
@@ -88,5 +88,20 @@ describe("stepLabel (plan en vivo)", () => {
     );
     expect(stepLabel("query_flights", { sort: { by: "shortestLayover" } })).toBe("Consultar: escalas más cortas");
     expect(stepLabel("draft_quote_option", { tier: "comoda" })).toBe("Borrador: Cómoda");
+  });
+});
+
+describe("twin (el mismo vuelo en la otra fuente)", () => {
+  it("la referencia muestra su tarifa de Ignav y viceversa; otro vuelo no cuenta", () => {
+    const spec = { date: "2027-03-15", origin: "EZE", destination: "MAD", depMin: 1300, carrier: "IB", flightNumber: "6844" };
+    const s = stateWith([
+      { id: "s1", results: [makeFlight({ ...spec, priceUsd: 900, provider: "itamx", bookable: false }), makeFlight({ ...spec, flightNumber: "6000", priceUsd: 700, provider: "itamx", bookable: false })] },
+      { id: "s2", results: [makeFlight({ ...spec, priceUsd: 980, provider: "ignav" })] },
+    ]);
+    const [ref, other] = s.searches[0].rows.sort((a, b) => (b.priceUsd ?? 0) - (a.priceUsd ?? 0));
+    const bookable = s.searches[1].rows[0];
+    expect(optionRowOf(s, ref.id)?.twin).toMatchObject({ id: bookable.id, provider: "ignav", source: "bookable", priceUsd: 980 });
+    expect(optionRowOf(s, bookable.id)?.twin).toMatchObject({ id: ref.id, provider: "itamx", source: "reference", priceUsd: 900 });
+    expect(optionRowOf(s, other.id)?.twin).toBeNull();
   });
 });

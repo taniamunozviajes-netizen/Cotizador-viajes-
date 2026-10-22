@@ -6,6 +6,8 @@ import { formatDuration } from "@/lib/flights/format";
 import type { FlightResult } from "@/lib/flights/types";
 import type { OptionRow, Ranking } from "@/lib/copilot/presentation";
 import { recommendedPicks } from "@/lib/copilot/workspaceView";
+import { stampLabel } from "@/lib/copilot/activity";
+import PriceOrigin, { type OriginSearch } from "@/components/PriceOrigin";
 
 /**
  * Tarjetas de opciones del copiloto (Fase 4, T4.3). En el chat quedan SOLO las 2-3
@@ -76,6 +78,8 @@ export interface CardActions {
   offerOf: (row: OptionRow) => FlightResult | undefined;
   /** El vuelo que ya está en la cotización (resalta la tarjeta). */
   selectedOfferId?: string;
+  /** La búsqueda del copiloto que trajo la fila (para "de dónde salió"). */
+  originOf?: (row: OptionRow) => OriginSearch | null;
 }
 
 export function OptionCard({
@@ -120,14 +124,29 @@ export function OptionCard({
         {row.route.replace("-", " → ")} · {row.carriers.join("/") || "?"}
         {row.checkedBags ? ` · ${row.checkedBags} valija` : ""}
       </div>
-      <div className="cp-card-id" title={`Cotizado ${ageLabel(row.pricedAt)}`}>
+      {row.twin && row.twin.priceUsd !== null && (
+        <div className="cp-card-twin" data-source={row.twin.source}>
+          {row.twin.source === "bookable" ? "Confirmado en " : "Referencia "}
+          {providerLabel(row.twin.provider)}: <PriceLabel totalUsd={row.twin.priceUsd} perPersonUsd={row.twin.perPersonUsd} pax={row.pax} />{" "}
+          ({row.twin.source === "bookable" ? "reservable" : "referencia"})
+        </div>
+      )}
+      <div className="cp-card-id" title={row.pricedAt ? `Consultado ${stampLabel(row.pricedAt)}` : undefined}>
         {row.id}
-        {row.pricedAt ? ` · ${ageLabel(row.pricedAt)}` : ""}
+        {row.pricedAt ? ` · consultado ${stampLabel(row.pricedAt)} (${ageLabel(row.pricedAt)})` : ""}
       </div>
-      {open && offer && (
+      {open && (
         <div className="cp-card-detail">
-          <LegDetail leg={offer.outbound} title="Ida" />
-          {offer.inbound && <LegDetail leg={offer.inbound} title="Vuelta" />}
+          {offer && <LegDetail leg={offer.outbound} title="Ida" />}
+          {offer?.inbound && <LegDetail leg={offer.inbound} title="Vuelta" />}
+          <PriceOrigin
+            provider={row.provider}
+            source={row.source}
+            at={row.pricedAt}
+            provenance={offer?.provenance}
+            search={actions.originOf?.(row) ?? null}
+            twin={row.twin ? { provider: row.twin.provider, source: row.twin.source, priceUsd: row.twin.priceUsd, at: row.twin.at } : null}
+          />
         </div>
       )}
       <div className="cp-card-actions">
@@ -136,11 +155,9 @@ export function OptionCard({
             Comparar
           </button>
         )}
-        {offer && (
-          <button type="button" className="cp-mini" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? "Ocultar" : "Detalle"}
-          </button>
-        )}
+        <button type="button" className="cp-mini" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? "Ocultar" : "Detalle y origen"}
+        </button>
         {actions.onDiscard && (
           <button type="button" className="cp-mini" onClick={() => actions.onDiscard?.(row)}>
             Descartar

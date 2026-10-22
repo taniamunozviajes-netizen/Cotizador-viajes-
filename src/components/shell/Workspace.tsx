@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { spring } from "@/lib/ui/motion";
 import DiscoveryGrid from "@/components/DiscoveryGrid";
@@ -22,6 +22,8 @@ import { shortDay } from "@/lib/quote/v2/items";
 import { flightDates } from "@/lib/quote/package";
 import { flightExclusion } from "@/lib/quote/constraints";
 import { pendingProposals, type WorkspaceTarget } from "@/lib/copilot/thread";
+import type { OriginSearch } from "@/components/PriceOrigin";
+import { recommendedPicks } from "@/lib/copilot/workspaceView";
 
 export type WorkspaceTab = "search" | "destinations" | "dates" | "flights" | "hotels";
 
@@ -166,6 +168,22 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
       </div>
     );
   };
+
+  // Comprobación: qué búsqueda del copiloto trajo cada vuelo y cuáles recomendó.
+  const searches = c.copilotState.searches;
+  const origins = useMemo(() => {
+    const m = new Map<string, OriginSearch>();
+    for (const s of searches) for (const r of s.rows) m.set(r.offerId, { searchId: s.id, tool: s.tool, at: s.at, params: s.params });
+    return m;
+  }, [searches]);
+  const agentRunId = c.agentView?.runId;
+  const entries = c.session.thread?.entries;
+  const recommended = useMemo(() => {
+    const m = new Map<string, string>();
+    const opt = [...(entries ?? [])].reverse().find((e) => e.type === "options" && e.runId === agentRunId);
+    if (opt?.type === "options") for (const p of recommendedPicks(opt.rankings, opt.discarded)) m.set(p.row.offerId, p.label);
+    return m;
+  }, [entries, agentRunId]);
 
   // Restricciones de días del cliente: la grilla raya, la lista oculta con aviso.
   const k = c.session.intent.preferences?.constraints;
@@ -361,6 +379,8 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
               selectedId={c.selectedFlight?.id}
               onSelect={c.selectFlight}
               onLoadBookingOptions={c.loadBookingOptions}
+              origins={origins}
+              recommended={recommended}
               insights={{
                 verifyByOffer: c.verifyByOffer,
                 marketsByOffer: c.marketsByOffer,

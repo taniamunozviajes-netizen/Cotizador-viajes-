@@ -31,6 +31,22 @@ export interface OptionRow extends CompactRow {
   /** `priceUsd` es el TOTAL del grupo; esto, por persona, con los pasajeros que pagan. */
   perPersonUsd: number | null;
   pax: number;
+  /**
+   * El MISMO vuelo en la otra fuente (referencia ↔ reservable), si se buscó: así la
+   * tarjeta muestra los dos precios, cada uno con su rótulo. Nunca se mezclan.
+   */
+  twin?: TwinPrice | null;
+}
+
+/** El mismo itinerario visto en otra fuente. */
+export interface TwinPrice {
+  id: string;
+  provider: string;
+  source: PriceSource;
+  priceUsd: number | null;
+  perPersonUsd: number | null;
+  /** ISO: cuándo se obtuvo ese precio. */
+  at: string;
 }
 
 export interface Ranking {
@@ -93,11 +109,35 @@ export function optionRow(r: FlightRow, pricedAt: string, pax = 1): OptionRow {
   };
 }
 
+/**
+ * El mismo itinerario en la OTRA fuente (si es referencia, su tarifa de Ignav; si es
+ * reservable, la referencia más barata). Lo más reciente gana entre reservables.
+ */
+export function twinOf(state: QuoteSearchState, r: FlightRow, fallbackPax = 1): TwinPrice | null {
+  if (!r.itineraryHash) return null;
+  let best: FlightRow | null = null;
+  for (const x of rowsOf(state)) {
+    if (x.itineraryHash !== r.itineraryHash || x.source === r.source || x.priceUsd === null) continue;
+    if (!best) best = x;
+    else if (x.source === "reference" ? x.priceUsd < (best.priceUsd ?? Infinity) : (findSearch(state, x.searchId)?.at ?? "") >= (findSearch(state, best.searchId)?.at ?? "")) best = x;
+  }
+  if (!best) return null;
+  const pax = rowPax(state, best, fallbackPax);
+  return {
+    id: best.id,
+    provider: best.provider,
+    source: best.source,
+    priceUsd: best.priceUsd,
+    perPersonUsd: best.priceUsd === null ? null : perPerson(best.priceUsd, pax),
+    at: findSearch(state, best.searchId)?.at ?? "",
+  };
+}
+
 /** La fila de tarjeta de un id del dataset (null si ya no está). */
 export function optionRowOf(state: QuoteSearchState, id: string, fallbackPax = 1): OptionRow | null {
   const r = findRow(state, id);
   if (!r) return null;
-  return optionRow(r, findSearch(state, r.searchId)?.at ?? "", rowPax(state, r, fallbackPax));
+  return { ...optionRow(r, findSearch(state, r.searchId)?.at ?? "", rowPax(state, r, fallbackPax)), twin: twinOf(state, r, fallbackPax) };
 }
 
 interface CallLike {
