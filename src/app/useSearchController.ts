@@ -122,6 +122,8 @@ export interface AgentView {
   /** Búsquedas del dataset que alimentan la pestaña. */
   searchIds: string[];
   at: string;
+  /** La respuesta ya salió pero una fuente lenta sigue llenando la pestaña. */
+  loading?: boolean;
 }
 
 /** Fusiona listas de vuelos, deduplica por id y ordena por precio ascendente. */
@@ -1716,6 +1718,7 @@ export function useSearchController() {
             showAgentResults(r.display, { runId, request: message, first: !shownResults });
             shownResults = true;
           },
+          onClose: () => setAgentView((v) => (v && v.runId === runId && v.loading ? { ...v, loading: false } : v)),
           onPending: (c) => later.pending.push(c),
           onOptions: (r) => (later.rankings = r),
           onInitiative: (i) => later.initiatives.push(i),
@@ -1723,6 +1726,7 @@ export function useSearchController() {
         },
       );
       dispatch({ type: "COPILOT", action: { type: "REPLACE", state: done.state } });
+      if (done.background) setAgentView((v) => (v && v.runId === runId ? { ...v, loading: true } : v));
       if (done.tripFill) applyTripFill(done.tripFill);
       if (plan) putPlan({ status: done.stoppedBy === "budget" ? "blocked" : "done", spentUsd: done.spent.totalUsd, capUsd: done.budgetUsd });
       const at = new Date().toISOString();

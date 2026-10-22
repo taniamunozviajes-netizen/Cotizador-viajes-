@@ -29,6 +29,12 @@ export type ApiPath =
 /** POST a una ruta de la API. Lanza `ToolError` si la ruta responde con error. */
 export type ApiCaller = (path: ApiPath, body: unknown, signal?: AbortSignal) => Promise<unknown>;
 
+/**
+ * POST a una ruta en modo STREAMING (`?stream=true`, SSE): cada evento llega por
+ * `onEvent` a medida que sale. Resuelve al cerrar el stream.
+ */
+export type ApiEventsCaller = (path: ApiPath, body: unknown, signal: AbortSignal | undefined, onEvent: (event: string, data: unknown) => void) => Promise<void>;
+
 export interface ToolContext {
   state: QuoteSearchState;
   /** La intención de la cotización (ruta, fechas, pax): vive en la sesión v2. */
@@ -46,6 +52,19 @@ export interface ToolContext {
    * volvió, la fuente rápida de un calendario). La UI los suma; no van al modelo.
    */
   onDisplay?: (d: ToolDisplay) => void;
+  /** Llamador en streaming (si no está, la tool usa `api` y espera la respuesta entera). */
+  apiEvents?: ApiEventsCaller;
+  /**
+   * Instante (epoch ms) en que la tool tiene que devolver lo que tenga: una fuente lenta
+   * no tira el turno. Lo que falta sigue con `defer`.
+   */
+  deadline?: number;
+  /**
+   * Trabajo que sigue DESPUÉS de que la tool devolvió (la fuente lenta): sus resultados
+   * van a la pestaña por `onDisplay` aunque la respuesta del chat ya haya salido.
+   * `describe` dice qué llegó tarde (para la actividad).
+   */
+  defer?: (work: Promise<unknown>, describe: () => string) => void;
 }
 
 export type ToolErrorCode = "unknown_tool" | "invalid_args" | "guard" | "not_found" | "provider_error" | "timeout";

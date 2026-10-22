@@ -387,3 +387,53 @@ describe("llamador en proceso", () => {
     await expect(inProcessApi("/api/flights/compare-structures", { outbounds: "x" })).rejects.toMatchObject({ code: "invalid_args" });
   });
 });
+
+describe("plazos: lo lento sigue en la pestaña", () => {
+  it("explore_dates en streaming: al vencer el plazo devuelve la grilla de referencia y difiere la verificación", async () => {
+    const grid = { cells: [{ departureDate: "2027-03-01", returnDate: "2027-03-08", nights: 7, price: 700, currency: "USD", priceKind: "reference" }], attempts: [{ id: "gflights", status: "ok", cells: 1 }] };
+    const shown: string[] = [];
+    const deferred: Promise<unknown>[] = [];
+    const ctx: ToolContext = {
+      ...ctxOf(fakeApi(() => ({})).api),
+      apiEvents: async (_path, _body, _signal, onEvent) => {
+        onEvent("grid", grid);
+        await new Promise((r) => setTimeout(r, 120));
+        onEvent("result", { ...grid, cheapestSellable: { price: 760 } });
+      },
+      deadline: Date.now() + 30,
+      onDisplay: (d) => shown.push(d.kind === "grid" && d.partial ? "parcial" : "completa"),
+      defer: (work) => deferred.push(work),
+    };
+    const r = await runTool("explore_dates", { origin: "EZE", destination: "MAD", startDate: "2027-03-01", windowDays: 7, nightsMin: 7, nightsMax: 7 }, ctx);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.output).toMatchObject({ partial: true, cellsWithPrice: 1 });
+    expect(r.warnings.join(" ")).toMatch(/pestaña Fechas/);
+    expect(deferred).toHaveLength(1);
+    await deferred[0];
+    expect(shown).toEqual(["parcial", "completa"]);
+  });
+
+  it("price_calendar: si ITA no llega a tiempo, devuelve Google y el calendario se completa después", async () => {
+    const deferred: Promise<unknown>[] = [];
+    const shown: number[] = [];
+    const api: ApiCaller = async (_path, body) => {
+      const src = ((body as { sources: string[] }).sources ?? [])[0];
+      if (src === "itamx") await new Promise((r) => setTimeout(r, 120));
+      return { days: [{ date: "2027-01-01", price: src === "itamx" ? 80 : 95, currency: "USD" }], cheapestDate: "2027-01-01", cheapestPrice: src === "itamx" ? 80 : 95 };
+    };
+    const ctx: ToolContext = {
+      ...ctxOf(api),
+      deadline: Date.now() + 30,
+      onDisplay: (d) => shown.push(d.kind === "calendar" ? Number((d.calendar as { cheapestPrice: number }).cheapestPrice) : -1),
+      defer: (work) => deferred.push(work),
+    };
+    const r = await runTool("price_calendar", { origin: "TUC", destination: "AEP", startDate: "2027-01-01", days: 7 }, ctx);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.output).toMatchObject({ sources: expect.arrayContaining([{ id: "itamx", status: "timeout" }]) });
+    await deferred[0];
+    // Google primero (95); cuando llega ITA, la pestaña se actualiza con el más barato (80).
+    expect(shown).toEqual([95, 80]);
+  });
+});

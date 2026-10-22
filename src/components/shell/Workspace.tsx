@@ -44,6 +44,7 @@ function AgentViewNote({ c }: { c: SearchController }) {
       <span>
         Lo buscó el copiloto: «{v.request.length > 90 ? `${v.request.slice(0, 90)}…` : v.request}»
         {parts.length > 0 && <> · {parts.join(" · ")}</>}
+        {v.loading && <b> · sigue cargando (ITA o la verificación): se suma solo</b>}
       </span>
     </div>
   );

@@ -451,3 +451,58 @@ describe("Actividad IA: el registro del pedido", () => {
     expect(r.activity.steps).toEqual([expect.objectContaining({ tool: "search_flights", status: "blocked", estimateUsd: 0.002 })]);
   });
 });
+
+describe("robustez: una fuente lenta no tira el turno", () => {
+  it("al vencer su plazo la tool devuelve lo que llegó (Google), el turno responde y ITA sigue llenando la pestaña", async () => {
+    const api = fakeApi({ itaSlowMs: 250 });
+    const events: AgentEvent[] = [];
+    let n = 0;
+    const r = await runAgentTurn(input(), {
+      model: scriptedModel([
+        { tools: [{ name: "search_flights", args: SEARCH }] },
+        (ctx) => {
+          const o = ctx.results[0].output as { partial?: boolean; stillLoading?: string[]; itineraries: number };
+          return { text: `Parcial: ${o.itineraries} itinerarios de Google; ${o.stillLoading?.join(", ")} sigue cargando.` };
+        },
+      ]),
+      api: api.api,
+      emit: (e) => events.push(e),
+      newId: (x) => `${x}${++n}`,
+      toolTimeoutMs: 60,
+      toolHardGraceMs: 5_000,
+    });
+    expect(r.stoppedBy).toBe("answer");
+    expect(r.toolCalls[0]).toMatchObject({ ok: true, output: { partial: true, stillLoading: ["ITA Matrix"] } });
+    expect(r.text).toMatch(/ITA Matrix sigue cargando/);
+    expect(r.background.pending).toBe(1);
+    const atDone = events.length;
+    await r.background.settled;
+    // Después de la respuesta llegan los resultados de ITA a la pestaña…
+    const late = events.slice(atDone);
+    const lateResults = late.filter((e) => e.type === "results");
+    expect(lateResults.length).toBeGreaterThan(0);
+    const last = lateResults.at(-1);
+    expect(last?.type === "results" && last.display.kind === "flights" && last.display.results.some((f) => f.provider === "itamx")).toBe(true);
+    // …y la actividad lo dice.
+    const act = late.filter((e) => e.type === "activity").at(-1);
+    expect(act?.type === "activity" && act.activity.steps[0].late?.summary).toMatch(/ITA Matrix/);
+  });
+
+  it("una tool que no devuelve se corta por su plazo duro y vuelve al modelo como timeout", async () => {
+    const offer = makeFlight({ date: "2027-03-12", origin: "EZE", destination: "MAD", priceUsd: 900, provider: "itamx", bookable: false });
+    const state = stateWith([{ id: "s1", results: [offer] }]);
+    const id = state.searches[0].rows[0].id;
+    const api = fakeApi({ slowFlights: true });
+    const r = await runAgentTurn(input({ state }), {
+      model: scriptedModel([{ tools: [{ name: "confirm_bookable", args: { ids: [id] } }] }, { text: "Ignav no respondió a tiempo: la opción sigue como referencia." }]),
+      api: api.api,
+      toolTimeoutMs: 20,
+      toolHardGraceMs: 20,
+    });
+    expect(r.toolCalls[0]).toMatchObject({ name: "confirm_bookable", ok: false });
+    expect(r.toolCalls[0].error).toMatch(/no respondió/);
+    expect(r.activity.steps[0].status).toBe("timeout");
+    expect(r.stoppedBy).toBe("answer");
+    expect(r.background.pending).toBe(0);
+  });
+});

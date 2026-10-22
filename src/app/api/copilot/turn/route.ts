@@ -16,6 +16,8 @@
  *   event: activity    → el registro del pedido en vivo (pestaña Actividad IA)
  *   event: text        → el texto de la respuesta, en partes (ya pasó la guarda numérica)
  *   event: done        → estado nuevo + gasto + fuente de la respuesta
+ *   (después de `done`, si una fuente lenta quedó cargando, siguen llegando `results` y
+ *    `activity` hasta que termina — como mucho BACKGROUND_MAX_MS — y recién ahí cierra)
  *   event: error       → no se pudo correr el turno
  *
  * Cortar la conexión ("Detener") aborta el modelo y los proveedores en vuelo.
@@ -30,10 +32,10 @@ import { startAiTurn } from "@/lib/ai/turnLog";
 import { withRequest } from "@/lib/requestContext";
 import { sseResponse } from "@/lib/sse";
 import { EMPTY_SEARCH_STATE, sanitizeSearchState } from "@/lib/copilot/state";
-import { inProcessApi } from "@/lib/copilot/tools/api";
+import { inProcessApi, inProcessApiEvents } from "@/lib/copilot/tools/api";
 import { agentModelId, openRouterChatModel, isMockAgentModel } from "@/lib/copilot/agent/model";
 import { mockChatModel } from "@/lib/copilot/agent/mockModel";
-import { AgentAbortedError, runAgentTurn } from "@/lib/copilot/agent/orchestrator";
+import { AgentAbortedError, BACKGROUND_MAX_MS, runAgentTurn } from "@/lib/copilot/agent/orchestrator";
 import type { QuoteIntent } from "@/lib/quote/session";
 
 const bodySchema = z.object({
@@ -118,6 +120,7 @@ export const POST = withRequest("copilot/turn", async (req, rc) => {
           model: isMockAgentModel() ? mockChatModel : openRouterChatModel(),
           modelId: isMockAgentModel() ? "mock" : agentModelId(),
           api: inProcessApi,
+          apiEvents: inProcessApiEvents,
           signal,
           emit: (e) => {
             const { type, ...data } = e;
@@ -142,7 +145,16 @@ export const POST = withRequest("copilot/turn", async (req, rc) => {
         spent: result.spent,
         budgetUsd: cfg.budgetUsd,
         model: agentModelId(),
+        background: result.background.pending,
       });
+      // La respuesta ya salió; lo que quedó cargando (ITA, la verificación de la grilla)
+      // sigue llenando la pestaña por este mismo stream. "Detener" lo corta.
+      if (result.background.pending) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([result.background.settled, new Promise<void>((r) => (timer = setTimeout(r, BACKGROUND_MAX_MS)))]);
+        clearTimeout(timer);
+        result.background.abort();
+      }
     } catch (err) {
       if (err instanceof AgentAbortedError || signal.aborted) {
         turn.finish({ outcome: "aborted", error: "aborted", agent: err instanceof AgentAbortedError ? err.accounting : undefined });

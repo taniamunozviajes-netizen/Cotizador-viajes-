@@ -48,6 +48,8 @@ export interface AgentDone {
   spent: { llmUsd: number; providerUsd: number; totalUsd: number };
   budgetUsd: number;
   model: string;
+  /** Cuántas cosas siguen cargando después de la respuesta (llegan hasta `onClose`). */
+  background?: number;
 }
 
 export interface AgentHandlers {
@@ -65,6 +67,8 @@ export interface AgentHandlers {
   onInitiative?: (i: Initiative) => void;
   /** La ficha se sincronizó con lo buscado (se aplica con `done.tripFill`). */
   onTripFill?: (f: TripFill) => void;
+  /** Se cerró el stream (después de `done`, cuando terminó lo que seguía cargando). */
+  onClose?: () => void;
 }
 
 export class AgentUnavailableError extends Error {
@@ -74,7 +78,12 @@ export class AgentUnavailableError extends Error {
   }
 }
 
-/** Corre un turno. Resuelve con `done`; lanza si el server responde error (o AbortError al Detener). */
+/**
+ * Corre un turno. Resuelve con `done` APENAS llega: la respuesta no espera a lo que
+ * sigue cargando (una fuente lenta); el stream se sigue leyendo y lo tardío llega por
+ * los handlers hasta `onClose`. Lanza si el server responde error antes de `done` (o
+ * AbortError al Detener).
+ */
 export async function streamAgentTurn(body: AgentTurnBody, signal: AbortSignal, h: AgentHandlers = {}): Promise<AgentDone> {
   const res = await fetch("/api/copilot/turn", {
     method: "POST",
@@ -90,33 +99,49 @@ export async function streamAgentTurn(body: AgentTurnBody, signal: AbortSignal, 
   const decoder = new TextDecoder();
   let buffer = "";
   let done: AgentDone | null = null;
-  for (;;) {
-    const { value, done: end } = await reader.read();
-    if (end) break;
-    buffer += decoder.decode(value, { stream: true });
-    const chunks = buffer.split("\n\n");
-    buffer = chunks.pop() ?? "";
-    for (const chunk of chunks) {
-      const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
-      const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
-      if (!evLine || !dataLine) continue;
-      const event = evLine.slice(6).trim();
-      const data = JSON.parse(dataLine.slice(5).trim());
-      if (event === "plan") h.onPlan?.(data);
-      else if (event === "tool_start") h.onToolStart?.(data);
-      else if (event === "tool_end") h.onToolEnd?.(data);
-      else if (event === "pending") h.onPending?.(data.change);
-      else if (event === "ask") h.onAsk?.(data);
-      else if (event === "text") h.onText?.(data.delta);
-      else if (event === "options") h.onOptions?.(data.rankings);
-      else if (event === "results") h.onResults?.(data);
-      else if (event === "activity") h.onActivity?.(data.activity);
-      else if (event === "initiative") h.onInitiative?.(data.initiative);
-      else if (event === "trip_fill") h.onTripFill?.(data.fill);
-      else if (event === "done") done = data as AgentDone;
-      else if (event === "error") throw new AgentUnavailableError(data?.error?.message ?? "El copiloto no pudo completar el pedido.");
+  let resolveDone: (d: AgentDone) => void = () => {};
+  let rejectDone: (e: unknown) => void = () => {};
+  const doneP = new Promise<AgentDone>((resolve, reject) => {
+    resolveDone = resolve;
+    rejectDone = reject;
+  });
+  const read = async () => {
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop() ?? "";
+      for (const chunk of chunks) {
+        const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
+        const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+        if (!evLine || !dataLine) continue;
+        const event = evLine.slice(6).trim();
+        const data = JSON.parse(dataLine.slice(5).trim());
+        if (event === "plan") h.onPlan?.(data);
+        else if (event === "tool_start") h.onToolStart?.(data);
+        else if (event === "tool_end") h.onToolEnd?.(data);
+        else if (event === "pending") h.onPending?.(data.change);
+        else if (event === "ask") h.onAsk?.(data);
+        else if (event === "text") h.onText?.(data.delta);
+        else if (event === "options") h.onOptions?.(data.rankings);
+        else if (event === "results") h.onResults?.(data);
+        else if (event === "activity") h.onActivity?.(data.activity);
+        else if (event === "initiative") h.onInitiative?.(data.initiative);
+        else if (event === "trip_fill") h.onTripFill?.(data.fill);
+        else if (event === "done") {
+          done = data as AgentDone;
+          resolveDone(done);
+        } else if (event === "error") throw new AgentUnavailableError(data?.error?.message ?? "El copiloto no pudo completar el pedido.");
+      }
     }
-  }
-  if (!done) throw new AgentUnavailableError("El copiloto cortó sin terminar el pedido.");
-  return done;
+  };
+  read()
+    .then(() => {
+      if (!done) rejectDone(new AgentUnavailableError("El copiloto cortó sin terminar el pedido."));
+    })
+    // Antes de `done`, el error es del pedido; después, solo se pierde lo tardío.
+    .catch((e) => (done ? undefined : rejectDone(e)))
+    .finally(() => h.onClose?.());
+  return doneP;
 }

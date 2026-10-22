@@ -11,6 +11,8 @@ import { MAX_MARKETS } from "@/lib/flights/compareMarkets";
 import { buildSearchRecord, findOffer, findRow, searchStateReducer, type FlightRow, type GridCell, type NewSearch, type QuoteSearchState } from "../state";
 import { compactRow, queryFlights } from "../query";
 import { mergeCalendars } from "@/lib/flights/calendar";
+import { applyVerification, type DiscoveryGrid, type VerifiedCell } from "@/lib/flights/discovery";
+import { sourceLabel } from "../activity";
 import { normalizeItinerary } from "@/lib/flights/itinerary";
 import { searchApiCalendarMaxCalls } from "@/lib/flights/providers/searchapiCalendar";
 import { explicitPrices, explicitRow, explicitUsd, payingPax, searchPax } from "../pricing";
@@ -106,6 +108,23 @@ export function bySourceOf(results: FlightResult[], pax: number): Record<string,
     }
   }
   return out;
+}
+
+/**
+ * Espera `work` hasta `deadline` (epoch ms). `done: false` = venció el plazo: la tool
+ * devuelve lo que tenga y difiere el resto (`ctx.defer`). Sin plazo, espera todo.
+ */
+async function untilDeadline<T>(work: Promise<T>, deadline: number | undefined): Promise<{ done: true; value: T } | { done: false }> {
+  if (deadline === undefined) return { done: true, value: await work };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ done: false }>((resolve) => {
+    timer = setTimeout(() => resolve({ done: false }), Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([work.then((value) => ({ done: true as const, value })), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** ¿Respondió el respaldo pago de Google (SearchApi)? */
@@ -227,10 +246,14 @@ export const searchFlights = defineTool({
     let searchApiCalls = 0;
     const failed: string[] = [];
     const off = new Set<string>();
-    // Lo parcial va a la pestaña mientras falten llamadas; lo último sale con el resultado final.
+    // Lo parcial va a la pestaña mientras falten llamadas; lo último sale con el resultado
+    // final (o, si la tool ya devolvió por su plazo, también: va directo a la pestaña).
     let pendingCalls = refProviders.length * runDates.length * a.origins.length + (withIgnav ? 1 : 0);
+    const pendingBy = new Map<string, number>(refProviders.map((p) => [p, runDates.length * a.origins.length]));
+    let returned = false;
     const show = () => {
-      if (--pendingCalls > 0 && results.length) {
+      pendingCalls--;
+      if ((returned || pendingCalls > 0) && results.length) {
         ctx.onDisplay?.({ kind: "flights", searchId: id, tool: "search_flights", params: body, results: pickDisplayResults(results), total: results.length });
       }
     };
@@ -255,11 +278,13 @@ export const searchFlights = defineTool({
                 combosRun += r.combosRun ?? 0;
                 combosFailed += r.combosFailed ?? 0;
                 if (usedSearchApi(r.results ?? [])) searchApiCalls++;
+                pendingBy.set(provider, (pendingBy.get(provider) ?? 1) - 1);
                 show();
               } catch (err) {
                 if (isAbort(err, ctx.signal)) throw err;
                 combosFailed += a.destinations.length;
                 failed.push(`${provider} ${c.origins[0]} ${c.departureDate}`);
+                pendingBy.set(provider, (pendingBy.get(provider) ?? 1) - 1);
                 show();
               }
             },
@@ -282,11 +307,25 @@ export const searchFlights = defineTool({
       show();
     };
 
-    const [refRun, ignavRun] = await Promise.allSettled([runReference(), runIgnav()]);
+    const work = Promise.allSettled([runReference(), runIgnav()]);
+    const raced = await untilDeadline(work, ctx.deadline);
+    // Venció el plazo: se devuelve lo que llegó; lo que falta sigue y va a la pestaña.
+    const partial = !raced.done;
+    const waiting = [...pendingBy.entries()].filter(([, n]) => n > 0);
+    const before = results.length;
+    if (partial) {
+      returned = true;
+      ctx.defer?.(work, () => `llegaron ${results.length - before} itinerarios más (${waiting.map(([p]) => sourceLabel(p)).join(", ")}); están en la pestaña Vuelos`);
+    }
+    const [refRun, ignavRun] = raced.done ? raced.value : ([{ status: "fulfilled", value: undefined }, { status: "fulfilled", value: undefined }] as const);
     const refError = refRun.status === "rejected" ? (refRun.reason as Error) : null;
     const ignavError = ignavRun.status === "rejected" ? (ignavRun.reason as Error) : null;
     const costOf = () => round4(estimate + searchApiCalls * SEARCHAPI_USD);
     const aborted = [refError, ignavError].find((e) => e && isAbort(e, ctx.signal));
+    if (partial && !results.length) {
+      const { state } = record(ctx, { id, tool: "search_flights", params: body, costUsd: costOf(), status: "error", error: "timeout" });
+      throw Object.assign(new ToolError("timeout", `ITA/Google todavía no respondieron (${waiting.map(([p, n]) => `${sourceLabel(p)}: faltan ${n}`).join(", ")}). Lo que llegue va a la pestaña Vuelos.`), { state });
+    }
     if (aborted || refError || (!results.length && (ignavError || failed.length))) {
       // Lo que falló igual pudo haber gastado: se registra con el costo estimado.
       const err = aborted ?? refError ?? ignavError ?? new ToolError("provider_error", `ITA/Google no respondieron (${failed.slice(0, 6).join(", ")}).`);
@@ -297,15 +336,22 @@ export const searchFlights = defineTool({
     for (const p of off) warnings.push(`${p === "itamx" ? "ITA Matrix" : "Google Flights"} está apagado en la configuración: no aportó precios.`);
     if (failed.length) warnings.push(`No respondieron ${failed.length} búsqueda(s) de referencia: ${failed.slice(0, 6).join(", ")}.`);
     if (searchApiCalls) warnings.push(`Google respondió por el respaldo pago (SearchApi) en ${searchApiCalls} búsqueda(s).`);
+    if (partial) {
+      warnings.push(
+        `Devolví lo que llegó a tiempo: ${waiting.map(([p, n]) => `${sourceLabel(p)} sigue (faltan ${n} búsquedas)`).join("; ")}. ` +
+          "Lo que llegue después se suma a la pestaña Vuelos; decile a la vendedora que el análisis es parcial.",
+      );
+    }
+    const snapshot = [...results];
     const costUsd = costOf();
-    const bySource = bySourceOf(results, groupPax);
+    const bySource = bySourceOf(snapshot, groupPax);
     const { state } = record(ctx, {
       id,
       tool: "search_flights",
       params: body,
       costUsd,
-      results,
-      summary: { combosRun, combosFailed, bySource, ...(searchApiCalls ? { searchApiCalls } : {}) },
+      results: snapshot,
+      summary: { combosRun, combosFailed, bySource, ...(searchApiCalls ? { searchApiCalls } : {}), ...(partial ? { partial: true, pending: waiting.map(([p, n]) => ({ provider: p, searches: n })) } : {}) },
     });
     const rec = state.searches[state.searches.length - 1];
     const q = queryFlights(rec.rows, { limit: 5 });
@@ -313,9 +359,10 @@ export const searchFlights = defineTool({
       state,
       spentUsd: costUsd,
       warnings,
-      display: { kind: "flights", searchId: id, tool: "search_flights", params: body, results: pickDisplayResults(results), total: results.length },
+      display: { kind: "flights", searchId: id, tool: "search_flights", params: body, results: pickDisplayResults(snapshot), total: snapshot.length },
       output: {
         searchId: id,
+        ...(partial ? { partial: true, stillLoading: waiting.map(([p]) => sourceLabel(p)) } : {}),
         itineraries: rec.rows.length,
         dates: runDates.length,
         sources: rec.sources,
@@ -388,6 +435,41 @@ const verifyTopOf = (a: { verifyTop?: number }) => a.verifyTop ?? DEFAULT_VERIFY
 type AttemptLike = { id: string; status: string; ms?: number | null; cells?: number; days?: number; via?: string; message?: string };
 const attemptsOf = (v: unknown): AttemptLike[] => (Array.isArray(v) ? (v as AttemptLike[]) : []);
 
+/**
+ * La grilla de discovery. Con streaming (`ctx.apiEvents`) se pinta de a partes: la
+ * referencia de la fuente rápida, la otra, cada celda verificada. Al vencer el plazo
+ * devuelve la última grilla que llegó (`onPartial`) y el resto sigue a la pestaña.
+ */
+async function exploreGrid<T extends Record<string, unknown>>(ctx: ToolContext, body: Record<string, unknown>, searchId: string, onPartial: () => void): Promise<T> {
+  if (!ctx.apiEvents) return (await ctx.api("/api/flights/discovery", body, ctx.signal)) as T;
+  let latest: T | null = null;
+  let returned = false;
+  let failure: Error | null = null;
+  const show = (g: T) => ctx.onDisplay?.({ kind: "grid", searchId, tool: "explore_dates", params: body, grid: g, ...(returned ? {} : { partial: true }) });
+  const work = ctx.apiEvents("/api/flights/discovery", body, ctx.signal, (event, payload) => {
+    if (event === "grid" || event === "result") {
+      latest = payload as T;
+      if (event === "grid" || returned) show(latest);
+    } else if (event === "cell" && latest) {
+      latest = applyVerification(latest as unknown as DiscoveryGrid, [payload as VerifiedCell]) as unknown as T;
+      show(latest);
+    } else if (event === "error") {
+      failure = new ToolError("provider_error", String((payload as { error?: { message?: string } })?.error?.message ?? "La grilla falló."));
+    }
+  });
+  const raced = await untilDeadline(work, ctx.deadline);
+  if (!raced.done) {
+    returned = true;
+    ctx.defer?.(work, () => "la grilla terminó de cargar (ITA y la verificación en Ignav): está completa en la pestaña Fechas");
+    if (!latest) throw new ToolError("timeout", "La grilla de ITA/Google todavía no llegó: se completa en la pestaña Fechas cuando termine.");
+    onPartial();
+    return latest;
+  }
+  if (failure) throw failure;
+  if (!latest) throw new ToolError("provider_error", "La grilla no devolvió datos.");
+  return latest;
+}
+
 export const exploreDates = defineTool({
   name: "explore_dates",
   description:
@@ -424,14 +506,19 @@ export const exploreDates = defineTool({
     };
     const estimate = round4(verifyTop * IGNAV_USD);
     const id = ctx.newId("s");
-    let data: { cells?: DiscoveryCellLike[]; cheapest?: unknown; bestValue?: unknown; cheapestSellable?: unknown; source?: string; priceBasis?: string; attempts?: unknown };
+    type GridData = { cells?: DiscoveryCellLike[]; cheapest?: unknown; bestValue?: unknown; cheapestSellable?: unknown; source?: string; priceBasis?: string; attempts?: unknown };
+    let data: GridData;
+    let partial = false;
     try {
-      data = (await ctx.api("/api/flights/discovery", body, ctx.signal)) as typeof data;
+      data = await exploreGrid(ctx, body, id, () => {
+        partial = true;
+      });
     } catch (err) {
       const { state } = record(ctx, { id, tool: "explore_dates", params: body, costUsd: estimate, status: "error", error: String((err as Error).message) });
       throw Object.assign(err as Error, { state });
     }
     const attempts = attemptsOf(data.attempts);
+    if (partial) warnings.push("La grilla sigue cargando (ITA o la verificación en Ignav): devolví lo que llegó; se completa sola en la pestaña Fechas.");
     // El calendario de Google por el respaldo pago (SearchApi) también cuenta.
     const searchApiCalls = attempts.some((x) => x.via === "searchapi") ? searchApiCalendarMaxCalls() : 0;
     const costUsd = round4(estimate + searchApiCalls * SEARCHAPI_USD);
@@ -447,13 +534,14 @@ export const exploreDates = defineTool({
       bestValue: data.bestValue ?? null,
       attempts: attempts.map((x) => ({ id: x.id, status: x.status, ms: x.ms ?? null, cells: x.cells ?? null })),
       ...(searchApiCalls ? { searchApiCalls } : {}),
+      ...(partial ? { partial: true } : {}),
     };
     const { state } = record(ctx, { id, tool: "explore_dates", params: body, costUsd, grid, summary });
     return {
       state,
       spentUsd: costUsd,
       warnings,
-      display: { kind: "grid", searchId: id, tool: "explore_dates", params: body, grid: data as Record<string, unknown> },
+      display: { kind: "grid", searchId: id, tool: "explore_dates", params: body, grid: data as Record<string, unknown>, ...(partial ? { partial: true } : {}) },
       output: {
         searchId: id,
         pax: payingPax(pax),
@@ -545,7 +633,8 @@ export const priceCalendar = defineTool({
     const parts: Array<{ id: string; cal: CalendarLike }> = [];
     const attempts: AttemptLike[] = [];
     // Cada fuente por separado: la rápida (Google, segundos) ya se ve mientras ITA sigue.
-    await Promise.all(
+    let returned = false;
+    const work = Promise.all(
       sources.map(async (src) => {
         const started = Date.now();
         try {
@@ -554,7 +643,10 @@ export const priceCalendar = defineTool({
           attempts.push(got ?? { id: src, status: "ok", ms: Date.now() - started });
           if ((cal.days ?? []).some((d) => d.price !== null)) {
             parts.push({ id: src, cal });
-            ctx.onDisplay?.({ kind: "calendar", searchId: id, tool: "price_calendar", params: body, calendar: mergeSourceCalendars(parts, a.startDate, days) as unknown as Record<string, unknown> });
+            // La primera fuente ya se ve; la última sale con el resultado (o, tarde, directo a la pestaña).
+            if (returned || parts.length + attempts.filter((x) => x.status !== "ok").length < sources.length) {
+              ctx.onDisplay?.({ kind: "calendar", searchId: id, tool: "price_calendar", params: body, calendar: mergeSourceCalendars(parts, a.startDate, days) as unknown as Record<string, unknown> });
+            }
           }
         } catch (err) {
           if (isAbort(err, ctx.signal)) throw err;
@@ -562,12 +654,23 @@ export const priceCalendar = defineTool({
         }
       }),
     );
+    const raced = await untilDeadline(work, ctx.deadline);
+    const waiting = sources.filter((src) => !attempts.some((x) => x.id === src));
+    if (!raced.done) {
+      returned = true;
+      const n = parts.length;
+      ctx.defer?.(work, () => (parts.length > n ? `llegó ${waiting.map(sourceLabel).join(", ")}: el calendario está completo en la pestaña Fechas` : `${waiting.map(sourceLabel).join(", ")} terminó sin precios nuevos`));
+      for (const src of waiting) attempts.push({ id: src, status: "timeout", ms: null, message: "sigue cargando: se completa en la pestaña Fechas" });
+    }
     for (const x of attempts) if (x.status !== "ok") warnings.push(`${x.id}: ${x.message ?? x.status}`);
     if (!parts.length) {
       const { state } = record(ctx, { id, tool: "price_calendar", params: body, costUsd: 0, status: "error", error: "ITA y Google no trajeron precios para esas fechas." });
-      throw Object.assign(new ToolError("provider_error", `ITA y Google no trajeron precios (${attempts.map((x) => `${x.id}: ${x.message ?? x.status}`).join("; ")}).`), { state });
+      throw Object.assign(
+        new ToolError(raced.done ? "provider_error" : "timeout", `ITA y Google no trajeron precios todavía (${attempts.map((x) => `${x.id}: ${x.message ?? x.status}`).join("; ")}).`),
+        { state },
+      );
     }
-    const cal = mergeSourceCalendars(parts, a.startDate, days);
+    const cal = mergeSourceCalendars([...parts], a.startDate, days);
     const groupPax = payingPax(pax);
     const grid: GridCell[] = cal.days.map((d) => ({
       departureDate: d.date,

@@ -35,6 +35,8 @@ export interface FakeApiOptions {
   slowFlights?: boolean;
   /** ITA Matrix caído (sidecar apagado): sus búsquedas y su calendario fallan. */
   itaDown?: boolean;
+  /** ITA Matrix lento: sus búsquedas y su calendario tardan esto (ms). */
+  itaSlowMs?: number;
 }
 
 export interface ApiCallLog {
@@ -56,6 +58,13 @@ export function fakeApi(opts: FakeApiOptions, isAborted: () => boolean = () => f
     const body = (raw ?? {}) as Record<string, unknown>;
     calls.push({ path, body, afterAbort: isAborted() });
     if (signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+    const onlyIta = ((body.providers ?? body.sources) as string[] | undefined)?.every((p) => p === "itamx");
+    if (opts.itaSlowMs && onlyIta) {
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, opts.itaSlowMs);
+        signal?.addEventListener("abort", () => (clearTimeout(t), reject(Object.assign(new Error("aborted"), { name: "AbortError" }))), { once: true });
+      });
+    }
     switch (path) {
       case "/api/flights": {
         if (opts.slowFlights) {

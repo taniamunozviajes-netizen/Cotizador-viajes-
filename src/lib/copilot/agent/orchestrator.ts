@@ -27,7 +27,7 @@ import type { AgentTurnAccounting } from "@/lib/ai/turnLog";
 import type { PlannedCall, ProposalAction } from "../thread";
 import { rowsOf, searchStateReducer, type QuoteSearchState } from "../state";
 import { TOOLS, getTool, runTool } from "../tools/registry";
-import type { ApiCaller, ToolContext, ToolDisplay, ToolOutcome } from "../tools/types";
+import type { ApiCaller, ApiEventsCaller, ToolContext, ToolDisplay, ToolOutcome } from "../tools/types";
 import { zodToJsonSchema } from "./jsonSchema";
 import type { ChatMessage, ChatModel, ToolCall, ToolSpec } from "./model";
 import { SYSTEM_PROMPT, serializeState, summarizeHistory, type HistoryMessage } from "./prompt";
@@ -62,7 +62,30 @@ import { recommendedPicks } from "../workspaceView";
 import { stepParams, stepResults, tripLines, type ActivityStep, type TurnActivity } from "../activity";
 
 export const DEFAULT_MAX_ITERATIONS = 6;
-export const DEFAULT_TURN_TIMEOUT_MS = 90_000;
+/**
+ * Tope del turno entero. Era 90 s y cortaba pedidos enteros cuando la grilla de ITA
+ * tardaba 70-80 s; ahora cada tool tiene su propio plazo (abajo) y devuelve lo que
+ * tenga, así que el turno casi nunca llega acá. Es el respaldo.
+ */
+export const DEFAULT_TURN_TIMEOUT_MS = 120_000;
+/**
+ * Plazo de cada tool (ms): a esa altura devuelve lo que tenga y lo que falta sigue en
+ * la pestaña (`defer`). Las de ITA/Google son las que pueden tardar.
+ */
+export const TOOL_SOFT_TIMEOUT_MS: Record<string, number> = {
+  search_flights: 35_000,
+  price_calendar: 30_000,
+  explore_dates: 40_000,
+  confirm_bookable: 30_000,
+  run_research: 60_000,
+};
+const DEFAULT_TOOL_SOFT_MS = 25_000;
+/** Si la tool no devuelve ni así, se corta (y vuelve al modelo como timeout). */
+export const TOOL_HARD_GRACE_MS = 10_000;
+/** Con menos de esto de turno, el modelo responde con lo que tiene (sin más tools). */
+export const ANSWER_RESERVE_MS = 20_000;
+/** Lo que sigue en segundo plano después de la respuesta, como mucho. */
+export const BACKGROUND_MAX_MS = 150_000;
 /** Tope de caracteres de un resultado de tool que vuelve al modelo. */
 export const MAX_TOOL_RESULT_CHARS = 14_000;
 const EPS = 1e-6;
@@ -143,6 +166,12 @@ export interface AgentDeps {
   timeoutMs?: number;
   /** Modelo que responde (va al registro de actividad). */
   modelId?: string;
+  /** Llamador en streaming (grillas que se pintan de a partes). */
+  apiEvents?: ApiEventsCaller;
+  /** Plazo de cada tool (ms); por defecto `TOOL_SOFT_TIMEOUT_MS` (tests). */
+  toolTimeoutMs?: number;
+  /** Gracia antes de cortar una tool que no devolvió (ms); por defecto `TOOL_HARD_GRACE_MS`. */
+  toolHardGraceMs?: number;
 }
 
 export interface AgentTurnResult {
@@ -166,6 +195,11 @@ export interface AgentTurnResult {
   stoppedBy: "answer" | "ask" | "budget" | "max_iterations" | "timeout" | "llm_error";
   /** Qué hizo el copiloto en el pedido (pestaña Actividad IA, desplegable "qué hice"). */
   activity: TurnActivity;
+  /**
+   * Lo que siguió después de la respuesta (la fuente lenta de una grilla o un
+   * calendario): sus resultados siguen saliendo por `emit` hasta `settled`. `abort` lo corta.
+   */
+  background: { pending: number; settled: Promise<void>; abort: () => void };
   /** Fase 4: tarjetas, "ver por qué", iniciativas y la ficha completada. */
   rankings: Ranking[];
   why: WhyInfo | null;
@@ -483,15 +517,33 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   // Una sola señal para todo el turno: la del cliente + el timeout total.
   const ctrl = new AbortController();
   let timedOut = false;
+  const turnMs = deps.timeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
+  const turnDeadline = Date.now() + turnMs;
   const timer = setTimeout(() => {
     timedOut = true;
     ctrl.abort();
-  }, deps.timeoutMs ?? DEFAULT_TURN_TIMEOUT_MS);
+  }, turnMs);
   const onAbort = () => ctrl.abort();
   if (deps.signal?.aborted) ctrl.abort();
   else deps.signal?.addEventListener("abort", onAbort, { once: true });
   const signal = ctrl.signal;
   const userAborted = () => deps.signal?.aborted === true;
+
+  // Lo que sigue después de que una tool devolvió por su plazo (una fuente lenta).
+  // Corre con su propia señal: el timeout del turno no lo corta; "Detener" sí.
+  const bgCtrl = new AbortController();
+  const onBgAbort = () => bgCtrl.abort();
+  if (deps.signal?.aborted) bgCtrl.abort();
+  else deps.signal?.addEventListener("abort", onBgAbort, { once: true });
+  const deferred: Promise<void>[] = [];
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearTimeout(timer);
+    deps.signal?.removeEventListener("abort", onAbort);
+    deps.signal?.removeEventListener("abort", onBgAbort);
+  };
 
   let state = input.state;
   let llmUsd = 0;
@@ -562,16 +614,34 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   const { lastShown: _shown, ...stateSeen } = JSON.parse(stateText()) as Record<string, unknown>;
   allowed.addValue(stateSeen);
 
-  const ctxFor = (call?: ToolCall): ToolContext => ({
+  const ctxFor = (call?: ToolCall, toolSignal: AbortSignal = signal): ToolContext => ({
     state,
     trip: input.trip,
     api: deps.api,
+    ...(deps.apiEvents ? { apiEvents: deps.apiEvents } : {}),
     today: input.today,
     now: now().toISOString(),
     newId,
-    signal,
-    // Lo parcial (una fecha que ya volvió, la fuente rápida) va a la pestaña en vivo.
-    ...(call ? { onDisplay: (display: ToolDisplay) => emit({ type: "results", id: call.id, tool: call.name, display }) } : {}),
+    signal: toolSignal,
+    ...(call
+      ? {
+          // Lo parcial (una fecha que ya volvió, la fuente rápida) va a la pestaña en vivo.
+          onDisplay: (display: ToolDisplay) => emit({ type: "results", id: call.id, tool: call.name, display }),
+          // A esta hora la tool devuelve lo que tenga; nunca después de la reserva para responder.
+          deadline:
+            deps.toolTimeoutMs !== undefined
+              ? Date.now() + deps.toolTimeoutMs
+              : Math.max(Date.now() + 5_000, Math.min(Date.now() + (TOOL_SOFT_TIMEOUT_MS[call.name] ?? DEFAULT_TOOL_SOFT_MS), turnDeadline - ANSWER_RESERVE_MS)),
+          defer: (work: Promise<unknown>, describe: () => string) => {
+            const p = work
+              .then(() => {
+                stepEnd(call.id, { late: { at: new Date().toISOString(), summary: describe() } });
+              })
+              .catch(() => {});
+            deferred.push(p);
+          },
+        }
+      : {}),
   });
 
   const accountingNow = (): AgentTurnAccounting => ({
@@ -676,7 +746,10 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     pushActivity();
 
     for (const chunk of text.match(/[\s\S]{1,48}(\s|$)/g) ?? [text]) emit({ type: "text", delta: chunk });
+    const pendingBg = deferred.length;
+    const settled = Promise.allSettled(deferred).then(() => cleanup());
     return {
+      background: { pending: pendingBg, settled, abort: () => bgCtrl.abort() },
       activity: { ...act, steps: act.steps.map((s) => ({ ...s })) },
       rankings,
       why,
@@ -782,7 +855,28 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     stepStart(call.id, call.name, args, estimateUsd);
     checkAbort();
     const started = Date.now();
-    const outcome = await runTool(call.name, args, ctxFor(call));
+    // Señal propia de la tool: la corta el turno, "Detener" o su plazo duro. Lo que la
+    // tool difiere sigue con la señal de segundo plano (no la corta el plazo).
+    const toolCtrl = new AbortController();
+    const linkAbort = () => toolCtrl.abort();
+    signal.addEventListener("abort", linkAbort, { once: true });
+    const bgLink = () => toolCtrl.abort();
+    bgCtrl.signal.addEventListener("abort", bgLink, { once: true });
+    const ctx = ctxFor(call, toolCtrl.signal);
+    let hardTimedOut = false;
+    const hardMs = Math.max(deps.toolHardGraceMs !== undefined ? 1 : 1_000, (ctx.deadline ?? Date.now()) - Date.now() + (deps.toolHardGraceMs ?? TOOL_HARD_GRACE_MS));
+    const hard = setTimeout(() => {
+      hardTimedOut = true;
+      toolCtrl.abort();
+    }, hardMs);
+    let outcome = await runTool(call.name, args, ctx);
+    clearTimeout(hard);
+    // Si la tool devolvió a tiempo, lo que dejó corriendo solo lo corta "Detener".
+    signal.removeEventListener("abort", linkAbort);
+    if (hardTimedOut && !userAborted() && !timedOut) {
+      const message = `${stepLabel(call.name, args)}: no respondió en ${Math.round(hardMs / 1000)} s. Seguí con lo que hay.`;
+      outcome = { ok: false, tool: call.name, error: { code: "timeout", message }, state: outcome.state, spentUsd: outcome.spentUsd };
+    }
     const ms = Date.now() - started;
     providersMs += ms;
     const results = outcome.ok ? stepResults(call.name, outcome.output) : {};
@@ -863,7 +957,8 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     for (;;) {
       checkAbort();
       if (timedOut) return finish(fallbackText({ toolCalls, stoppedBy: "timeout" }), "fallback", "timeout");
-      const lastStep = iterations >= maxIterations - 1;
+      // Último paso: por iteraciones o porque queda poco turno (responde con lo que tiene).
+      const lastStep = iterations >= maxIterations - 1 || turnDeadline - Date.now() < ANSWER_RESERVE_MS;
       let res;
       try {
         llmCalls++;
@@ -969,5 +1064,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   } finally {
     clearTimeout(timer);
     deps.signal?.removeEventListener("abort", onAbort);
+    // Sin trabajo en segundo plano (o si el turno terminó con error), no queda nada corriendo.
+    if (!deferred.length) cleanup();
   }
 }
