@@ -46,6 +46,12 @@ const MCP_ONLY: Record<string, string> = {
 /** Tools del agente que operan sobre su estado y no existen en el MCP. */
 const AGENT_ONLY = ["get_state", "update_search", "query_flights", "compare_options"];
 
+/** Tools del agente con ruta que el MCP todavía no expone (con el motivo). */
+const AGENT_ONLY_API: Record<string, string> = {
+  price_calendar: "calendario ITA + Google del copiloto; en el MCP, pendiente",
+  confirm_bookable: "confirma por id del dataset (el MCP no tiene estado)",
+};
+
 /**
  * El agente referencia ofertas por id del dataset; el MCP (sin estado) recibe la oferta
  * entera. Mismo endpoint, distinto modo de pasar la oferta.
@@ -74,6 +80,7 @@ describe("paridad registry ↔ servidor MCP", () => {
         expect(t.apiPath).toBeNull();
         continue;
       }
+      if (AGENT_ONLY_API[t.name]) continue;
       expect(mcp.some((m) => m.name === t.name), `falta ${t.name} en el MCP`).toBe(true);
     }
   });

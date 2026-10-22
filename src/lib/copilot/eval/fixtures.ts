@@ -68,6 +68,28 @@ export function fakeResults(p: FlightSearchParams): FlightResult[] {
   ];
 }
 
+/**
+ * Lo mismo visto por una fuente de REFERENCIA (ITA o Google): los mismos vuelos (así se
+ * emparejan con Ignav), más baratos (ITA −8 %, Google −5 %) y no reservables.
+ */
+export function fakeReferenceResults(p: FlightSearchParams, provider: "itamx" | "gflights"): FlightResult[] {
+  const factor = provider === "itamx" ? 0.92 : 0.95;
+  return fakeResults(p).map((r) => {
+    const price = Math.round(r.price * factor);
+    return {
+      ...r,
+      id: r.id.replace(/^fake-/, `${provider}-`),
+      provider,
+      bookable: false,
+      ignavId: "",
+      price,
+      priceUsd: price,
+      confidence: "estimated",
+      kind: "reference",
+    };
+  });
+}
+
 /** Cliente con la forma de Ignav que cuenta las llamadas (para afirmar el costo). */
 export function fakeSearcher(calls: FlightSearchParams[] = []): FlightSearcher {
   return {

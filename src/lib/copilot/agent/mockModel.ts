@@ -4,8 +4,9 @@
  * pedidos de prueba y arma las mismas tool calls que haría un modelo real, así el
  * orquestador, la política de gasto, la guarda numérica y la UI corren de verdad.
  *
- *  - "…de TUC a BUE entre el 01/01 y el 30/01…" → search_flights por día de la ventana
- *    y query_flights (escala más corta y/o más barato) → respuesta con los ids;
+ *  - "…de TUC a BUE entre el 01/01 y el 30/01…" → calendario ITA + Google, detalle de
+ *    la ventana (referencia), query_flights (escala más corta y/o más barato) y
+ *    confirm_bookable en Ignav → respuesta con los ids y los dos precios;
  *  - "armá 3 alternativas" → draft_quote_option × 3;
  *  - "¿cuánto gano con la opción N?" → get_quote.
  *
@@ -105,17 +106,23 @@ export const mockChatModel: ChatModel = async (req) => {
   }
 
   // Vuelos en una ventana: "de TUC a BUE entre el 01/01 y el 30/01".
+  // Como un modelo real con el prompt: calendario ITA + Google → detalle (referencia) →
+  // consultas → confirmación en Ignav de las mejores → respuesta con los dos precios.
   const route = /\bde\s+([A-Za-z]{3})\s+a\s+([A-Za-z]{3})\b/i.exec(text);
   const window = /(\d{1,2}\/\d{1,2})\D+(\d{1,2}\/\d{1,2})/.exec(text);
   if (route && window) {
+    const origins = CITY_AIRPORTS[route[1].toUpperCase()] ?? [route[1].toUpperCase()];
+    const destinations = CITY_AIRPORTS[route[2].toUpperCase()] ?? [route[2].toUpperCase()];
+    const dates = datesBetween(nextDate(window[1], today), nextDate(window[2], today));
+    const calendars = ran("price_calendar");
     const search = ran("search_flights")[0];
-    if (!search && !textOnly) {
-      const origin = route[1].toUpperCase();
-      const dest = route[2].toUpperCase();
-      const dates = datesBetween(nextDate(window[1], today), nextDate(window[2], today));
-      return tools(call("search_flights", { origins: CITY_AIRPORTS[origin] ?? [origin], destinations: CITY_AIRPORTS[dest] ?? [dest], departureDates: dates, adults: 1 }));
+    if (!calendars.length && !search && !textOnly) {
+      return tools(...destinations.map((d) => call("price_calendar", { origin: origins[0], destination: d, startDate: dates[0], days: Math.max(7, dates.length), adults: 1 })));
     }
-    if (!search?.output) return say("La búsqueda falló. Probá mover las fechas o buscar desde otro aeropuerto.");
+    if (!search && !textOnly) {
+      return tools(call("search_flights", { origins, destinations, departureDates: dates, adults: 1 }));
+    }
+    if (!search?.output) return say("La búsqueda en ITA y Google falló. Probá mover las fechas o buscar desde otro aeropuerto.");
     const queries = ran("query_flights");
     const wantShort = /escala/.test(lower);
     const wantCheap = /barat/.test(lower) || !wantShort;
@@ -128,11 +135,27 @@ export const mockChatModel: ChatModel = async (req) => {
     }
     const tops = queries.map((q) => ((q.output?.top as Top) ?? [])[0]).filter(Boolean);
     const [shortest, cheapest] = wantShort ? [tops[0], tops[1]] : [undefined, tops[0]];
-    const src = (r: Top[number]) => (r.source === "bookable" ? "reservable" : "referencia");
+    const confirms = ran("confirm_bookable");
+    const toConfirm = [...new Set([shortest, cheapest].filter((r): r is Top[number] => !!r && r.source !== "bookable").map((r) => r.id))];
+    if (!confirms.length && toConfirm.length && !textOnly) return tools(call("confirm_bookable", { ids: toConfirm }));
+    type Match = { id: string; status: string; bookableId?: string; bookableTotalUsd?: number; referenceSource?: string };
+    const matches = confirms.flatMap((c) => (c.output?.matches as Match[] | undefined) ?? []);
+    const line = (label: string, r: Top[number] | undefined) => {
+      if (!r) return "";
+      const m = matches.find((x) => x.id === r.id);
+      const src = r.source === "bookable" ? "reservable" : "referencia";
+      const confirmed =
+        m?.status === "confirmed" && typeof m.bookableTotalUsd === "number"
+          ? ` En Ignav: ${m.bookableId} a ${usd(m.bookableTotalUsd)}, reservable.`
+          : m
+            ? " No está en Ignav: no se puede vender así."
+            : "";
+      return `${label}: ${r.id} (${usd(r.totalUsd)}, ${src}).${confirmed}`;
+    };
     const lines = [
-      `Revisé ${search.output.itineraries} itinerarios del mes.`,
-      shortest ? `Escala más corta: ${shortest.id} (${usd(shortest.totalUsd)}, ${src(shortest)}).` : "",
-      cheapest ? `Más barato: ${cheapest.id} (${usd(cheapest.totalUsd)}, ${src(cheapest)}).` : "",
+      `Miré el calendario de ITA y Google y ${search.output.itineraries} itinerarios del período (referencia).`,
+      line("Escala más corta", shortest),
+      line("Más barato", cheapest),
       "Supuestos: 1 adulto, solo ida.",
     ];
     return say(lines.filter(Boolean).join(" "));

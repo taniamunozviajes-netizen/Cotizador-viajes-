@@ -324,6 +324,7 @@ export function nearbySaving(state: QuoteSearchState, anchorId: string, threshol
 // ---------------------------------------------------------------- plan en vivo
 
 const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+const SOURCE_SHORT: Record<string, string> = { ita: "ITA", google: "Google", ignav: "Ignav" };
 const list = (v: unknown) => (Array.isArray(v) ? v.join("·") : typeof v === "string" ? v : "");
 
 /** Qué hace un paso del plan, en palabras de la vendedora. */
@@ -333,10 +334,15 @@ export function stepLabel(tool: string, rawArgs: unknown): string {
     case "search_flights": {
       const dates = n(a.departureDates);
       const when = dates > 1 ? `${dates} fechas` : typeof a.departureDate === "string" ? dm(a.departureDate) : "";
-      return `Buscar vuelos ${list(a.origins)} → ${list(a.destinations)}${when ? ` · ${when}` : ""}`;
+      const src = (Array.isArray(a.sources) ? (a.sources as string[]) : ["ita", "google"]).map((x) => SOURCE_SHORT[x] ?? x).join(" + ");
+      return `Buscar vuelos ${src} ${list(a.origins)} → ${list(a.destinations)}${when ? ` · ${when}` : ""}`;
     }
     case "explore_dates":
-      return `Explorar fechas ${list(a.origin)} → ${list(a.destination)}${a.windowDays ? ` · ${a.windowDays} días` : ""}`;
+      return `Grilla de fechas ITA + Google ${list(a.origin)} → ${list(a.destination)}${a.windowDays ? ` · ${a.windowDays} días` : ""}`;
+    case "price_calendar":
+      return `Calendario ITA + Google ${list(a.origin)} → ${list(a.destination)} · ${typeof a.days === "number" ? a.days : 30} días`;
+    case "confirm_bookable":
+      return `Confirmar en Ignav ${n(a.ids)} ${n(a.ids) === 1 ? "opción" : "opciones"}`;
     case "run_research":
       return `Comparar ${n(a.destinations)} destinos`;
     case "verify_price":

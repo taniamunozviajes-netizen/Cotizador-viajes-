@@ -19,6 +19,7 @@ import type { QuoteSearchState } from "../state";
 export type ApiPath =
   | "/api/flights"
   | "/api/flights/discovery"
+  | "/api/flights/calendar"
   | "/api/flights/verify"
   | "/api/flights/compare-markets"
   | "/api/flights/compare-structures"
@@ -40,6 +41,11 @@ export interface ToolContext {
   /** Id corto para registros nuevos. */
   newId: (prefix: string) => string;
   signal?: AbortSignal;
+  /**
+   * Resultados PARCIALES para el workspace mientras la tool sigue (una fecha que ya
+   * volvió, la fuente rápida de un calendario). La UI los suma; no van al modelo.
+   */
+  onDisplay?: (d: ToolDisplay) => void;
 }
 
 export type ToolErrorCode = "unknown_tool" | "invalid_args" | "guard" | "not_found" | "provider_error";

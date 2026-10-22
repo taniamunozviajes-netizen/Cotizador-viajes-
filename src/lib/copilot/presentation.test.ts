@@ -84,8 +84,11 @@ describe("nearbySaving (iniciativa)", () => {
 describe("stepLabel (plan en vivo)", () => {
   it("dice qué hace cada paso en palabras de la vendedora", () => {
     expect(stepLabel("search_flights", { origins: ["TUC"], destinations: ["AEP", "EZE"], departureDates: ["2027-01-01", "2027-01-02"] })).toBe(
-      "Buscar vuelos TUC → AEP·EZE · 2 fechas",
+      "Buscar vuelos ITA + Google TUC → AEP·EZE · 2 fechas",
     );
+    expect(stepLabel("search_flights", { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", sources: ["ignav"] })).toBe("Buscar vuelos Ignav EZE → MAD · 12/03");
+    expect(stepLabel("price_calendar", { origin: "TUC", destination: "AEP", days: 30 })).toBe("Calendario ITA + Google TUC → AEP · 30 días");
+    expect(stepLabel("confirm_bookable", { ids: ["a", "b"] })).toBe("Confirmar en Ignav 2 opciones");
     expect(stepLabel("query_flights", { sort: { by: "shortestLayover" } })).toBe("Consultar: escalas más cortas");
     expect(stepLabel("draft_quote_option", { tier: "comoda" })).toBe("Borrador: Cómoda");
   });

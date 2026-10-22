@@ -8,22 +8,49 @@ import { z } from "zod";
 import type { FlightResult } from "@/lib/flights/types";
 import { DEFAULT_RESEARCH_BUDGET } from "@/lib/quote/researchBudget";
 import { MAX_MARKETS } from "@/lib/flights/compareMarkets";
-import { buildSearchRecord, findOffer, findRow, searchStateReducer, type GridCell, type NewSearch, type QuoteSearchState } from "../state";
-import { queryFlights } from "../query";
+import { buildSearchRecord, findOffer, findRow, searchStateReducer, type FlightRow, type GridCell, type NewSearch, type QuoteSearchState } from "../state";
+import { compactRow, queryFlights } from "../query";
+import { mergeCalendars } from "@/lib/flights/calendar";
+import { normalizeItinerary } from "@/lib/flights/itinerary";
+import { searchApiCalendarMaxCalls } from "@/lib/flights/providers/searchapiCalendar";
 import { explicitPrices, explicitRow, explicitUsd, payingPax, searchPax } from "../pricing";
 import { checkDates, checkIata, checkPax, emptyGuard, type GuardResult } from "../guards";
 import { pickDisplayResults } from "../workspaceView";
+import { createPool } from "@/lib/concurrency";
 import { cabinClass, iata, isoDate, market, paxFields } from "./schemas";
 import { ToolError, defineTool, type ToolContext } from "./types";
 
 /** US$ por llamada (los mismos números que el presupuesto del research). */
 const COST = DEFAULT_RESEARCH_BUDGET.costPerCallUsd as Record<string, number>;
 const IGNAV_USD = COST.ignav ?? 0.002;
-const REFERENCE_USD = COST.apify ?? 0.001;
-/** Combinaciones hasta las que /api/flights suma las fuentes de referencia (REFERENCE_COMBO_CAP). */
-const REFERENCE_COMBO_CAP = 4;
-/** Celdas que el modo mes verifica en Ignav (MONTH_TOP_K de discovery). */
-const MONTH_TOP_K = 8;
+/**
+ * SearchApi: respaldo PAGO de Google Flights cuando el sidecar está bloqueado. Estimado
+ * por búsqueda (plan de SearchApi; ajustar si cambia). No entra en el estimado previo
+ * (casi nunca se usa), pero SÍ en lo gastado cuando respondió: así cuenta en el tope.
+ */
+export const SEARCHAPI_USD = COST.searchapi ?? 0.004;
+/** Celdas que el modo mes verifica en Ignav si no se pide otra cosa. */
+const DEFAULT_VERIFY_TOP = 5;
+
+/**
+ * Fuentes que el modelo puede pedir. ITA Matrix y Google Flights (sidecars locales,
+ * gratis) son la BASE: referencia, no se vende. Ignav (pago) es la única reservable.
+ */
+export const SOURCE_PROVIDER = { ita: "itamx", google: "gflights", ignav: "ignav" } as const;
+export type SourceKey = keyof typeof SOURCE_PROVIDER;
+const sourceKey = z.enum(["ita", "google", "ignav"]);
+export const DEFAULT_SOURCES: SourceKey[] = ["ita", "google"];
+/** Combinaciones (fechas × aeropuertos) que se piden a ITA/Google en una búsqueda. */
+export const REFERENCE_MAX_COMBOS = 60;
+/**
+ * Llamadas en paralelo POR FUENTE (cada una ≤ 4 combinaciones). Cola propia por fuente:
+ * Google (segundos por búsqueda) termina el mes mientras ITA (~30 s cada una) sigue.
+ */
+export const REFERENCE_CONCURRENCY: Record<string, number> = { gflights: 4, itamx: 3 };
+/** Combinaciones de Ignav por búsqueda (cada una es una llamada paga). */
+const IGNAV_MAX_COMBOS = 60;
+/** Ofertas que confirm_bookable confirma por llamada. */
+const CONFIRM_MAX = 8;
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
@@ -42,8 +69,8 @@ function paxOf(ctx: ToolContext, a: { adults?: number; children?: number; infant
   };
 }
 
-function record(ctx: ToolContext, s: Omit<NewSearch, "id" | "at">): { state: QuoteSearchState; id: string } {
-  const id = ctx.newId("s");
+function record(ctx: ToolContext, s: Omit<NewSearch, "id" | "at"> & { id?: string }): { state: QuoteSearchState; id: string } {
+  const id = s.id ?? ctx.newId("s");
   const rec = buildSearchRecord({ ...s, id, at: ctx.now });
   return { state: searchStateReducer(ctx.state, { type: "ADD_SEARCH", search: rec }), id };
 }
@@ -62,6 +89,28 @@ function offerOrThrow(state: QuoteSearchState, id: string): FlightResult {
   return offer;
 }
 
+const isAbort = (err: unknown, signal?: AbortSignal) => signal?.aborted === true || (err as Error)?.name === "AbortError";
+
+type SourceStats = { itineraries: number; minTotalUsd: number | null; minPerPersonUsd: number | null };
+
+/** Por fuente: cuántos itinerarios trajo y el más barato (total del grupo y por persona, USD). */
+export function bySourceOf(results: FlightResult[], pax: number): Record<string, SourceStats> {
+  const out: Record<string, SourceStats> = {};
+  for (const r of results) {
+    const usd = r.provenance?.usd.amount ?? r.priceUsd ?? ((r.currency || "USD").toUpperCase() === "USD" ? r.price : null);
+    const o = (out[r.provider] ??= { itineraries: 0, minTotalUsd: null, minPerPersonUsd: null });
+    o.itineraries++;
+    if (typeof usd === "number" && (o.minTotalUsd === null || usd < o.minTotalUsd)) {
+      o.minTotalUsd = Math.round(usd * 100) / 100;
+      o.minPerPersonUsd = Math.round((usd / Math.max(1, pax)) * 100) / 100;
+    }
+  }
+  return out;
+}
+
+/** ¿Respondió el respaldo pago de Google (SearchApi)? */
+const usedSearchApi = (results: FlightResult[]) => results.some((r) => r.provider === "searchapi");
+
 // ---------------------------------------------------------------- search_flights
 
 const searchFlightsInput = z
@@ -69,13 +118,15 @@ const searchFlightsInput = z
     origins: z.array(iata).min(1).max(4),
     destinations: z.array(iata).min(1).max(4),
     departureDate: isoDate.optional(),
-    /** Solo ida por días: una búsqueda por fecha (todos los vuelos de un mes). */
+    /** Solo ida por días: una búsqueda por fecha. */
     departureDates: z.array(isoDate).min(1).max(60).optional(),
     returnDate: isoDate.optional(),
     ...paxFields,
     cabinClass: cabinClass.optional(),
     maxStops: z.number().int().min(0).max(2).nullable().optional(),
     market: market.optional(),
+    /** ita / google (referencia, gratis; default) e ignav (reservable, pago). */
+    sources: z.array(sourceKey).min(1).max(3).optional(),
   })
   .strict()
   .refine((a) => a.departureDate || a.departureDates?.length, { message: "Falta departureDate o departureDates." })
@@ -84,27 +135,55 @@ const searchFlightsInput = z
   });
 
 type SearchFlightsArgs = z.output<typeof searchFlightsInput>;
+type ComboArgs = Pick<SearchFlightsArgs, "origins" | "destinations" | "departureDates" | "sources">;
 
-function combosOf(a: SearchFlightsArgs): number {
+function combosOf(a: ComboArgs): number {
   return a.origins.length * a.destinations.length * Math.max(1, a.departureDates?.length ?? 1);
 }
 
-/** Ignav por combinación + referencia solo en búsquedas chicas (como /api/flights). */
-export function estimateSearchUsd(combos: number): number {
-  return round4(combos * IGNAV_USD + (combos <= REFERENCE_COMBO_CAP ? combos * REFERENCE_USD : 0));
+const sourcesOf = (a: Pick<SearchFlightsArgs, "sources">): SourceKey[] => [...new Set(a.sources ?? DEFAULT_SOURCES)];
+
+/** Solo Ignav se paga por adelantado (ITA y Google son sidecars locales, gratis). */
+export function estimateSearchUsd(a: ComboArgs): number {
+  return sourcesOf(a).includes("ignav") ? round4(combosOf(a) * IGNAV_USD) : 0;
+}
+
+type ApiFlights = {
+  results?: FlightResult[];
+  combosRun?: number;
+  combosFailed?: number;
+  envelope?: { perProviderStatus?: Array<{ id: string; lastStatus: string | null; lastError: string | null; lastUsedAt: number | null }> };
+};
+
+/**
+ * /api/flights no falla si una fuente falla (las agrega y sigue): el sobre dice qué
+ * pasó. "off" = la fuente está apagada en la configuración (no está en el sobre).
+ */
+function sourceProblem(r: ApiFlights, provider: string, startedAt: number): { kind: "off" | "failed"; message: string } | null {
+  const env = r.envelope?.perProviderStatus;
+  if (!env) return null; // sin sobre (tests): no se puede saber más
+  const st = env.find((x) => x.id === provider);
+  if (!st) return { kind: "off", message: "apagada en la configuración" };
+  if ((r.results ?? []).some((x) => x.provider === provider || (provider === "gflights" && x.provider === "searchapi"))) return null;
+  const failed = st.lastStatus && !["ok", "empty"].includes(st.lastStatus) && (st.lastUsedAt ?? 0) >= startedAt - 1000;
+  return failed ? { kind: "failed", message: st.lastError ?? st.lastStatus ?? "falló" } : null;
 }
 
 export const searchFlights = defineTool({
   name: "search_flights",
   description:
-    "Busca vuelos reales (Ignav reservable + referencia ITA/Google en búsquedas chicas). Con departureDates (solo ida) recorre " +
-    "todas las fechas de un período. Guarda el DATASET completo en el estado y devuelve un resumen + top 5: para analizarlo usá query_flights (gratis).",
+    "Detalle de vuelos de fechas puntuales. Por defecto ITA Matrix + Google Flights (referencia, gratis; hasta " +
+    `${REFERENCE_MAX_COMBOS} combinaciones fecha × aeropuerto). sources con "ignav" agrega Ignav (reservable, pago): mejor usá ` +
+    "confirm_bookable sobre las mejores. Guarda el DATASET completo y devuelve un resumen por fuente + top 5: analizalo con query_flights (gratis).",
   input: searchFlightsInput,
-  cost: { kind: "paid", estimateUsd: (a: SearchFlightsArgs) => estimateSearchUsd(combosOf(a)) },
+  cost: { kind: "paid", estimateUsd: (a: SearchFlightsArgs) => estimateSearchUsd(a) },
   readOnly: false,
   apiPath: "/api/flights",
   async run(a, ctx) {
     const pax = paxOf(ctx, a);
+    const sources = sourcesOf(a);
+    const refProviders: string[] = sources.filter((x) => x !== "ignav").map((x) => SOURCE_PROVIDER[x]);
+    const withIgnav = sources.includes("ignav");
     const g = emptyGuard();
     checkIata(a.origins, "Origen", g);
     checkIata(a.destinations, "Destino", g);
@@ -112,41 +191,124 @@ export const searchFlights = defineTool({
     const departureDate = dates?.[0] ?? (a.departureDate as string);
     checkDates({ departureDate, returnDate: a.returnDate, departureDates: dates }, ctx.today, g);
     checkPax(pax, g);
-    if (combosOf(a) > 60) g.errors.push(`Son ${combosOf(a)} combinaciones (aeropuertos × fechas); el tope es 60.`);
+    const combos = combosOf(a);
+    if (withIgnav && combos > IGNAV_MAX_COMBOS) g.errors.push(`Son ${combos} combinaciones (aeropuertos × fechas); el tope de Ignav es ${IGNAV_MAX_COMBOS}.`);
+    if (refProviders.length && combos > REFERENCE_MAX_COMBOS) {
+      g.errors.push(
+        `Son ${combos} combinaciones para ITA/Google; el tope es ${REFERENCE_MAX_COMBOS}. Elegí las fechas con price_calendar o explore_dates y buscá el detalle de las mejores.`,
+      );
+    }
     const warnings = throwIfGuard(g);
 
-    const futureDates = dates?.filter((d) => d >= ctx.today);
-    const body = {
+    const futureDates = (dates ?? [departureDate]).filter((d) => d >= ctx.today);
+    const runDates = futureDates.length ? futureDates : [departureDate];
+    const base = {
       origins: a.origins,
       destinations: a.destinations,
-      departureDate: futureDates?.[0] ?? departureDate,
       ...(a.returnDate ? { returnDate: a.returnDate } : {}),
-      ...(futureDates?.length ? { departureDates: futureDates } : {}),
       ...pax,
       cabinClass: a.cabinClass ?? "economy",
       ...(a.maxStops !== undefined ? { maxStops: a.maxStops } : {}),
       ...(a.market ? { market: a.market } : {}),
     };
-    const estimate = estimateSearchUsd(combosOf({ ...a, departureDates: futureDates }));
-    let data: { results?: FlightResult[]; combosRun?: number; combosFailed?: number; capped?: boolean };
-    try {
-      data = (await ctx.api("/api/flights", body, ctx.signal)) as typeof data;
-    } catch (err) {
+    const body = {
+      ...base,
+      departureDate: runDates[0],
+      ...(dates ? { departureDates: runDates } : {}),
+      providers: [...refProviders, ...(withIgnav ? ["ignav"] : [])],
+    };
+    const estimate = estimateSearchUsd({ ...a, departureDates: dates ? runDates : undefined });
+    const id = ctx.newId("s");
+    const groupPax = payingPax(pax);
+
+    const results: FlightResult[] = [];
+    let combosRun = 0;
+    let combosFailed = 0;
+    let searchApiCalls = 0;
+    const failed: string[] = [];
+    const off = new Set<string>();
+    // Lo parcial va a la pestaña mientras falten llamadas; lo último sale con el resultado final.
+    let pendingCalls = refProviders.length * runDates.length * a.origins.length + (withIgnav ? 1 : 0);
+    const show = () => {
+      if (--pendingCalls > 0 && results.length) {
+        ctx.onDisplay?.({ kind: "flights", searchId: id, tool: "search_flights", params: body, results: pickDisplayResults(results), total: results.length });
+      }
+    };
+
+    // Referencia: una llamada por (fuente, fecha, origen) — ≤ 4 combinaciones, así
+    // /api/flights no recorta las fuentes de referencia — con una cola por fuente. Cada
+    // una que vuelve ya se ve en la pestaña Vuelos.
+    const runReference = async () => {
+      const pools = new Map(refProviders.map((p) => [p, createPool(REFERENCE_CONCURRENCY[p] ?? 3)]));
+      const chunks = refProviders.flatMap((p) => runDates.flatMap((d) => a.origins.map((o) => ({ provider: p, call: { ...base, origins: [o], departureDate: d } }))));
+      await Promise.all(
+        chunks.map(({ provider, call: c }) =>
+          (pools.get(provider) as ReturnType<typeof createPool>)(
+            async () => {
+              try {
+                const startedAt = Date.now();
+                const r = (await ctx.api("/api/flights", { ...c, providers: [provider] }, ctx.signal)) as ApiFlights;
+                const problem = sourceProblem(r, provider, startedAt);
+                if (problem?.kind === "off") off.add(provider);
+                else if (problem) failed.push(`${provider} ${c.origins[0]} ${c.departureDate} (${problem.message.slice(0, 80)})`);
+                results.push(...(r.results ?? []));
+                combosRun += r.combosRun ?? 0;
+                combosFailed += r.combosFailed ?? 0;
+                if (usedSearchApi(r.results ?? [])) searchApiCalls++;
+                show();
+              } catch (err) {
+                if (isAbort(err, ctx.signal)) throw err;
+                combosFailed += a.destinations.length;
+                failed.push(`${provider} ${c.origins[0]} ${c.departureDate}`);
+                show();
+              }
+            },
+            { signal: ctx.signal },
+          ),
+        ),
+      );
+    };
+    // Ignav (solo si se pidió): una llamada con todas las combinaciones.
+    const runIgnav = async () => {
+      if (!withIgnav) return;
+      const r = (await ctx.api(
+        "/api/flights",
+        { ...base, departureDate: body.departureDate, ...(dates ? { departureDates: runDates } : {}), providers: ["ignav"] },
+        ctx.signal,
+      )) as ApiFlights;
+      results.push(...(r.results ?? []));
+      combosRun += r.combosRun ?? 0;
+      combosFailed += r.combosFailed ?? 0;
+      show();
+    };
+
+    const [refRun, ignavRun] = await Promise.allSettled([runReference(), runIgnav()]);
+    const refError = refRun.status === "rejected" ? (refRun.reason as Error) : null;
+    const ignavError = ignavRun.status === "rejected" ? (ignavRun.reason as Error) : null;
+    const costOf = () => round4(estimate + searchApiCalls * SEARCHAPI_USD);
+    const aborted = [refError, ignavError].find((e) => e && isAbort(e, ctx.signal));
+    if (aborted || refError || (!results.length && (ignavError || failed.length))) {
       // Lo que falló igual pudo haber gastado: se registra con el costo estimado.
-      const { state } = record(ctx, { tool: "search_flights", params: body, costUsd: estimate, status: "error", error: String((err as Error).message) });
-      throw Object.assign(err as Error, { state });
+      const err = aborted ?? refError ?? ignavError ?? new ToolError("provider_error", `ITA/Google no respondieron (${failed.slice(0, 6).join(", ")}).`);
+      const { state } = record(ctx, { id, tool: "search_flights", params: body, costUsd: costOf(), status: "error", error: String(err.message) });
+      throw Object.assign(err, { state });
     }
-    const costUsd = typeof data.combosRun === "number" ? estimateSearchUsd(data.combosRun) : estimate;
-    const { state, id } = record(ctx, {
+    if (ignavError) warnings.push(`Ignav falló (${ignavError.message}): hay solo precios de referencia.`);
+    for (const p of off) warnings.push(`${p === "itamx" ? "ITA Matrix" : "Google Flights"} está apagado en la configuración: no aportó precios.`);
+    if (failed.length) warnings.push(`No respondieron ${failed.length} búsqueda(s) de referencia: ${failed.slice(0, 6).join(", ")}.`);
+    if (searchApiCalls) warnings.push(`Google respondió por el respaldo pago (SearchApi) en ${searchApiCalls} búsqueda(s).`);
+    const costUsd = costOf();
+    const bySource = bySourceOf(results, groupPax);
+    const { state } = record(ctx, {
+      id,
       tool: "search_flights",
       params: body,
       costUsd,
-      results: data.results ?? [],
-      summary: { combosRun: data.combosRun, combosFailed: data.combosFailed, capped: data.capped },
+      results,
+      summary: { combosRun, combosFailed, bySource, ...(searchApiCalls ? { searchApiCalls } : {}) },
     });
     const rec = state.searches[state.searches.length - 1];
     const q = queryFlights(rec.rows, { limit: 5 });
-    const results = data.results ?? [];
     return {
       state,
       spentUsd: costUsd,
@@ -155,14 +317,17 @@ export const searchFlights = defineTool({
       output: {
         searchId: id,
         itineraries: rec.rows.length,
-        dates: dates ? futureDates?.length : 1,
+        dates: runDates.length,
         sources: rec.sources,
-        combosFailed: data.combosFailed ?? 0,
+        bySource,
+        combosFailed,
         truncated: rec.truncated,
-        pax: payingPax(pax),
-        prices: explicitPrices(q.prices, payingPax(pax)),
-        top: q.top.map((r) => explicitRow(r, payingPax(pax))),
-        hint: "Analizá el dataset con query_flights (searchIds: [searchId]); no vuelvas a buscar para filtrar u ordenar.",
+        pax: groupPax,
+        prices: explicitPrices(q.prices, groupPax),
+        top: q.top.map((r) => explicitRow(r, groupPax)),
+        hint: withIgnav
+          ? "Analizá el dataset con query_flights (searchIds: [searchId]); no vuelvas a buscar para filtrar u ordenar."
+          : "Son precios de REFERENCIA (ITA/Google): analizalos con query_flights y confirmá las mejores 3-8 con confirm_bookable antes de recomendarlas como vendibles.",
       },
     };
   },
@@ -181,6 +346,8 @@ const exploreDatesInput = z
     ...paxFields,
     cabinClass: cabinClass.optional(),
     market: market.optional(),
+    /** Celdas más baratas a verificar en Ignav (pago). 0 = solo referencia. */
+    verifyTop: z.number().int().min(0).max(8).optional(),
   })
   .strict()
   .refine((a) => a.nightsMin <= a.nightsMax, { message: "nightsMin no puede ser mayor que nightsMax." });
@@ -215,13 +382,20 @@ export function gridCellsOf(cells: DiscoveryCellLike[]): GridCell[] {
   return out;
 }
 
+const verifyTopOf = (a: { verifyTop?: number }) => a.verifyTop ?? DEFAULT_VERIFY_TOP;
+
+/** Rastro de fuentes de una grilla o un calendario, para el modelo y la actividad. */
+type AttemptLike = { id: string; status: string; ms?: number | null; cells?: number; days?: number; via?: string; message?: string };
+const attemptsOf = (v: unknown): AttemptLike[] => (Array.isArray(v) ? (v as AttemptLike[]) : []);
+
 export const exploreDates = defineTool({
   name: "explore_dates",
   description:
-    "Grilla salida × noches de una ventana (estilo ITA): precio mínimo ESTIMADO de referencia por celda y las mejores celdas " +
-    "verificadas como vendibles. Para elegir fechas; el detalle de vuelos de una celda sale de search_flights.",
+    "Grilla salida × noches de una ventana (ida y vuelta, fechas flexibles), con los calendarios de ITA Matrix y Google Flights " +
+    "en paralelo (referencia, gratis): precio mínimo ESTIMADO por celda. Verifica en Ignav (pago) las verifyTop celdas más baratas " +
+    `(default ${DEFAULT_VERIFY_TOP}; 0 = ninguna). Para elegir fechas; el detalle de vuelos de una celda sale de search_flights.`,
   input: exploreDatesInput,
-  cost: { kind: "paid", estimateUsd: () => round4(MONTH_TOP_K * IGNAV_USD) },
+  cost: { kind: "paid", estimateUsd: (a: { verifyTop?: number }) => round4(verifyTopOf(a) * IGNAV_USD) },
   readOnly: false,
   apiPath: "/api/flights/discovery",
   async run(a, ctx) {
@@ -232,6 +406,7 @@ export const exploreDates = defineTool({
     checkDates({ departureDate: a.startDate, windowDays: a.windowDays }, ctx.today, g);
     checkPax(pax, g);
     const warnings = throwIfGuard(g);
+    const verifyTop = verifyTopOf(a);
     const body = {
       origin: a.origin,
       destination: a.destination,
@@ -243,15 +418,26 @@ export const exploreDates = defineTool({
       ...pax,
       cabinClass: a.cabinClass ?? "economy",
       ...(a.market ? { market: a.market } : {}),
+      // Solo referencia (ITA + Google): sin el fan-out pago de Ignav como respaldo.
+      referenceOnly: true,
+      verifyTopK: verifyTop,
     };
-    const costUsd = round4(MONTH_TOP_K * IGNAV_USD);
-    let data: { cells?: DiscoveryCellLike[]; cheapest?: unknown; bestValue?: unknown; cheapestSellable?: unknown; source?: string; priceBasis?: string };
+    const estimate = round4(verifyTop * IGNAV_USD);
+    const id = ctx.newId("s");
+    let data: { cells?: DiscoveryCellLike[]; cheapest?: unknown; bestValue?: unknown; cheapestSellable?: unknown; source?: string; priceBasis?: string; attempts?: unknown };
     try {
       data = (await ctx.api("/api/flights/discovery", body, ctx.signal)) as typeof data;
     } catch (err) {
-      const { state } = record(ctx, { tool: "explore_dates", params: body, costUsd, status: "error", error: String((err as Error).message) });
+      const { state } = record(ctx, { id, tool: "explore_dates", params: body, costUsd: estimate, status: "error", error: String((err as Error).message) });
       throw Object.assign(err as Error, { state });
     }
+    const attempts = attemptsOf(data.attempts);
+    // El calendario de Google por el respaldo pago (SearchApi) también cuenta.
+    const searchApiCalls = attempts.some((x) => x.via === "searchapi") ? searchApiCalendarMaxCalls() : 0;
+    const costUsd = round4(estimate + searchApiCalls * SEARCHAPI_USD);
+    if (searchApiCalls) warnings.push(`El calendario de Google vino del respaldo pago (SearchApi): hasta ${searchApiCalls} llamadas.`);
+    for (const x of attempts) if (x.status !== "ok") warnings.push(`${x.id}: ${x.message ?? x.status}`);
+    if (data.attempts && !attempts.length) warnings.push("Ni ITA Matrix ni Google Flights están habilitados para la grilla.");
     const grid = gridCellsOf(data.cells ?? []);
     const summary = {
       source: data.source,
@@ -259,8 +445,10 @@ export const exploreDates = defineTool({
       cheapestReference: data.cheapest ?? null,
       cheapestBookable: data.cheapestSellable ?? null,
       bestValue: data.bestValue ?? null,
+      attempts: attempts.map((x) => ({ id: x.id, status: x.status, ms: x.ms ?? null, cells: x.cells ?? null })),
+      ...(searchApiCalls ? { searchApiCalls } : {}),
     };
-    const { state, id } = record(ctx, { tool: "explore_dates", params: body, costUsd, grid, summary });
+    const { state } = record(ctx, { id, tool: "explore_dates", params: body, costUsd, grid, summary });
     return {
       state,
       spentUsd: costUsd,
@@ -273,7 +461,261 @@ export const exploreDates = defineTool({
         cellsWithPrice: grid.filter((c) => c.source === "reference" && c.priceUsd !== null).length,
         verifiedCells: grid.filter((c) => c.source === "bookable").length,
         totalCells: data.cells?.length ?? 0,
-        note: "El mínimo de referencia es ESTIMADO (no vendible); los vendibles verificados van aparte. Precios: total del grupo (totalUsd) y por persona (perPersonUsd).",
+        note: "El mínimo de referencia (ITA/Google) es ESTIMADO, no vendible; los verificados en Ignav van aparte. Precios: total del grupo (totalUsd) y por persona (perPersonUsd).",
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------- price_calendar
+
+const priceCalendarInput = z
+  .object({
+    origin: iata,
+    destination: iata,
+    startDate: isoDate,
+    /** Días de salida desde startDate. */
+    days: z.number().int().min(7).max(60).optional(),
+    /** Ida y vuelta con estadía fija: la vuelta se mueve con la salida. Sin esto, solo ida. */
+    nights: z.number().int().min(1).max(60).optional(),
+    ...paxFields,
+    cabinClass: cabinClass.optional(),
+    market: market.optional(),
+    sources: z.array(z.enum(["ita", "google"])).min(1).max(2).optional(),
+  })
+  .strict();
+
+type CalendarDayLike = { date: string; price: number | null; currency: string | null; references?: Record<string, number>; source?: string };
+type CalendarLike = { days?: CalendarDayLike[]; cheapestDate?: string | null; cheapestPrice?: number | null; attempts?: unknown; source?: string };
+
+const isoPlus = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Une los calendarios de cada fuente (ya en USD) por día: el más bajo y el de cada una. */
+function mergeSourceCalendars(parts: Array<{ id: string; cal: CalendarLike }>, startDate: string, days: number) {
+  return mergeCalendars(
+    parts.map((p) => ({
+      id: p.id,
+      cal: {
+        days: (p.cal.days ?? []).map((d, offset) => ({ ...d, offset, result: null, empty: d.price === null })),
+        cheapestDate: p.cal.cheapestDate ?? null,
+        cheapestPrice: p.cal.cheapestPrice ?? null,
+        currency: "USD",
+        baseDate: startDate,
+      },
+    })),
+    startDate,
+    days,
+    (price, currency) => ((currency ?? "USD").toUpperCase() === "USD" ? price : null),
+  );
+}
+
+export const priceCalendar = defineTool({
+  name: "price_calendar",
+  description:
+    "Calendario de precios día por día (solo ida, o ida y vuelta con estadía fija `nights`) de ITA Matrix y Google Flights " +
+    "en paralelo: referencia, GRATIS, precio ESTIMADO por día con el de cada fuente. Para elegir fechas antes del detalle " +
+    "(search_flights en las 2-6 mejores) y de confirmar en Ignav (confirm_bookable).",
+  input: priceCalendarInput,
+  cost: { kind: "free" },
+  readOnly: false,
+  apiPath: "/api/flights/calendar",
+  async run(a, ctx) {
+    const pax = paxOf(ctx, a);
+    const days = a.days ?? 30;
+    const g = emptyGuard();
+    checkIata([a.origin], "Origen", g);
+    checkIata([a.destination], "Destino", g);
+    checkDates({ departureDate: a.startDate, windowDays: days }, ctx.today, g);
+    checkPax(pax, g);
+    const warnings = throwIfGuard(g);
+    const sources = [...new Set<"ita" | "google">(a.sources ?? ["ita", "google"])].map((x) => SOURCE_PROVIDER[x]);
+    const body = {
+      origin: a.origin,
+      destination: a.destination,
+      departureDate: a.startDate,
+      ...(a.nights ? { returnDate: isoPlus(a.startDate, a.nights) } : {}),
+      days,
+      ...pax,
+      cabinClass: a.cabinClass ?? "economy",
+      ...(a.market ? { market: a.market } : {}),
+      referenceOnly: true,
+      sources,
+    };
+    const id = ctx.newId("s");
+    const parts: Array<{ id: string; cal: CalendarLike }> = [];
+    const attempts: AttemptLike[] = [];
+    // Cada fuente por separado: la rápida (Google, segundos) ya se ve mientras ITA sigue.
+    await Promise.all(
+      sources.map(async (src) => {
+        const started = Date.now();
+        try {
+          const cal = (await ctx.api("/api/flights/calendar", { ...body, sources: [src] }, ctx.signal)) as CalendarLike;
+          const got = attemptsOf(cal.attempts).find((x) => x.id === src);
+          attempts.push(got ?? { id: src, status: "ok", ms: Date.now() - started });
+          if ((cal.days ?? []).some((d) => d.price !== null)) {
+            parts.push({ id: src, cal });
+            ctx.onDisplay?.({ kind: "calendar", searchId: id, tool: "price_calendar", params: body, calendar: mergeSourceCalendars(parts, a.startDate, days) as unknown as Record<string, unknown> });
+          }
+        } catch (err) {
+          if (isAbort(err, ctx.signal)) throw err;
+          attempts.push({ id: src, status: "failed", ms: Date.now() - started, message: (err as Error).message });
+        }
+      }),
+    );
+    for (const x of attempts) if (x.status !== "ok") warnings.push(`${x.id}: ${x.message ?? x.status}`);
+    if (!parts.length) {
+      const { state } = record(ctx, { id, tool: "price_calendar", params: body, costUsd: 0, status: "error", error: "ITA y Google no trajeron precios para esas fechas." });
+      throw Object.assign(new ToolError("provider_error", `ITA y Google no trajeron precios (${attempts.map((x) => `${x.id}: ${x.message ?? x.status}`).join("; ")}).`), { state });
+    }
+    const cal = mergeSourceCalendars(parts, a.startDate, days);
+    const groupPax = payingPax(pax);
+    const grid: GridCell[] = cal.days.map((d) => ({
+      departureDate: d.date,
+      returnDate: a.nights ? isoPlus(d.date, a.nights) : "",
+      nights: a.nights ?? 0,
+      priceUsd: d.price,
+      source: "reference",
+    }));
+    const best = cal.days
+      .filter((d) => d.price !== null)
+      .sort((x, y) => (x.price as number) - (y.price as number))
+      .slice(0, 8)
+      .map((d) => ({ date: d.date, ...(explicitUsd({ priceUsd: d.price }, groupPax) as Record<string, unknown>), bySource: d.references ?? {} }));
+    const summary = {
+      cheapestDate: cal.cheapestDate,
+      cheapestUsd: cal.cheapestPrice,
+      daysWithPrice: cal.days.filter((d) => d.price !== null).length,
+      attempts: attempts.map((x) => ({ id: x.id, status: x.status, ms: x.ms ?? null, days: x.days ?? null })),
+    };
+    const { state } = record(ctx, { id, tool: "price_calendar", params: body, costUsd: 0, grid, summary });
+    return {
+      state,
+      spentUsd: 0,
+      warnings,
+      display: { kind: "calendar", searchId: id, tool: "price_calendar", params: body, calendar: cal as unknown as Record<string, unknown> },
+      output: {
+        searchId: id,
+        pax: groupPax,
+        days,
+        daysWithPrice: summary.daysWithPrice,
+        sources: attempts.map((x) => ({ id: x.id, status: x.status })),
+        bestDates: best,
+        note: "Precios de REFERENCIA estimados (ITA/Google), total del grupo y por persona. Para el detalle buscá search_flights en las mejores fechas; para vender, confirm_bookable.",
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------- confirm_bookable
+
+const confirmInput = z.object({ ids: z.array(z.string().min(1)).min(1).max(CONFIRM_MAX), market: market.optional() }).strict();
+
+/** El hash del itinerario de una fila (las viejas no lo traían: se recalcula de la oferta). */
+function hashOf(state: QuoteSearchState, row: FlightRow): string {
+  if (row.itineraryHash) return row.itineraryHash;
+  const offer = findOffer(state, row.id);
+  return offer ? normalizeItinerary(offer).itineraryHash : "";
+}
+
+export const confirmBookable = defineTool({
+  name: "confirm_bookable",
+  description:
+    `Confirma en Ignav (reservable, pago: una búsqueda por ruta y fecha) hasta ${CONFIRM_MAX} opciones del dataset, típicamente las ` +
+    "mejores de ITA/Google. Por cada id: confirmed (el mismo vuelo es vendible, con los dos precios) o not_found (con la tarifa " +
+    "reservable más barata de ese día). Nunca presentes una referencia como vendible sin esto.",
+  input: confirmInput,
+  cost: { kind: "paid", estimateUsd: (a: { ids: string[] }) => round4(new Set(a.ids).size * IGNAV_USD) },
+  readOnly: false,
+  apiPath: "/api/flights",
+  async run(a, ctx) {
+    const ids = [...new Set(a.ids)];
+    const rows = ids.map((x) => findRow(ctx.state, x));
+    const missing = ids.filter((_, i) => !rows[i]);
+    if (missing.length) throw new ToolError("not_found", `No hay ninguna opción con id ${missing.join(", ")} en las búsquedas de esta cotización.`);
+    const found = rows as FlightRow[];
+    // Una búsqueda de Ignav por ruta + fechas (varias opciones del mismo día comparten la llamada).
+    const groups = new Map<string, { row: FlightRow; params: Record<string, unknown> }>();
+    for (const r of found) {
+      const key = `${r.origin}|${r.destination}|${r.departureDate}|${r.returnDate ?? ""}`;
+      if (groups.has(key)) continue;
+      const sp = ctx.state.searches.find((s) => s.id === r.searchId)?.params ?? {};
+      const pax = paxOf(ctx, sp as Record<string, number>);
+      groups.set(key, {
+        row: r,
+        params: {
+          origins: [r.origin],
+          destinations: [r.destination],
+          departureDate: r.departureDate,
+          ...(r.returnDate ? { returnDate: r.returnDate } : {}),
+          ...pax,
+          cabinClass: typeof sp.cabinClass === "string" ? sp.cabinClass : "economy",
+          ...(a.market ?? sp.market ? { market: a.market ?? sp.market } : {}),
+          providers: ["ignav"],
+        },
+      });
+    }
+    const id = ctx.newId("s");
+    const costUsd = round4(groups.size * IGNAV_USD);
+    const body = { ids, searches: [...groups.values()].map((x) => x.params) };
+    const results: FlightResult[] = [];
+    const failedKeys: string[] = [];
+    const settled = await Promise.allSettled(
+      [...groups.entries()].map(async ([key, gr]) => {
+        try {
+          const r = (await ctx.api("/api/flights", gr.params, ctx.signal)) as ApiFlights;
+          results.push(...(r.results ?? []));
+        } catch (err) {
+          if (isAbort(err, ctx.signal)) throw err;
+          failedKeys.push(key);
+        }
+      }),
+    );
+    const abort = settled.find((x) => x.status === "rejected");
+    if (abort || (!results.length && failedKeys.length === groups.size)) {
+      const err = abort?.status === "rejected" ? (abort.reason as Error) : new ToolError("provider_error", "Ignav no respondió.");
+      const { state } = record(ctx, { id, tool: "confirm_bookable", params: body, costUsd, status: "error", error: String(err.message) });
+      throw Object.assign(err, { state });
+    }
+    const draft = buildSearchRecord({ id, tool: "confirm_bookable", params: body, at: ctx.now, costUsd, results });
+    const groupPax = (r: FlightRow) => searchPax(ctx.state.searches.find((s) => s.id === r.searchId), payingPax(ctx.trip.passengers));
+    const matches = found.map((r) => {
+      const key = `${r.origin}|${r.destination}|${r.departureDate}|${r.returnDate ?? ""}`;
+      const pax = groupPax(r);
+      if (failedKeys.includes(key)) return { id: r.id, status: "unverifiable" as const, reason: "Ignav no respondió para esa fecha", pax };
+      const h = hashOf(ctx.state, r);
+      const same = draft.rows.filter((x) => h && x.itineraryHash === h).sort((x, y) => (x.priceUsd ?? Infinity) - (y.priceUsd ?? Infinity))[0];
+      const sameDay = draft.rows.filter((x) => x.departureDate === r.departureDate && x.origin === r.origin && x.destination === r.destination);
+      const cheapest = sameDay.sort((x, y) => (x.priceUsd ?? Infinity) - (y.priceUsd ?? Infinity))[0];
+      if (same) {
+        return {
+          id: r.id,
+          status: "confirmed" as const,
+          bookableId: same.id,
+          referenceSource: r.source === "reference" ? r.provider : null,
+          pax,
+          ...(explicitUsd({ referenceUsd: r.source === "reference" ? r.priceUsd : null, bookableUsd: same.priceUsd }, pax) as Record<string, unknown>),
+          deltaUsd: r.priceUsd !== null && same.priceUsd !== null ? Math.round((same.priceUsd - r.priceUsd) * 100) / 100 : null,
+        };
+      }
+      return {
+        id: r.id,
+        status: "not_found" as const,
+        reason: "Ignav no tiene ese mismo vuelo",
+        pax,
+        ...(cheapest ? { cheapestBookableThatDay: explicitRow(compactRow(cheapest), pax) } : {}),
+      };
+    });
+    const { state } = record(ctx, { id, tool: "confirm_bookable", params: body, costUsd, results, summary: { matches } });
+    return {
+      state,
+      spentUsd: costUsd,
+      warnings: failedKeys.length ? [`Ignav no respondió para ${failedKeys.length} fecha(s).`] : [],
+      display: { kind: "flights", searchId: id, tool: "confirm_bookable", params: body, results: pickDisplayResults(results), total: results.length },
+      output: {
+        searchId: id,
+        matches,
+        confirmed: matches.filter((m) => m.status === "confirmed").length,
+        note: "bookableTotalUsd es la tarifa RESERVABLE (Ignav); referenceTotalUsd, la de referencia (ITA/Google). Citá siempre cuál es cuál.",
       },
     };
   },
@@ -447,10 +889,12 @@ const runResearchInput = z
   .refine((a) => a.nightsMin <= a.nightsMax, { message: "nightsMin no puede ser mayor que nightsMax." });
 
 const RESEARCH_MAX_IGNAV = DEFAULT_RESEARCH_BUDGET.maxCallsByProvider.ignav ?? 40;
+/** Celdas que el research verifica por destino y mercado (MONTH_TOP_K de discovery). */
+const RESEARCH_TOP_K = 8;
 
 /** Cota del research: ~K verificaciones por destino y mercado, con el tope de Ignav del research. */
 export function estimateResearchUsd(a: { destinations: string[]; altMarkets?: string[] }): number {
-  return round4(Math.min(RESEARCH_MAX_IGNAV, a.destinations.length * MONTH_TOP_K * (1 + (a.altMarkets?.length ?? 0))) * IGNAV_USD);
+  return round4(Math.min(RESEARCH_MAX_IGNAV, a.destinations.length * RESEARCH_TOP_K * (1 + (a.altMarkets?.length ?? 0))) * IGNAV_USD);
 }
 
 export const runResearch = defineTool({
@@ -521,4 +965,4 @@ export const runResearch = defineTool({
   },
 });
 
-export const providerTools = [searchFlights, exploreDates, verifyPrice, compareMarkets, compareStructures, priceContext, runResearch];
+export const providerTools = [searchFlights, priceCalendar, exploreDates, confirmBookable, verifyPrice, compareMarkets, compareStructures, priceContext, runResearch];

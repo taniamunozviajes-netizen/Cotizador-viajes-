@@ -28,6 +28,10 @@ export interface CalendarDay {
   result: FlightResult | null;
   /** true si la búsqueda de ese día falló o no tuvo resultados. */
   empty: boolean;
+  /** Calendario de varias fuentes: el precio de cada una ese día (USD). */
+  references?: Record<string, number>;
+  /** Fuente del precio del día (la más barata). */
+  source?: string;
 }
 
 export interface FlightCalendarResult {
@@ -45,6 +49,54 @@ export interface FlightCalendarResult {
    * (loop pago reservable). Lo setea la ruta; sirve para avisar en la UI. Opcional.
    */
   source?: string;
+  /** Calendario de varias fuentes: qué respondió cada una (ok, vacío, falló). */
+  attempts?: CalendarAttempt[];
+}
+
+/** Lo que respondió una fuente de un calendario de varias fuentes. */
+export interface CalendarAttempt {
+  id: string;
+  status: "ok" | "empty" | "failed" | "skipped" | "timeout" | "pending";
+  ms: number | null;
+  /** Días con precio. */
+  days?: number;
+  message?: string;
+}
+
+/**
+ * Une calendarios de REFERENCIA de varias fuentes (ITA, Google): cada día queda con el
+ * precio más bajo (en USD) y el de cada fuente en `references`. Ninguno es reservable.
+ * `toUsd` convierte (precio, moneda) a USD; null si no se puede.
+ */
+export function mergeCalendars(
+  list: Array<{ id: string; cal: FlightCalendarResult }>,
+  baseDate: string,
+  days: number,
+  toUsd: (price: number, currency: string | null) => number | null,
+): FlightCalendarResult {
+  const byDate = new Map(list.flatMap(({ id, cal }) => cal.days.filter((d) => d.price !== null).map((d) => [`${id}|${d.date}`, d] as const)));
+  const out: CalendarDay[] = buildForwardDates(baseDate, days).map((date, offset) => {
+    const references: Record<string, number> = {};
+    let best: { id: string; day: CalendarDay; usd: number } | null = null;
+    for (const { id } of list) {
+      const day = byDate.get(`${id}|${date}`);
+      const usd = day && day.price !== null ? toUsd(day.price, day.currency) : null;
+      if (!day || usd === null) continue;
+      references[id] = Math.round(usd * 100) / 100;
+      if (!best || usd < best.usd) best = { id, day, usd };
+    }
+    if (!best) return { date, offset, price: null, currency: null, result: null, empty: true };
+    return { date, offset, price: Math.round(best.usd * 100) / 100, currency: "USD", result: best.day.result, empty: false, references, source: best.id };
+  });
+  const cheapest = out.reduce<CalendarDay | null>((m, d) => (d.price !== null && (!m || d.price < (m.price as number)) ? d : m), null);
+  return {
+    days: out,
+    cheapestDate: cheapest?.date ?? null,
+    cheapestPrice: cheapest?.price ?? null,
+    currency: cheapest ? "USD" : null,
+    baseDate,
+    source: list.map((x) => x.id).join("+") || undefined,
+  };
 }
 
 /** Genera `days` fechas consecutivas desde `base` (incluida) hacia adelante. */

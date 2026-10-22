@@ -37,19 +37,21 @@ const JANUARY = Array.from({ length: 30 }, (_, i) => `2027-01-${String(i + 1).pa
 
 async function stateWithMonth() {
   const { api } = fakeApi(() => ({ results: syntheticMonth("2027-01-01", 30, 40), combosRun: 30, combosFailed: 0, capped: false }));
-  const r = await runTool("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDates: JANUARY }, ctxOf(api));
+  const r = await runTool("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDates: JANUARY, sources: ["ignav"] }, ctxOf(api));
   if (!r.ok) throw new Error(r.error.message);
   return r;
 }
 
 describe("contrato del registry", () => {
-  it("tiene las 11 tools de la Fase 2, cada una con costo, readOnly y schema estricto", () => {
+  it("tiene las 13 tools (Fase 2 + calendario y confirmación), cada una con costo, readOnly y schema estricto", () => {
     expect(TOOLS.map((t) => t.name).sort()).toEqual(
       [
         "compare_markets",
         "compare_options",
         "compare_structures",
+        "confirm_bookable",
         "explore_dates",
+        "price_calendar",
         "get_state",
         "price_context",
         "query_flights",
@@ -88,9 +90,14 @@ describe("contrato del registry", () => {
     if (!r.ok) expect(r.error.code).toBe("unknown_tool");
   });
 
-  it("estimador de costo: un mes de solo ida ≈ US$ 0,06; una búsqueda simple suma la referencia", () => {
-    expect(estimateToolUsd("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDates: JANUARY })).toBeCloseTo(0.06, 6);
-    expect(estimateToolUsd("search_flights", { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12" })).toBeCloseTo(0.003, 6);
+  it("estimador de costo: ITA y Google son gratis; Ignav se paga por combinación o por confirmación", () => {
+    expect(estimateToolUsd("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDates: JANUARY, sources: ["ignav"] })).toBeCloseTo(0.06, 6);
+    expect(estimateToolUsd("search_flights", { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12" })).toBe(0);
+    expect(estimateToolUsd("search_flights", { origins: ["EZE"], destinations: ["MAD"], departureDate: "2027-03-12", sources: ["ita", "google", "ignav"] })).toBeCloseTo(0.002, 6);
+    expect(estimateToolUsd("price_calendar", { origin: "TUC", destination: "AEP", startDate: "2027-01-01" })).toBe(0);
+    expect(estimateToolUsd("explore_dates", { origin: "EZE", destination: "MAD", startDate: "2027-03-01", windowDays: 20, nightsMin: 7, nightsMax: 10 })).toBeCloseTo(0.01, 6);
+    expect(estimateToolUsd("explore_dates", { origin: "EZE", destination: "MAD", startDate: "2027-03-01", windowDays: 20, nightsMin: 7, nightsMax: 10, verifyTop: 0 })).toBe(0);
+    expect(estimateToolUsd("confirm_bookable", { ids: ["a", "b", "b"] })).toBeCloseTo(0.004, 6);
     expect(estimateToolUsd("query_flights", {})).toBe(0);
     expect(estimateToolUsd("run_research", { origins: ["EZE"], destinations: ["MAD", "BCN", "FCO", "LIS", "PAR", "LON"], startDate: "2027-03-01", nightsMin: 7, nightsMax: 10 })).toBeCloseTo(0.08, 6);
   });
@@ -99,13 +106,13 @@ describe("contrato del registry", () => {
 describe("search_flights + query_flights (todos los vuelos de un mes)", () => {
   it("guarda el dataset, suma el costo y devuelve un resumen compacto", async () => {
     const { api, calls } = fakeApi(() => ({ results: syntheticMonth("2027-01-01", 30, 40), combosRun: 30, combosFailed: 0, capped: false }));
-    const r = await runTool("search_flights", { origins: ["tuc"], destinations: ["AEP"], departureDates: JANUARY }, ctxOf(api));
+    const r = await runTool("search_flights", { origins: ["tuc"], destinations: ["AEP"], departureDates: JANUARY, sources: ["ignav"] }, ctxOf(api));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     // Mismo body que la tool homónima del MCP + la ventana de fechas, pax del pedido.
     expect(calls[0]).toMatchObject({
       path: "/api/flights",
-      body: { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-01-01", departureDates: JANUARY, adults: 2, cabinClass: "economy" },
+      body: { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-01-01", departureDates: JANUARY, adults: 2, cabinClass: "economy", providers: ["ignav"] },
     });
     expect(r.state.searches).toHaveLength(1);
     expect(r.state.searches[0].rows).toHaveLength(1200);
@@ -171,12 +178,94 @@ describe("search_flights + query_flights (todos los vuelos de un mes)", () => {
     const { api } = fakeApi(() => {
       throw new ToolError("provider_error", "Ignav no respondió");
     });
-    const r = await runTool("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-01-05" }, ctxOf(api));
+    const r = await runTool("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-01-05", sources: ["ignav"] }, ctxOf(api));
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error).toMatchObject({ code: "provider_error", message: "Ignav no respondió" });
     expect(r.state.searches[0]).toMatchObject({ status: "error", error: "Ignav no respondió" });
-    expect(r.spentUsd).toBeCloseTo(0.003, 6);
+    expect(r.spentUsd).toBeCloseTo(0.002, 6);
+    // ITA/Google caídos: error tipado, sin gasto.
+    const ref = await runTool("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-01-05" }, ctxOf(api));
+    expect(!ref.ok && ref.error.code).toBe("provider_error");
+    expect(ref.spentUsd).toBe(0);
+  });
+});
+
+describe("fuentes: ITA + Google por defecto, Ignav para confirmar", () => {
+  it("search_flights pide ITA y Google por (fuente, fecha, origen), sin gasto, y muestra lo parcial", async () => {
+    const { api, calls } = fakeApi((_path, body) => ({
+      results: [makeFlight({ date: body.departureDate as string, origin: (body.origins as string[])[0], destination: "AEP", priceUsd: 90, provider: "itamx", bookable: false })],
+      combosRun: 2,
+      combosFailed: 0,
+    }));
+    const partial: number[] = [];
+    const ctx: ToolContext = { ...ctxOf(api), onDisplay: (d) => partial.push(d.kind === "flights" ? d.total : -1) };
+    const r = await runTool("search_flights", { origins: ["TUC", "COR"], destinations: ["AEP", "EZE"], departureDates: ["2027-01-10", "2027-01-11"] }, ctx);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // 2 fuentes × 2 fechas × 2 orígenes, cada llamada con una sola fuente y un origen.
+    expect(calls).toHaveLength(8);
+    expect(calls.every((c) => (c.body.providers as string[]).length === 1 && (c.body.origins as string[]).length === 1)).toBe(true);
+    expect(calls.filter((c) => (c.body.providers as string[])[0] === "itamx")).toHaveLength(4);
+    expect(r.spentUsd).toBe(0);
+    // Lo parcial mientras faltan llamadas; la última sale con el resultado final.
+    expect(partial).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(r.output).toMatchObject({ bySource: { itamx: { itineraries: 8, minTotalUsd: 90, minPerPersonUsd: 45 } } });
+    // Más de 60 combinaciones a ITA/Google: se elige primero con el calendario.
+    const many = await runTool("search_flights", { origins: ["TUC", "COR"], destinations: ["AEP"], departureDates: JANUARY.concat(["2027-01-31"]) }, ctxOf(api));
+    expect(!many.ok && many.error.code).toBe("guard");
+  });
+
+  it("price_calendar: ITA y Google por separado, unidos por día; si ITA falla queda Google con aviso", async () => {
+    const { api, calls } = fakeApi((_path, body) => {
+      if ((body.sources as string[])[0] === "itamx") throw new ToolError("provider_error", "itamx: sidecar apagado");
+      return {
+        days: [
+          { date: "2027-01-01", price: 120, currency: "USD" },
+          { date: "2027-01-02", price: 95, currency: "USD" },
+        ],
+        cheapestDate: "2027-01-02",
+        cheapestPrice: 95,
+      };
+    });
+    const r = await runTool("price_calendar", { origin: "TUC", destination: "AEP", startDate: "2027-01-01", days: 7 }, ctxOf(api));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(calls.map((c) => [c.path, c.body.referenceOnly, c.body.sources])).toEqual([
+      ["/api/flights/calendar", true, ["itamx"]],
+      ["/api/flights/calendar", true, ["gflights"]],
+    ]);
+    expect(r.spentUsd).toBe(0);
+    expect(r.warnings.join(" ")).toMatch(/itamx/);
+    expect(r.output).toMatchObject({ daysWithPrice: 2 });
+    expect((r.output as { bestDates: unknown[] }).bestDates[0]).toEqual({ date: "2027-01-02", totalUsd: 95, perPersonUsd: 47.5, bySource: { gflights: 95 } });
+    expect(r.display).toMatchObject({ kind: "calendar", tool: "price_calendar" });
+  });
+
+  it("confirm_bookable: el mismo vuelo en Ignav (los dos precios) o la tarifa más barata del día", async () => {
+    const ita = makeFlight({ date: "2027-01-10", origin: "TUC", destination: "AEP", priceUsd: 90, flightNumber: "1501", provider: "itamx", bookable: false });
+    const ita2 = makeFlight({ date: "2027-01-10", origin: "TUC", destination: "AEP", priceUsd: 80, flightNumber: "7777", provider: "itamx", bookable: false });
+    const ignav = makeFlight({ date: "2027-01-10", origin: "TUC", destination: "AEP", priceUsd: 98, flightNumber: "1501" });
+    const first = fakeApi(() => ({ results: [ita, ita2], combosRun: 1 }));
+    const s = await runTool("search_flights", { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-01-10" }, ctxOf(first.api));
+    if (!s.ok) throw new Error(s.error.message);
+    const [cheap, same] = [...s.state.searches[0].rows].sort((a, b) => (a.priceUsd ?? 0) - (b.priceUsd ?? 0));
+    const { api, calls } = fakeApi(() => ({ results: [ignav], combosRun: 1 }));
+    const r = await runTool("confirm_bookable", { ids: [same.id, cheap.id] }, { ...ctxOf(api, s.state), newId: (p) => `${p}9` });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // Las dos opciones son del mismo día y ruta: una sola búsqueda (paga) en Ignav.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toMatchObject({ origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-01-10", providers: ["ignav"] });
+    expect(r.spentUsd).toBeCloseTo(0.002, 6);
+    const out = r.output as { matches: Array<Record<string, unknown>>; confirmed: number };
+    expect(out.confirmed).toBe(1);
+    expect(out.matches[0]).toMatchObject({ id: same.id, status: "confirmed", referenceSource: "itamx", referenceTotalUsd: 90, bookableTotalUsd: 98, deltaUsd: 8 });
+    expect(out.matches[1]).toMatchObject({ id: cheap.id, status: "not_found", cheapestBookableThatDay: { totalUsd: 98 } });
+    // Las tarifas de Ignav quedan en el dataset, reservables, para el borrador.
+    expect(r.state.searches.at(-1)).toMatchObject({ tool: "confirm_bookable", sources: ["ignav"] });
+    const missing = await runTool("confirm_bookable", { ids: ["itamx-nada"] }, ctxOf(api, s.state));
+    expect(!missing.ok && missing.error.code).toBe("not_found");
   });
 });
 
@@ -216,9 +305,9 @@ describe("compare_options, verify_price y compare_structures resuelven ids del d
     const v = await runTool("verify_price", { id }, ctxOf(api, s.state));
     expect(v.ok).toBe(true);
     if (!v.ok) return;
-    expect(calls[1]).toMatchObject({ path: "/api/flights/verify", body: { offer, pax: { adults: 2 } } });
+    expect(calls.at(-1)).toMatchObject({ path: "/api/flights/verify", body: { offer, pax: { adults: 2 } } });
     expect(v.output).toMatchObject({ itineraryId: id, status: "confirmed" });
-    expect(v.state.budgetSpentUsd).toBeCloseTo(0.003 + 0.002, 6);
+    expect(v.state.budgetSpentUsd).toBeCloseTo(0.002, 6);
 
     const missing = await runTool("verify_price", { id: "ignav-nada" }, ctxOf(api, s.state));
     expect(!missing.ok && missing.error.code).toBe("not_found");
@@ -233,7 +322,7 @@ describe("compare_options, verify_price y compare_structures resuelven ids del d
     const [a, b] = s.state.searches[0].rows.map((r) => r.id);
     const r = await runTool("compare_structures", { outboundIds: [a, b] }, ctxOf(api, s.state));
     expect(r.ok).toBe(true);
-    expect(calls[1].body.verifiedIds).toEqual([out1.id]);
+    expect(calls.at(-1)?.body.verifiedIds).toEqual([out1.id]);
     expect(r.ok && r.state).toBe(s.state);
   });
 });

@@ -86,11 +86,16 @@ describe("loop de tool calling", () => {
     const r = await p;
     expect(r.source).toBe("ai");
     expect(r.accounting.guard).toBe("ok");
-    expect(r.spent.providerUsd).toBeGreaterThan(0);
+    // ITA y Google (la base) son gratis.
+    expect(r.spent.providerUsd).toBe(0);
     const types = events.map((e) => e.type);
-    // Los resultados van al workspace apenas termina la tool; después las tarjetas; el texto, al final.
-    expect(types.slice(0, 5)).toEqual(["plan", "tool_start", "tool_end", "results", "options"]);
-    const shown = events.find((e) => e.type === "results");
+    // Los resultados van al workspace en vivo: lo parcial (ITA o Google, el que vuelva
+    // primero) antes de que termine la tool y todo al terminar; después las tarjetas.
+    expect(types.slice(0, 2)).toEqual(["plan", "tool_start"]);
+    expect(types.indexOf("results")).toBeLessThan(types.indexOf("tool_end"));
+    expect(types.indexOf("tool_end")).toBeLessThan(types.lastIndexOf("results"));
+    expect(types.lastIndexOf("results")).toBeLessThan(types.indexOf("options"));
+    const shown = [...events].reverse().find((e) => e.type === "results");
     expect(shown).toMatchObject({ type: "results", tool: "search_flights", display: { kind: "flights", tool: "search_flights" } });
     if (shown?.type === "results" && shown.display.kind === "flights") {
       expect(shown.display.results.length).toBe(shown.display.total);
@@ -104,7 +109,7 @@ describe("loop de tool calling", () => {
 
   it("un error de la tool vuelve al modelo y el loop sigue", async () => {
     const api = fakeApi({ flights: "error" });
-    const r = await run([{ tools: [{ name: "search_flights", args: SEARCH }] }, { text: "No pude buscar: falló el proveedor." }], {}, { api }).p;
+    const r = await run([{ tools: [{ name: "search_flights", args: { ...SEARCH, sources: ["ignav"] } }] }, { text: "No pude buscar: falló el proveedor." }], {}, { api }).p;
     expect(r.toolCalls[0]).toMatchObject({ name: "search_flights", ok: false });
     expect(r.text).toMatch(/No pude buscar/);
     // La búsqueda fallida igual cuenta su costo estimado (nunca se subestima el gasto).
@@ -153,7 +158,7 @@ describe("loop de tool calling", () => {
 
 describe("política de gasto (T3.3)", () => {
   it("un lote que supera el tope no corre: queda como plan confirmable", async () => {
-    const { p, calls, events } = run([{ tools: [{ name: "search_flights", args: { ...SEARCH, departureDates: Array.from({ length: 20 }, (_, i) => `2027-03-${String(i + 1).padStart(2, "0")}`) } }] }], { budgetUsd: 0.01 });
+    const { p, calls, events } = run([{ tools: [{ name: "search_flights", args: { ...SEARCH, sources: ["ignav"], departureDates: Array.from({ length: 20 }, (_, i) => `2027-03-${String(i + 1).padStart(2, "0")}`) } }] }], { budgetUsd: 0.01 });
     const r = await p;
     expect(calls).toHaveLength(0);
     expect(r.stoppedBy).toBe("budget");
@@ -164,9 +169,13 @@ describe("política de gasto (T3.3)", () => {
   });
 
   it("tope 0 = preguntar antes de cualquier búsqueda paga; lo gratis corre igual", async () => {
-    const r = await run([{ tools: [{ name: "search_flights", args: SEARCH }] }], { budgetUsd: 0 }).p;
+    const r = await run([{ tools: [{ name: "search_flights", args: { ...SEARCH, sources: ["ignav"] } }] }], { budgetUsd: 0 }).p;
     expect(r.stoppedBy).toBe("budget");
     expect(r.text).toMatch(/preguntar siempre/);
+    // ITA + Google no se pagan: corren aunque el tope sea 0.
+    const ref = await run([{ tools: [{ name: "search_flights", args: SEARCH }] }, { text: "Busqué en ITA y Google." }], { budgetUsd: 0 }).p;
+    expect(ref.stoppedBy).toBe("answer");
+    expect(ref.toolCalls[0]).toMatchObject({ name: "search_flights", ok: true });
     const free = await run([{ tools: [{ name: "get_state", args: {} }] }, { text: "Nada buscado todavía." }], { budgetUsd: 0 }).p;
     expect(free.stoppedBy).toBe("answer");
   });
@@ -175,7 +184,11 @@ describe("política de gasto (T3.3)", () => {
     const plan = [{ tool: "search_flights", args: SEARCH as Record<string, unknown>, estimateUsd: 0.003 }];
     const { p, calls } = run([{ text: "Listo, ya está buscado." }], { budgetUsd: 0, approvedPlan: plan });
     const r = await p;
-    expect(calls.map((c) => c.path)).toEqual(["/api/flights"]);
+    // ITA y Google, una llamada cada uno.
+    expect(calls.map((c) => [c.path, c.body.providers])).toEqual([
+      ["/api/flights", ["itamx"]],
+      ["/api/flights", ["gflights"]],
+    ]);
     expect(r.toolCalls[0]).toMatchObject({ name: "search_flights", ok: true });
     expect(r.stoppedBy).toBe("answer");
   });
@@ -263,7 +276,7 @@ describe("Fase 4: lo que el hilo muestra además del texto", () => {
   });
 
   it("con el pedido vacío, la ficha se completa con lo buscado y marca lo asumido", async () => {
-    const r = await run([{ tools: [{ name: "search_flights", args: { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-03-12" } }] }, { text: "Listo." }], {
+    const r = await run([{ tools: [{ name: "search_flights", args: { origins: ["TUC"], destinations: ["AEP"], departureDate: "2027-03-12", sources: ["ita", "google", "ignav"] } }] }, { text: "Listo." }], {
       trip: {},
       message: "TUC a AEP el 12/03",
     }).p;

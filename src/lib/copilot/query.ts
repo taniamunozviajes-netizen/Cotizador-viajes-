@@ -357,7 +357,7 @@ function groupKeysOf(r: FlightRow, key: GroupKey): string[] {
   }
 }
 
-function compact(r: FlightRow, group?: string): CompactRow {
+export function compactRow(r: FlightRow, group?: string): CompactRow {
   return {
     id: r.id,
     source: r.source,
@@ -404,7 +404,7 @@ export function queryFlights(rows: FlightRow[], q: FlightQuery = {}): QueryResul
   };
 
   if (!q.groupBy) {
-    result.top = sorted.slice(0, limit).map((r) => compact(r));
+    result.top = sorted.slice(0, limit).map((r) => compactRow(r));
     result.truncated = sorted.length > limit;
     return fitSize(result);
   }
@@ -427,7 +427,7 @@ export function queryFlights(rows: FlightRow[], q: FlightQuery = {}): QueryResul
   const perGroup = Math.max(1, Math.min(5, q.topPerGroup ?? 1));
   const top: CompactRow[] = [];
   for (const k of shown) {
-    for (const r of (groups.get(k) as FlightRow[]).slice(0, perGroup)) top.push(compact(r, k));
+    for (const r of (groups.get(k) as FlightRow[]).slice(0, perGroup)) top.push(compactRow(r, k));
   }
   // Con grupos el tope del top se estira hasta cubrir un grupo por día del mes.
   const groupLimit = Math.max(limit, Math.min(top.length, MAX_GROUPS));

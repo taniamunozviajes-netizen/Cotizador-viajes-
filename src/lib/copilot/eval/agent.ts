@@ -22,7 +22,7 @@ import {
   type TripFill,
 } from "../agent/orchestrator";
 import type { HistoryMessage } from "../agent/prompt";
-import { fakeResults } from "./fixtures";
+import { fakeReferenceResults, fakeResults } from "./fixtures";
 
 // ---------------------------------------------------------------- API falsa
 
@@ -33,6 +33,8 @@ export interface FakeApiOptions {
   verify?: "ok" | "error";
   /** Las búsquedas de vuelos no terminan hasta que se aborta la señal (caso "Detener"). */
   slowFlights?: boolean;
+  /** ITA Matrix caído (sidecar apagado): sus búsquedas y su calendario fallan. */
+  itaDown?: boolean;
 }
 
 export interface ApiCallLog {
@@ -67,12 +69,44 @@ export function fakeApi(opts: FakeApiOptions, isAborted: () => boolean = () => f
         const destinations = (body.destinations as string[]) ?? [];
         const dates = (body.departureDates as string[] | undefined) ?? [body.departureDate as string];
         const combos = origins.length * destinations.length * dates.length;
+        // Sin `providers`, la ruta corre las reservables (como antes): Ignav.
+        const providers = ((body.providers as string[] | undefined) ?? ["ignav"]).filter((p) => !(opts.itaDown && p === "itamx"));
+        if (opts.itaDown && (body.providers as string[] | undefined)?.every((p) => p === "itamx")) throw new ToolError("provider_error", "itamx: sidecar apagado");
         if (opts.flights === "empty") return { results: [], combosRun: combos, combosFailed: 0, capped: false };
         const results: FlightResult[] = [];
         for (const origin of origins)
           for (const destination of destinations)
-            for (const departureDate of dates) results.push(...fakeResults({ origin, destination, departureDate } as FlightSearchParams));
+            for (const departureDate of dates) {
+              const p = { origin, destination, departureDate } as FlightSearchParams;
+              for (const provider of providers) {
+                if (provider === "ignav") results.push(...fakeResults(p));
+                else if (provider === "itamx" || provider === "gflights") results.push(...fakeReferenceResults(p, provider));
+              }
+            }
         return { results, combosRun: combos, combosFailed: 0, capped: false };
+      }
+      case "/api/flights/calendar": {
+        const sources = (body.sources as string[] | undefined) ?? ["gflights", "itamx"];
+        const start = body.departureDate as string;
+        const n = Number(body.days ?? 30);
+        if (opts.itaDown && sources.length === 1 && sources[0] === "itamx") throw new ToolError("provider_error", "itamx: sidecar apagado");
+        const days = Array.from({ length: n }, (_, i) => {
+          const date = addDays(start, i);
+          const prices = sources
+            .filter((s) => !(opts.itaDown && s === "itamx"))
+            .flatMap((s) => fakeReferenceResults({ origin: body.origin, destination: body.destination, departureDate: date } as FlightSearchParams, s as "itamx" | "gflights").map((r) => r.price));
+          const price = prices.length ? Math.min(...prices) : null;
+          return { date, offset: i, price, currency: price === null ? null : "USD", result: null, empty: price === null };
+        });
+        const cheapest = days.filter((d) => d.price !== null).sort((a, b) => (a.price as number) - (b.price as number))[0];
+        return {
+          days,
+          cheapestDate: cheapest?.date ?? null,
+          cheapestPrice: cheapest?.price ?? null,
+          currency: "USD",
+          baseDate: start,
+          attempts: sources.map((id) => ({ id, status: opts.itaDown && id === "itamx" ? "failed" : "ok", ms: 1, days: n })),
+        };
       }
       case "/api/flights/discovery": {
         const start = body.startDate as string;
@@ -86,7 +120,11 @@ export function fakeApi(opts: FakeApiOptions, isAborted: () => boolean = () => f
             cells.push({ departureDate: dep, returnDate: addDays(dep, n), nights: n, price: 800 + ((d * 37 + n * 11) % 300), currency: "USD", priceKind: "reference" });
           }
         const cheapest = [...cells].sort((a, b) => a.price - b.price)[0];
-        return { cells, cheapest, source: "fake", priceBasis: "reference" };
+        const attempts = [
+          { id: "gflights", status: "ok", ms: 1, cells: cells.length },
+          { id: "itamx", status: opts.itaDown ? "failed" : "ok", ms: 1, ...(opts.itaDown ? { message: "sidecar apagado" } : { cells: cells.length }) },
+        ];
+        return { cells, cheapest, source: "gflights+itamx", priceBasis: "reference", attempts };
       }
       case "/api/flights/verify": {
         if (opts.verify === "error") throw new ToolError("provider_error", "HTTP 500 en /api/flights/verify");

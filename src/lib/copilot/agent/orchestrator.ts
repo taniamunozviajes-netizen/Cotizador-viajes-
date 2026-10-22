@@ -259,6 +259,21 @@ export function describeOutcome(c: AgentTurnResult["toolCalls"][number]): string
       const opts = (o.options as TopRow[] | undefined) ?? [];
       return `Comparé: ${opts.map((r) => `${r.id} ${typeof r.totalUsd === "number" ? priceText(r.totalUsd, r.perPersonUsd, r.pax) : "sin precio"} (${r.source === "bookable" ? "reservable" : "referencia"})`).join(" · ")}.`;
     }
+    case "price_calendar": {
+      const best = ((o.bestDates as { date: string; totalUsd?: number; perPersonUsd?: number }[]) ?? [])[0];
+      return [
+        `Calendario ITA/Google (${o.searchId}): ${o.daysWithPrice} de ${o.days} días con precio.`,
+        best && typeof best.totalUsd === "number" ? `El día más barato: ${dm(best.date)}, ${priceText(best.totalUsd, best.perPersonUsd, o.pax as number)} (referencia).` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
+    case "confirm_bookable": {
+      const ms = (o.matches as { id: string; status: string; bookableId?: string; bookableTotalUsd?: number; bookablePerPersonUsd?: number; pax?: number }[]) ?? [];
+      return `Confirmé en Ignav ${o.confirmed} de ${ms.length}: ${ms
+        .map((m) => (m.status === "confirmed" && typeof m.bookableTotalUsd === "number" ? `${m.id} → ${m.bookableId} ${priceText(m.bookableTotalUsd, m.bookablePerPersonUsd, m.pax)} (reservable)` : `${m.id} no está en Ignav`))
+        .join(" · ")}.`;
+    }
     case "update_search":
       return `Te dejé para confirmar: ${((o.diff as string[]) ?? []).join(" · ") || "sin cambios"}.`;
     case "draft_quote_option":
@@ -373,7 +388,7 @@ export function tripFillFrom(
   pendingKeys: ReadonlySet<string> = new Set(),
 ): TripFill | null {
   // La última búsqueda del turno es la que queda a la vista.
-  const c = [...calls].reverse().find((x) => x.ok && (x.name === "search_flights" || x.name === "explore_dates"));
+  const c = [...calls].reverse().find((x) => x.ok && (x.name === "search_flights" || x.name === "explore_dates" || x.name === "price_calendar"));
   if (!c) return null;
   const a = (c.args ?? {}) as Record<string, unknown>;
   const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? [v] : []);
@@ -398,7 +413,7 @@ export function tripFillFrom(
   const dates = strs(a.departureDates).sort();
   const start = dates[0] ?? (typeof a.departureDate === "string" ? a.departureDate : typeof a.startDate === "string" ? a.startDate : undefined);
   if (start) {
-    const windowDays = dates.length > 1 ? daysBetween(start, dates[dates.length - 1]) + 1 : num(a.windowDays) ?? 1;
+    const windowDays = dates.length > 1 ? daysBetween(start, dates[dates.length - 1]) + 1 : num(a.windowDays) ?? num(a.days) ?? (c.name === "price_calendar" ? 30 : 1);
     const w = trip.dateWindow;
     const outside = !w || start < w.start || isoPlus(start, windowDays - 1) > isoPlus(w.start, w.windowDays - 1);
     if (outside) {
@@ -409,12 +424,12 @@ export function tripFillFrom(
 
   // Noches: las del rango buscado o las de la vuelta; fuera del rango cargado, cambian.
   const ret = typeof a.returnDate === "string" && start ? daysBetween(start, a.returnDate) : undefined;
-  const nMin = num(a.nightsMin) ?? ret;
+  const nMin = num(a.nightsMin) ?? num(a.nights) ?? ret;
   const nMax = num(a.nightsMax) ?? nMin;
   if (nMin !== undefined && nMax !== undefined) {
     const r = trip.nightsRange;
     if (!r || nMin < r.min || nMax > r.max) after.nightsRange = { min: nMin, max: nMax };
-  } else if (c.name === "search_flights" && !trip.nightsRange) {
+  } else if ((c.name === "search_flights" || c.name === "price_calendar") && !trip.nightsRange) {
     assumptions.push({ field: "nights", text: "Solo ida" });
   }
 
@@ -509,7 +524,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
   const { lastShown: _shown, ...stateSeen } = JSON.parse(stateText()) as Record<string, unknown>;
   allowed.addValue(stateSeen);
 
-  const ctxFor = (): ToolContext => ({
+  const ctxFor = (call?: ToolCall): ToolContext => ({
     state,
     trip: input.trip,
     api: deps.api,
@@ -517,6 +532,8 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     now: now().toISOString(),
     newId,
     signal,
+    // Lo parcial (una fecha que ya volvió, la fuente rápida) va a la pestaña en vivo.
+    ...(call ? { onDisplay: (display: ToolDisplay) => emit({ type: "results", id: call.id, tool: call.name, display }) } : {}),
   });
 
   const accountingNow = (): AgentTurnAccounting => ({
@@ -575,7 +592,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
       tripPax,
     );
     const initiatives: Initiative[] = [];
-    const searched = toolCalls.some((c) => c.ok && (c.name === "search_flights" || c.name === "explore_dates" || c.name === "run_research"));
+    const searched = toolCalls.some((c) => c.ok && ["search_flights", "explore_dates", "price_calendar", "confirm_bookable", "run_research"].includes(c.name));
     // Ahorro cercano: sobre la primera opción que se mostró, una vez por búsqueda.
     const anchor = rankings[0]?.rows[0]?.id ?? cited[0];
     if (anchor) {
@@ -697,7 +714,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     emit({ type: "tool_start", id: call.id, tool: call.name, args, estimateUsd });
     checkAbort();
     const started = Date.now();
-    const outcome = await runTool(call.name, args, ctxFor());
+    const outcome = await runTool(call.name, args, ctxFor(call));
     const ms = Date.now() - started;
     state = outcome.state;
     providerUsd += outcome.spentUsd;
@@ -795,9 +812,11 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         }
 
         // Política de gasto: el lote de llamadas pagas entra entero en el tope, o no corre.
+        // Una tool "paga" que con esos argumentos no cuesta nada (ITA/Google) corre siempre.
         const planned: PlannedCall[] = parsed
           .filter((p) => p.args.ok && getTool(p.call.name)?.cost.kind === "paid")
-          .map((p) => ({ tool: p.call.name, args: (p.args as { value: Record<string, unknown> }).value, estimateUsd: estimateOf(p.call.name, (p.args as { value: unknown }).value) }));
+          .map((p) => ({ tool: p.call.name, args: (p.args as { value: Record<string, unknown> }).value, estimateUsd: estimateOf(p.call.name, (p.args as { value: unknown }).value) }))
+          .filter((c) => c.estimateUsd > EPS);
         const estimateUsd = round4(planned.reduce((a, c) => a + c.estimateUsd, 0));
         const spentUsd = llmUsd + providerUsd;
         const over = planned.length > 0 && spentUsd + estimateUsd > capUsd + EPS;

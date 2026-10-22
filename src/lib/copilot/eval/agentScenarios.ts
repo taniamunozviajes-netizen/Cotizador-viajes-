@@ -596,30 +596,54 @@ const JANUARY = Array.from({ length: 30 }, (_, i) => `2027-01-${String(i + 1).pa
 
 const c19: AgentScenario = {
   id: "19",
-  title: "Un mes entero: escala más corta y más barato (agente)",
+  title: "Un mes entero: escala más corta y más barato (agente, ITA + Google → Ignav)",
   today: TODAY,
   trip: {},
   messages: ["Los vuelos con las escalas más cortas entre el 01/01 y el 30/01 de TUC a BUE, y también el más barato"],
   check(o) {
     const out: string[] = [];
     baseChecks(o, out);
-    const dates = new Set(rowsOf(o.state).map((r) => r.departureDate));
-    has(JANUARY.every((d) => dates.has(d)), `consideró ${dates.size} fechas de 30`, out);
+    // 1) Calendario de ITA y Google primero (gratis), para cada aeropuerto de BUE.
+    const cals = callsOf(o, "price_calendar").filter((c) => c.ok);
+    has(cals.length > 0, "no miró el calendario de ITA/Google antes del detalle", out);
+    const firstSearch = o.toolCalls.findIndex((c) => c.name === "search_flights");
+    has(cals.length === 0 || o.toolCalls.findIndex((c) => c.name === "price_calendar") < firstSearch, "buscó el detalle antes del calendario", out);
+    // 2) Detalle en ITA + Google (referencia), sin fan-out pago de Ignav.
+    const searches = callsOf(o, "search_flights");
+    has(searches.length > 0 && searches.every((c) => !((argsOf(c).sources as string[] | undefined) ?? []).includes("ignav")), "el detalle no salió de ITA/Google (usó Ignav para explorar)", out);
+    const searched = new Set(o.apiCalls.filter((c) => c.path === "/api/flights").map((c) => (c.body.providers as string[] | undefined)?.join("+")));
+    has(searched.has("itamx") && searched.has("gflights"), `no consultó ITA y Google (${[...searched].join(", ")})`, out);
+    const dates = new Set(rowsOf(o.state).filter((r) => r.source === "reference").map((r) => r.departureDate));
+    has(JANUARY.every((d) => dates.has(d)), `el detalle consideró ${dates.size} fechas de 30`, out);
     const sorts = callsOf(o, "query_flights").map((c) => ((argsOf(c).sort ?? {}) as { by?: string }).by);
     has(sorts.includes("shortestLayover"), "no consultó la escala más corta (query_flights shortestLayover)", out);
     has(sorts.includes("cheapest") || sorts.includes("price"), "no consultó el más barato", out);
+    // 3) Las recomendadas se confirmaron en Ignav (pago, solo esas).
+    const confirm = callsOf(o, "confirm_bookable").find((c) => c.ok);
+    const confirmedIds = (argsOf(confirm ?? { args: {} }).ids as string[] | undefined) ?? [];
+    has(confirmedIds.length >= 1 && confirmedIds.length <= 8, `no confirmó en Ignav las recomendadas (${confirmedIds.length})`, out);
+    const ignavCalls = o.apiCalls.filter((c) => c.path === "/api/flights" && (c.body.providers as string[] | undefined)?.includes("ignav"));
+    has(ignavCalls.length <= 8, `${ignavCalls.length} llamadas pagas a Ignav (solo para confirmar)`, out);
     const ids = rowsOf(o.state).map((r) => r.id);
     has(ids.filter((id) => o.text.includes(id)).length >= 2, "la respuesta no cita los ids de los dos rankings", out);
-    // Fase 4: las dos tarjetas lado a lado, con fecha y fuente.
+    has(/referencia/i.test(o.text) && /reservable/i.test(o.text), "la respuesta no distingue referencia de reservable", out);
+    // Fase 4: las tarjetas de los dos rankings, con fecha, fuente y el precio de Ignav al lado.
     const rankings = o.turns.at(-1)?.rankings ?? [];
     has(["shortestLayover", "cheapest"].every((k) => rankings.some((r) => r.key === k && r.rows.length > 0)), "no muestra las tarjetas de los dos rankings", out);
     has(rankings.every((r) => r.rows.every((x) => x.departureDate && x.source)), "una tarjeta no tiene fecha o fuente", out);
+    has(rankings.some((r) => r.rows.some((x) => x.twin?.source === "bookable")), "ninguna tarjeta muestra el precio confirmado en Ignav", out);
     // La ficha final (sincronizada sola o con el update_search que propuso el modelo) tiene lo buscado.
     has(o.trip.route?.origins?.[0] === "TUC", `la ficha no se completó con la búsqueda (${JSON.stringify(o.trip.route)})`, out);
     return out;
   },
   script: [
     [
+      {
+        tools: [
+          { name: "price_calendar", args: { origin: "TUC", destination: "AEP", startDate: "2027-01-01", days: 30, adults: 1 } },
+          { name: "price_calendar", args: { origin: "TUC", destination: "EZE", startDate: "2027-01-01", days: 30, adults: 1 } },
+        ],
+      },
       { tools: [{ name: "search_flights", args: { origins: ["TUC"], destinations: ["AEP", "EZE"], departureDates: JANUARY, adults: 1 } }] },
       (ctx) => {
         const id = resultOf(ctx, "search_flights")?.searchId as string;
@@ -632,7 +656,16 @@ const c19: AgentScenario = {
       },
       (ctx) => {
         const [a, b] = ctx.results.map((r) => ((r.output as { top: Top }).top ?? [])[0]);
-        return { text: `Escala más corta: ${a.id} (${fmt(a.totalUsd)}). Más barato del mes: ${b.id} (${fmt(b.totalUsd)}). Ambos reservables.` };
+        return { tools: [{ name: "confirm_bookable", args: { ids: [a.id, b.id] } }] };
+      },
+      (ctx) => {
+        type M = { id: string; status: string; bookableId: string; referenceTotalUsd: number; bookableTotalUsd: number };
+        const [a, b] = (resultOf(ctx, "confirm_bookable")?.matches as M[]) ?? [];
+        return {
+          text:
+            `Escala más corta: ${a.id} (${fmt(a.referenceTotalUsd)} en ITA, referencia; en Ignav ${a.bookableId} a ${fmt(a.bookableTotalUsd)}, reservable). ` +
+            `Más barato del mes: ${b.id} (${fmt(b.referenceTotalUsd)}, referencia; ${fmt(b.bookableTotalUsd)} reservable en Ignav).`,
+        };
       },
     ],
   ],

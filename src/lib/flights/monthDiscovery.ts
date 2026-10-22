@@ -177,6 +177,11 @@ export interface MonthAxes {
    * (`explorationSources()`). Ver config.ts.
    */
   sources?: readonly string[];
+  /**
+   * Solo REFERENCIA (lo usa el copiloto): si ninguna fuente de referencia trae precios
+   * la grilla sale vacía y honesta, sin caer al fan-out pago de Ignav.
+   */
+  referenceOnly?: boolean;
 }
 
 /**
@@ -298,7 +303,10 @@ async function discoverMonth(
         ),
     });
   }
-  if (!steps.some((st) => st.kind === "fanout")) steps.push({ kind: "fanout" });
+  if (axes.referenceOnly) {
+    // Sin fan-out reservable: lo pago solo entra por la verificación TOP-K pedida.
+    for (let i = steps.length - 1; i >= 0; i--) if (steps[i].kind === "fanout") steps.splice(i, 1);
+  } else if (!steps.some((st) => st.kind === "fanout")) steps.push({ kind: "fanout" });
 
   const reservables = providers.filter((p) => p.capabilities.reservableSearch);
   const fanoutSource = reservables.map((p) => p.id).join("+") || "ignav";
@@ -431,7 +439,7 @@ async function discoverMonth(
     const refSource = built.ids.join("+");
 
     const reservable = reservables[0];
-    if (reservable) {
+    if (reservable && topK > 0) {
       // Emite la grilla de referencia (estimated) ANTES de verificar: la UI la
       // pinta ya y luego "enciende" las celdas confirmadas de a una.
       progress?.onGrid?.(grid, refSource);
@@ -444,6 +452,10 @@ async function discoverMonth(
     return done({ grid, source: refSource });
   }
 
+  if (axes.referenceOnly) {
+    // Ninguna referencia trajo precios: grilla vacía (sin gastar en el fan-out).
+    return done({ grid: assembleDiscoveryGrid(baseDeparture, baseNights, departureDates, nights, []), source: "none" });
+  }
   // Inalcanzable: siempre hay un paso "fanout" y el último paso devuelve.
   return done(await runFanout());
 }

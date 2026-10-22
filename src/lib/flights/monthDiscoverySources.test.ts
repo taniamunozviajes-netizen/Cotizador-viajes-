@@ -123,6 +123,17 @@ describe("runMonthDiscovery — fuente elegible y en orden", () => {
     }
   });
 
+  it("solo referencia (copiloto): sin ITA ni Google con precios no cae al fan-out pago; topK 0 no verifica", async () => {
+    const out = await runMonthDiscovery(params, { ...axes, sources: ["gflights", "itamx"], referenceOnly: true }, [reservable(calls)], agency);
+    expect(out.source).toBe("none");
+    expect(out.grid.cells.every((c) => c.price === null)).toBe(true);
+    expect(calls.n).toBe(0);
+    const onlyIta = [reservable(calls), itamxProvider];
+    const noVerify = await runMonthDiscovery(params, { ...axes, sources: ["gflights", "itamx"], referenceOnly: true }, onlyIta, agency, 0);
+    expect(noVerify.source).toBe("itamx");
+    expect(calls.n).toBe(0);
+  });
+
   it("saltea una fuente apagada (no está entre los providers habilitados)", async () => {
     const onlyIta = [reservable(calls), itamxProvider];
     const out = await runMonthDiscovery(params, { ...axes, sources: ["gflights", "itamx"] }, onlyIta, agency);

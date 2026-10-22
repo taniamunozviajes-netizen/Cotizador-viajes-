@@ -14,6 +14,7 @@ type RouteModule = { POST: (req: Request, args?: unknown) => Promise<Response> }
 const ROUTES: Record<ApiPath, () => Promise<RouteModule>> = {
   "/api/flights": () => import("@/app/api/flights/route"),
   "/api/flights/discovery": () => import("@/app/api/flights/discovery/route"),
+  "/api/flights/calendar": () => import("@/app/api/flights/calendar/route"),
   "/api/flights/verify": () => import("@/app/api/flights/verify/route"),
   "/api/flights/compare-markets": () => import("@/app/api/flights/compare-markets/route"),
   "/api/flights/compare-structures": () => import("@/app/api/flights/compare-structures/route"),

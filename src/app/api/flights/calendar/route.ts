@@ -19,9 +19,10 @@ import { liteApiFlightsProvider } from "@/lib/flights/providers/liteapi";
 import { itamxCalendar } from "@/lib/flights/providers/itamxCalendar";
 import { gflightsCalendar } from "@/lib/flights/providers/gflightsCalendar";
 import { travelpayoutsCalendar } from "@/lib/flights/providers/travelpayouts";
-import { findFlightCalendar, buildForwardDates, type FlightCalendarResult } from "@/lib/flights/calendar";
+import { findFlightCalendar, buildForwardDates, mergeCalendars, type CalendarAttempt, type FlightCalendarResult } from "@/lib/flights/calendar";
+import { convertToUsd, getFxTable } from "@/lib/pricing/fx";
 import { buildEnvelope } from "@/lib/flights/envelope";
-import { tryDateSource, type SourceAttempt } from "@/lib/flights/dateSearchOrchestrator";
+import { runDateSource, tryDateSource, type SourceAttempt } from "@/lib/flights/dateSearchOrchestrator";
 import { cachedSearcher, hasPricesDays, runSourceCascade } from "@/lib/flights/dateSources";
 import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import {
@@ -36,6 +37,12 @@ import { withRequest } from "@/lib/requestContext";
 const bodySchema = withDateChecks(
   flightSearchSchema.extend({
     days: z.number().int().min(7).max(60).default(30),
+    /**
+     * Solo fuentes de REFERENCIA (lo usa el copiloto): las pedidas corren EN PARALELO y
+     * se unen por día; nunca cae al loop pago de Ignav ni a LiteAPI.
+     */
+    referenceOnly: z.boolean().optional(),
+    sources: z.array(z.enum(["gflights", "itamx"])).min(1).max(2).optional(),
   }),
   { windowDays: (d) => d.days as number | undefined },
 );
@@ -105,6 +112,40 @@ export const POST = withRequest("flights/calendar", async (req) => {
   const providers = enabledFlightProviders();
   const canCalendar = (id: string) =>
     providers.some((p) => p.id === id && p.capabilities.priceCalendar);
+
+  if (parsed.data.referenceOnly) {
+    const requested = parsed.data.sources ?? ["gflights", "itamx"];
+    const wanted = requested.filter(canCalendar);
+    const run = (id: "gflights" | "itamx") =>
+      id === "gflights"
+        ? cached(`gflights-cal|${flightCacheKey(params)}|d${days}`, refTtl, () => gflightsCalendar(params, days))
+        : cached(`itamx-cal|${flightCacheKey(params)}|d${days}`, refTtl, () => itamxCalendar(params, days));
+    const settled = await Promise.all(
+      wanted.map(async (id) => {
+        const { value, outcome } = await runDateSource({ id, run: () => run(id), hasData: hasPricesDays });
+        return { id, cal: value, outcome };
+      }),
+    );
+    const table = getFxTable();
+    const now = Date.now();
+    const merged = mergeCalendars(
+      settled.flatMap((x) => (x.cal ? [{ id: x.id, cal: x.cal }] : [])),
+      params.departureDate,
+      days,
+      (price, currency) => convertToUsd(table, price, currency ?? "USD", now).amountUsd,
+    );
+    const off: CalendarAttempt[] = requested
+      .filter((id) => !wanted.includes(id))
+      .map((id) => ({ id, status: "skipped", ms: null, message: "apagada en la configuración" }));
+    const attempts: CalendarAttempt[] = [...off, ...settled.map(({ id, cal, outcome }) => ({
+      id,
+      status: outcome.status === "rate_limited" || outcome.status === "error" ? "failed" : outcome.status,
+      ms: outcome.ms,
+      ...(cal ? { days: cal.days.filter((d) => d.price !== null).length } : {}),
+      ...(outcome.error ? { message: outcome.error.slice(0, 160) } : {}),
+    }) as CalendarAttempt)];
+    return calendarJson({ ...merged, attempts }, wanted);
+  }
 
   try {
     // Cada fuente tiene su forma de llamar (price-graph, loop reservable, sweep…),

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildForwardDates, findFlightCalendar } from "./calendar";
+import { buildForwardDates, findFlightCalendar, mergeCalendars } from "./calendar";
 import type { FlightSearcher } from "./cheapest";
 import type { FlightResult, FlightSearchParams } from "./types";
 
@@ -105,5 +105,33 @@ describe("findFlightCalendar", () => {
       const ret = Date.parse(`${s.ret}T00:00:00Z`);
       expect((ret - dep) / (1000 * 60 * 60 * 24)).toBe(7);
     }
+  });
+});
+
+describe("mergeCalendars (ITA + Google)", () => {
+  it("cada día con el precio más bajo en USD y el de cada fuente; ninguno es reservable", () => {
+    const cal = (prices: Array<number | null>, currency = "USD") => ({
+      days: prices.map((price, offset) => ({ date: `2030-01-0${offset + 1}`, offset, price, currency: price === null ? null : currency, result: null, empty: price === null })),
+      cheapestDate: null,
+      cheapestPrice: null,
+      currency,
+      baseDate: "2030-01-01",
+    });
+    const out = mergeCalendars(
+      [
+        { id: "gflights", cal: cal([100, 90, null]) },
+        { id: "itamx", cal: cal([1000, 950, 80000], "ARS") },
+      ],
+      "2030-01-01",
+      3,
+      (p, c) => (c === "ARS" ? p / 1000 : p),
+    );
+    expect(out.days.map((d) => [d.price, d.source, d.references])).toEqual([
+      [1, "itamx", { gflights: 100, itamx: 1 }],
+      [0.95, "itamx", { gflights: 90, itamx: 0.95 }],
+      [80, "itamx", { itamx: 80 }],
+    ]);
+    expect(out.cheapestDate).toBe("2030-01-02");
+    expect(out.source).toBe("gflights+itamx");
   });
 });

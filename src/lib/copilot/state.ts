@@ -82,7 +82,14 @@ export interface GridCell {
   source: PriceSource;
 }
 
-export type SearchTool = "search_flights" | "explore_dates" | "run_research" | "verify_price" | "compare_markets";
+export type SearchTool =
+  | "search_flights"
+  | "explore_dates"
+  | "price_calendar"
+  | "confirm_bookable"
+  | "run_research"
+  | "verify_price"
+  | "compare_markets";
 
 export interface SearchRecord {
   id: string;
@@ -485,7 +492,7 @@ function rowFrom(v: unknown, searchId: string): FlightRow | null {
   };
 }
 
-const SEARCH_TOOLS: SearchTool[] = ["search_flights", "explore_dates", "run_research", "verify_price", "compare_markets"];
+const SEARCH_TOOLS: SearchTool[] = ["search_flights", "explore_dates", "price_calendar", "confirm_bookable", "run_research", "verify_price", "compare_markets"];
 
 function searchFrom(v: unknown): SearchRecord | null {
   if (!isObj(v)) return null;

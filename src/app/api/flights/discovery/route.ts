@@ -60,6 +60,9 @@ const baseBodySchema = flightSearchSchema
     windowDays: z.number().int().min(1).max(60).optional(),
     nightsMin: z.number().int().min(1).max(60).optional(),
     nightsMax: z.number().int().min(1).max(60).optional(),
+    // Copiloto: cuántas celdas verificar en Ignav (pago) y sin fan-out pago de respaldo.
+    verifyTopK: z.number().int().min(0).max(8).optional(),
+    referenceOnly: z.boolean().optional(),
   })
   .refine(
     (d) =>
@@ -116,10 +119,11 @@ async function monthDiscovery(
         windowDays: data.windowDays as number,
         nightsMin: data.nightsMin as number,
         nightsMax: data.nightsMax as number,
+        ...(data.referenceOnly ? { referenceOnly: true, sources: ["gflights", "itamx"] } : {}),
       },
       providers,
       agency,
-      undefined,
+      data.verifyTopK,
       undefined,
       ctx,
     );
@@ -155,10 +159,11 @@ function streamMonthDiscovery(
           windowDays: data.windowDays as number,
           nightsMin: data.nightsMin as number,
           nightsMax: data.nightsMax as number,
+          ...(data.referenceOnly ? { referenceOnly: true, sources: ["gflights", "itamx"] } : {}),
         },
         providers,
         agency,
-        undefined,
+        data.verifyTopK,
         {
           onGrid: (g, src) => send("grid", { ...g, source: src, envelope }),
           onCell: (cell) => send("cell", cell),
