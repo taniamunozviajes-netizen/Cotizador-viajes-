@@ -58,6 +58,15 @@ describe("banco del copiloto — variante agente de los casos del router", () =>
   }
 });
 
+describe("banco del copiloto — escenarios del agente sin caso del router", () => {
+  const caseIds = new Set(cases.map((c) => c.id));
+  for (const sc of AGENT_SCENARIOS.filter((x) => !caseIds.has(x.id))) {
+    it(`#${sc.id} ${sc.title} (modelo grabado)`, async () => {
+      expect(sc.check(await runScripted(sc))).toEqual([]);
+    });
+  }
+});
+
 describe("banco del copiloto — total vs por persona (ajuste 2)", () => {
   it("con 2 adultos, llamar 'por persona' al total es una falla; el por persona y el total rotulados no", async () => {
     const sc = scenarioFor("4")!;
