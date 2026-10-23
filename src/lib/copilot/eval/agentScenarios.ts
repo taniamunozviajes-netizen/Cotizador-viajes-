@@ -670,6 +670,11 @@ const c19: AgentScenario = {
   ],
 };
 
+const addDaysIso = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
 const NOVEMBER = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`);
 
 // Pedido real de la vendedora (2026-10-22): sin ruta, y "tiempo en escalas" (no cantidad).
@@ -724,6 +729,86 @@ const c19b: AgentScenario = {
           text:
             `Escala más corta de noviembre: ${a.id} (${fmt(a.referenceTotalUsd)} en ITA, referencia; ${fmt(a.bookableTotalUsd)} reservable en Ignav). ` +
             `Más barato: ${b.id} (${fmt(b.referenceTotalUsd)}, referencia; ${fmt(b.bookableTotalUsd)} reservable).`,
+        };
+      },
+    ],
+  ],
+};
+
+// Pedido real (2026-10-22): ida y vuelta de una semana, criterio de escalas. Antes miraba el
+// mes solo por precio (explore_dates) y traía el detalle de las 3 salidas más baratas.
+const c19c: AgentScenario = {
+  id: "19c",
+  title: "Ida y vuelta 1 semana en todo noviembre sin escalas largas: detalle de todas las salidas",
+  today: TODAY,
+  trip: {},
+  messages: ["LOS MEJORES PRECIOS EN Madrid desde Córdoba en noviembre, 1 semana, sin escalas largas, IDA Y VEULLTA"],
+  check(o) {
+    const out: string[] = [];
+    baseChecks(o, out);
+    const searches = callsOf(o, "search_flights");
+    has(searches.length > 0 && searches.every((c) => !((argsOf(c).sources as string[] | undefined) ?? []).includes("ignav")), "el detalle no salió de ITA/Google", out);
+    // Cada salida de noviembre con su vuelta a 7 noches, en ITA y Google.
+    const pairs = new Set(
+      o.apiCalls
+        .filter((c) => c.path === "/api/flights" && !((c.body.providers as string[] | undefined) ?? []).includes("ignav"))
+        .map((c) => `${c.body.departureDate}>${c.body.returnDate}`),
+    );
+    const missing = NOVEMBER.filter((d) => !pairs.has(`${d}>${addDaysIso(d, 7)}`));
+    has(missing.length === 0, `el detalle ida y vuelta (7 noches) cubrió ${30 - missing.length} salidas de 30`, out);
+    // "Sin escalas largas": filtro de escala máxima, restricción propuesta u orden por escala corta.
+    const queries = callsOf(o, "query_flights").map(argsOf);
+    const layover =
+      queries.some((q) => ((q.sort ?? {}) as { by?: string }).by === "shortestLayover" || ((q.filter ?? {}) as { maxLayoverMinutes?: number }).maxLayoverMinutes !== undefined) ||
+      callsOf(o, "update_search").some((c) => JSON.stringify(argsOf(c).addRequirements ?? []).includes("maxLayoverMinutes"));
+    has(layover, "no tuvo en cuenta las escalas largas (ni filtro, ni restricción, ni orden por escala)", out);
+    has(queries.some((q) => ["cheapest", "price", "priceUsd"].includes(((q.sort ?? {}) as { by?: string }).by ?? "")), "no consultó el más barato", out);
+    const confirm = callsOf(o, "confirm_bookable").find((c) => c.ok);
+    const confirmedIds = (argsOf(confirm ?? { args: {} }).ids as string[] | undefined) ?? [];
+    has(confirmedIds.length >= 1 && confirmedIds.length <= 8, `no confirmó en Ignav las recomendadas (${confirmedIds.length})`, out);
+    has(/referencia/i.test(o.text) && /reservable/i.test(o.text), "la respuesta no distingue referencia de reservable", out);
+    return out;
+  },
+  script: [
+    [
+      {
+        tools: [
+          {
+            name: "update_search",
+            args: {
+              origins: ["COR"],
+              destinations: ["MAD"],
+              departureStart: "2026-11-01",
+              windowDays: 30,
+              nightsMin: 7,
+              nightsMax: 7,
+              adults: 1,
+              addRequirements: [{ strength: "constraint", criterion: { kind: "maxLayoverMinutes", value: 300 }, text: "Sin escalas largas (hasta 5 h)" }],
+            },
+          },
+          { name: "search_flights", args: { origins: ["COR"], destinations: ["MAD"], departureDates: NOVEMBER, nights: 7, adults: 1 } },
+        ],
+      },
+      (ctx) => {
+        const id = resultOf(ctx, "search_flights")?.searchId as string;
+        return {
+          tools: [
+            { name: "query_flights", args: { searchIds: [id], filter: { maxLayoverMinutes: 300 }, sort: { by: "cheapest" }, limit: 1 } },
+            { name: "query_flights", args: { searchIds: [id], sort: { by: "shortestLayover" }, limit: 1 } },
+          ],
+        };
+      },
+      (ctx) => {
+        const ids = ctx.results.map((r) => ((r.output as { top: Top }).top ?? [])[0]?.id).filter(Boolean);
+        return { tools: [{ name: "confirm_bookable", args: { ids: [...new Set(ids)] } }] };
+      },
+      (ctx) => {
+        type M = { id: string; referenceTotalUsd: number; bookableTotalUsd: number };
+        const [a, b = a] = (resultOf(ctx, "confirm_bookable")?.matches as M[]) ?? [];
+        return {
+          text:
+            `Más barata con escalas de hasta 5 h: ${a.id} (${fmt(a.referenceTotalUsd)} en ITA, referencia; ${fmt(a.bookableTotalUsd)} reservable en Ignav). ` +
+            `Escala más corta del mes: ${b.id} (${fmt(b.referenceTotalUsd)}, referencia; ${fmt(b.bookableTotalUsd)} reservable). Revisé las 30 salidas de noviembre con 7 noches.`,
         };
       },
     ],
@@ -933,7 +1018,7 @@ const c13: AgentScenario = {
   ],
 };
 
-export const AGENT_SCENARIOS: AgentScenario[] = [c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c19b];
+export const AGENT_SCENARIOS: AgentScenario[] = [c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c19b, c19c];
 
 export function scenarioFor(id: string): AgentScenario | undefined {
   return AGENT_SCENARIOS.find((s) => s.id === id);

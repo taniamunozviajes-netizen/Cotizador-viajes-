@@ -11,6 +11,7 @@ import { MAX_MARKETS } from "@/lib/flights/compareMarkets";
 import { buildSearchRecord, findOffer, findRow, searchStateReducer, type FlightRow, type GridCell, type NewSearch, type QuoteSearchState } from "../state";
 import { compactRow, queryFlights } from "../query";
 import { mergeCalendars } from "@/lib/flights/calendar";
+import { shiftDate } from "@/lib/flights/cheapest";
 import { applyVerification, type DiscoveryGrid, type VerifiedCell } from "@/lib/flights/discovery";
 import { sourceLabel } from "../activity";
 import { normalizeItinerary } from "@/lib/flights/itinerary";
@@ -137,9 +138,11 @@ const searchFlightsInput = z
     origins: z.array(iata).min(1).max(4),
     destinations: z.array(iata).min(1).max(4),
     departureDate: isoDate.optional(),
-    /** Solo ida por días: una búsqueda por fecha. */
+    /** Por días: una búsqueda por fecha (solo ida, o ida y vuelta con `nights`). */
     departureDates: z.array(isoDate).min(1).max(60).optional(),
     returnDate: isoDate.optional(),
+    /** Con departureDates: ida y vuelta, la vuelta es cada salida + nights. */
+    nights: z.number().int().min(1).max(60).optional(),
     ...paxFields,
     cabinClass: cabinClass.optional(),
     maxStops: z.number().int().min(0).max(2).nullable().optional(),
@@ -150,7 +153,10 @@ const searchFlightsInput = z
   .strict()
   .refine((a) => a.departureDate || a.departureDates?.length, { message: "Falta departureDate o departureDates." })
   .refine((a) => !(a.returnDate && a.departureDates?.length), {
-    message: "Una ventana de fechas (departureDates) es solo ida: sin returnDate.",
+    message: "Con departureDates no va returnDate: para ida y vuelta por días pasá nights (la vuelta es cada salida + nights).",
+  })
+  .refine((a) => a.nights === undefined || (a.departureDates?.length && !a.returnDate), {
+    message: "nights va solo con departureDates (sin returnDate).",
   });
 
 type SearchFlightsArgs = z.output<typeof searchFlightsInput>;
@@ -192,7 +198,9 @@ export const searchFlights = defineTool({
   name: "search_flights",
   description:
     "Detalle de vuelos de fechas puntuales. Por defecto ITA Matrix + Google Flights (referencia, gratis; hasta " +
-    `${REFERENCE_MAX_COMBOS} combinaciones fecha × aeropuerto). sources con "ignav" agrega Ignav (reservable, pago): mejor usá ` +
+    `${REFERENCE_MAX_COMBOS} combinaciones fecha × aeropuerto). departureDates busca cada día de una ventana: solo ida, o ida y ` +
+    "vuelta con nights (vuelta = salida + nights; para analizar TODAS las salidas de un mes por escalas o duración). " +
+    `sources con "ignav" agrega Ignav (reservable, pago): mejor usá ` +
     "confirm_bookable sobre las mejores. Guarda el DATASET completo y devuelve un resumen por fuente + top 5: analizalo con query_flights (gratis).",
   input: searchFlightsInput,
   cost: { kind: "paid", estimateUsd: (a: SearchFlightsArgs) => estimateSearchUsd(a) },
@@ -208,9 +216,13 @@ export const searchFlights = defineTool({
     checkIata(a.destinations, "Destino", g);
     const dates = a.departureDates ? [...new Set(a.departureDates)].sort() : undefined;
     const departureDate = dates?.[0] ?? (a.departureDate as string);
-    checkDates({ departureDate, returnDate: a.returnDate, departureDates: dates }, ctx.today, g);
+    const returnOf = (d: string) => (a.nights !== undefined ? shiftDate(d, a.nights) : a.returnDate);
+    checkDates({ departureDate, returnDate: dates && a.nights !== undefined ? returnOf(dates[dates.length - 1]) : a.returnDate, departureDates: dates }, ctx.today, g);
     checkPax(pax, g);
     const combos = combosOf(a);
+    if (withIgnav && a.nights !== undefined) {
+      g.errors.push("Ida y vuelta por días (nights) va solo con ITA/Google: confirmá las mejores en Ignav con confirm_bookable.");
+    }
     if (withIgnav && combos > IGNAV_MAX_COMBOS) g.errors.push(`Son ${combos} combinaciones (aeropuertos × fechas); el tope de Ignav es ${IGNAV_MAX_COMBOS}.`);
     if (refProviders.length && combos > REFERENCE_MAX_COMBOS) {
       g.errors.push(
@@ -225,6 +237,7 @@ export const searchFlights = defineTool({
       origins: a.origins,
       destinations: a.destinations,
       ...(a.returnDate ? { returnDate: a.returnDate } : {}),
+      ...(a.nights !== undefined ? { nights: a.nights } : {}),
       ...pax,
       cabinClass: a.cabinClass ?? "economy",
       ...(a.maxStops !== undefined ? { maxStops: a.maxStops } : {}),
@@ -263,7 +276,11 @@ export const searchFlights = defineTool({
     // una que vuelve ya se ve en la pestaña Vuelos.
     const runReference = async () => {
       const pools = new Map(refProviders.map((p) => [p, createPool(REFERENCE_CONCURRENCY[p] ?? 3)]));
-      const chunks = refProviders.flatMap((p) => runDates.flatMap((d) => a.origins.map((o) => ({ provider: p, call: { ...base, origins: [o], departureDate: d } }))));
+      // `nights` es del copiloto: a /api/flights va la vuelta de cada salida.
+      const { nights: _nights, ...callBase } = base as typeof base & { nights?: number };
+      const chunks = refProviders.flatMap((p) =>
+        runDates.flatMap((d) => a.origins.map((o) => ({ provider: p, call: { ...callBase, origins: [o], departureDate: d, ...(returnOf(d) ? { returnDate: returnOf(d) } : {}) } }))),
+      );
       await Promise.all(
         chunks.map(({ provider, call: c }) =>
           (pools.get(provider) as ReturnType<typeof createPool>)(

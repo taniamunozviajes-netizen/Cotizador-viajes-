@@ -15,6 +15,7 @@ import type { FlightFormValues } from "@/components/SearchForm";
 import type { FlightResult } from "@/lib/flights/types";
 import { longestLayoverMinutes } from "@/lib/flights/itinerary";
 import { BASE_FORM } from "@/lib/quote/planToForm";
+import { shiftDate } from "@/lib/flights/cheapest";
 import type { OptionRow, Ranking } from "./presentation";
 import type { ToolDisplay } from "./tools/types";
 
@@ -91,13 +92,16 @@ export function formFromDisplay(d: ToolDisplay): FlightFormValues {
     return { ...common, mode: "calendar", roundTrip: !!ret, calMode: "flex", returnDate: ret, calendarDays: num(p.days, 30) };
   }
   const dates = list(p.departureDates);
-  const ret = str(p.returnDate);
+  // Ida y vuelta por días (nights): el formulario no tiene esa ventana; muestra la primera salida
+  // con su vuelta (el resto de las salidas está en los resultados de la pestaña).
+  const nights = typeof p.nights === "number" ? p.nights : undefined;
+  const ret = str(p.returnDate) || (nights !== undefined && dates[0] ? shiftDate(dates[0], nights) : "");
   return {
     ...common,
     mode: "search",
     roundTrip: !!ret,
     returnDate: ret,
-    ...(dates.length > 1 ? { departureDates: dates } : {}),
+    ...(dates.length > 1 && nights === undefined ? { departureDates: dates } : {}),
   };
 }
 

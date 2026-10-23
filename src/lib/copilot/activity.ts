@@ -34,7 +34,10 @@ export function paxText(p: Record<string, unknown>): string {
 /** Fechas de una búsqueda en palabras ("12/03 → 26/03", "30 fechas: 01/01–30/01"). */
 function datesText(p: Record<string, unknown>): string {
   const dates = Array.isArray(p.departureDates) ? (p.departureDates as string[]).filter((x) => typeof x === "string") : [];
-  if (dates.length > 1) return `${dates.length} fechas: ${dm(dates[0])}–${dm(dates[dates.length - 1])}`;
+  if (dates.length > 1) {
+    const nights = typeof p.nights === "number" ? ` · ida y vuelta de ${p.nights} noches` : "";
+    return `${dates.length} fechas: ${dm(dates[0])}–${dm(dates[dates.length - 1])}${nights}`;
+  }
   const dep = typeof p.departureDate === "string" ? p.departureDate : typeof p.startDate === "string" ? p.startDate : "";
   if (typeof p.windowDays === "number" && typeof p.startDate === "string") return `salidas ${dm(p.startDate)} + ${p.windowDays} días`;
   if (typeof p.days === "number" && dep) return `${p.days} días desde ${dm(dep)}`;

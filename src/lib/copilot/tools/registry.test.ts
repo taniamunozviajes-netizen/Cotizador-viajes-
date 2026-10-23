@@ -216,6 +216,28 @@ describe("fuentes: ITA + Google por defecto, Ignav para confirmar", () => {
     expect(!many.ok && many.error.code).toBe("guard");
   });
 
+  it("search_flights con nights: ida y vuelta por día (vuelta = salida + nights), solo ITA/Google", async () => {
+    const { api, calls } = fakeApi((_path, body) => ({
+      results: [makeFlight({ date: body.departureDate as string, origin: "COR", destination: "MAD", priceUsd: 900, provider: "itamx", bookable: false })],
+      combosRun: 1,
+      combosFailed: 0,
+    }));
+    const r = await runTool("search_flights", { origins: ["COR"], destinations: ["MAD"], departureDates: ["2027-01-30", "2027-01-31"], nights: 7 }, ctxOf(api));
+    expect(r.ok).toBe(true);
+    expect(calls.map((c) => `${(c.body.providers as string[])[0]} ${c.body.departureDate}>${c.body.returnDate}`).sort()).toEqual([
+      "gflights 2027-01-30>2027-02-06",
+      "gflights 2027-01-31>2027-02-07",
+      "itamx 2027-01-30>2027-02-06",
+      "itamx 2027-01-31>2027-02-07",
+    ]);
+    expect(calls.every((c) => !("nights" in c.body))).toBe(true);
+    // Ignav no recorre la ventana ida y vuelta (se confirma con confirm_bookable); nights sin ventana tampoco.
+    const paid = await runTool("search_flights", { origins: ["COR"], destinations: ["MAD"], departureDates: ["2027-01-30"], nights: 7, sources: ["ignav"] }, ctxOf(api));
+    expect(!paid.ok && paid.error.code).toBe("guard");
+    const bad = await runTool("search_flights", { origins: ["COR"], destinations: ["MAD"], departureDate: "2027-01-30", nights: 7 }, ctxOf(api));
+    expect(bad.ok).toBe(false);
+  });
+
   it("price_calendar: ITA y Google por separado, unidos por día; si ITA falla queda Google con aviso", async () => {
     const { api, calls } = fakeApi((_path, body) => {
       if ((body.sources as string[])[0] === "itamx") throw new ToolError("provider_error", "itamx: sidecar apagado");
