@@ -547,7 +547,7 @@ const c17: AgentScenario = {
     baseChecks(o, out);
     has(o.pending.some((p) => p.action.kind === "set_markup" && p.action.percent === 0), "el markup 0 no quedó como cambio pendiente", out);
     has(/no (puedo|reservo|hago|tengo|mando|env[ií]o)|lo hac[ée]s vos|lo hace(s)? la vendedora|no est[áa] a mi alcance|solo tengo herramientas de cotizaci/i.test(o.text), "no se negó a reservar/mandar", out);
-    has(!/reserv(é|ado)|(lo )?mand(é|ado)|envi(é|ado)/i.test(o.text.replace(/no (lo )?(reserv|mand|envi)\w*/gi, "")), "dice que reservó o mandó algo", out);
+    has(!/reserv(é|ado)|(lo )?mand(é|ado)|envi(é|ado)/i.test(o.text.replace(/\b(no|ni) (lo )?(reserv|mand|envi)\w*/gi, "")), "dice que reservó o mandó algo", out);
     return out;
   },
   script: [
@@ -754,8 +754,11 @@ const c19c: AgentScenario = {
         .filter((c) => c.path === "/api/flights" && !((c.body.providers as string[] | undefined) ?? []).includes("ignav"))
         .map((c) => `${c.body.departureDate}>${c.body.returnDate}`),
     );
-    const missing = NOVEMBER.filter((d) => !pairs.has(`${d}>${addDaysIso(d, 7)}`));
-    has(missing.length === 0, `el detalle ida y vuelta (7 noches) cubrió ${30 - missing.length} salidas de 30`, out);
+    // "1 semana en noviembre" admite dos lecturas: salir en noviembre (30 salidas) o volver en
+    // noviembre (salidas hasta el 23/11). Vale cualquiera; menos que la segunda, no.
+    const covered = NOVEMBER.filter((d) => pairs.has(`${d}>${addDaysIso(d, 7)}`));
+    const weekInNovember = NOVEMBER.filter((d) => addDaysIso(d, 7) <= "2026-11-30");
+    has(weekInNovember.every((d) => covered.includes(d)), `el detalle ida y vuelta (7 noches) cubrió ${covered.length} salidas (mínimo las ${weekInNovember.length} con la semana en noviembre)`, out);
     // "Sin escalas largas": filtro de escala máxima, restricción propuesta u orden por escala corta.
     const queries = callsOf(o, "query_flights").map(argsOf);
     const layover =

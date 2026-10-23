@@ -86,7 +86,7 @@ export function fakeApi(opts: FakeApiOptions, isAborted: () => boolean = () => f
         for (const origin of origins)
           for (const destination of destinations)
             for (const departureDate of dates) {
-              const p = { origin, destination, departureDate } as FlightSearchParams;
+              const p = { origin, destination, departureDate, ...(typeof body.returnDate === "string" ? { returnDate: body.returnDate } : {}) } as FlightSearchParams;
               for (const provider of providers) {
                 if (provider === "ignav") results.push(...fakeResults(p));
                 else if (provider === "itamx" || provider === "gflights") results.push(...fakeReferenceResults(p, provider));

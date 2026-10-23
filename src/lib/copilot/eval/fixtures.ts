@@ -6,6 +6,8 @@
  *  - "barato": escala larga (5–9 h), precio bajo; el más barato del mes es el 03/01.
  *  - "rápido": escala corta (1–2,5 h), más caro; la escala más corta del mes es el 17/01 (40 min).
  * EZE cuesta US$ 15 más que AEP (para ver que se buscan los dos aeropuertos de BUE).
+ * Con `returnDate` es ida y vuelta: la vuelta espeja la ida (mismas escalas) y el precio
+ * suma US$ 700, en el orden del calendario falso de ida y vuelta (~US$ 800–1.100).
  */
 
 import type { FlightSearcher } from "@/lib/flights/cheapest";
@@ -30,7 +32,10 @@ function oneStop(
   const leg1Arr = addMinutes(depart, 70);
   const leg2Dep = addMinutes(leg1Arr, layoverMin);
   const leg2Arr = addMinutes(leg2Dep, 95);
-  const id = `fake-${p.origin}-${p.destination}-${p.departureDate}-${tag}`;
+  const id = `fake-${p.origin}-${p.destination}-${p.departureDate}${p.returnDate ? `-${p.returnDate}` : ""}-${tag}`;
+  const back = p.returnDate ? `${p.returnDate}${depart.slice(10)}` : null;
+  const backArr1 = back ? addMinutes(back, 95) : "";
+  const backDep2 = back ? addMinutes(backArr1, layoverMin) : "";
   return {
     id,
     provider: "ignav",
@@ -48,7 +53,17 @@ function oneStop(
         { from: "COR", to: p.destination, departsAt: leg2Dep, arrivesAt: leg2Arr, carrier: "AR", flightNumber: tag === "barato" ? "1502" : "1602", durationMinutes: 95 },
       ],
     },
-    inbound: null,
+    inbound: back
+      ? {
+          carrier: "AR",
+          durationMinutes: 70 + layoverMin + 95,
+          stops: 1,
+          segments: [
+            { from: p.destination, to: "COR", departsAt: back, arrivesAt: backArr1, carrier: "AR", flightNumber: tag === "barato" ? "1503" : "1603", durationMinutes: 95 },
+            { from: "COR", to: p.origin, departsAt: backDep2, arrivesAt: addMinutes(backDep2, 70), carrier: "AR", flightNumber: tag === "barato" ? "1504" : "1604", durationMinutes: 70 },
+          ],
+        }
+      : null,
     bookingUrl: "",
     confidence: "confirmed",
     kind: "sellable",
@@ -58,7 +73,7 @@ function oneStop(
 /** Itinerarios del Ignav falso para una combinación. */
 export function fakeResults(p: FlightSearchParams): FlightResult[] {
   const i = dayIndex(p.departureDate);
-  const extra = p.destination === "EZE" ? 15 : 0;
+  const extra = (p.destination === "EZE" ? 15 : 0) + (p.returnDate ? 700 : 0);
   const cheapPrice = p.departureDate.endsWith("-03") ? 61 : 90 + ((i * 13) % 40);
   const cheapLayover = 300 + ((i * 37) % 240);
   const quickLayover = p.departureDate.endsWith("-17") ? 40 : 60 + ((i * 17) % 90);

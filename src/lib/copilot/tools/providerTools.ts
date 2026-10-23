@@ -567,6 +567,9 @@ export const exploreDates = defineTool({
         verifiedCells: grid.filter((c) => c.source === "bookable").length,
         totalCells: data.cells?.length ?? 0,
         note: "El mínimo de referencia (ITA/Google) es ESTIMADO, no vendible; los verificados en Ignav van aparte. Precios: total del grupo (totalUsd) y por persona (perPersonUsd).",
+        next:
+          "Esta grilla ordena SOLO por precio. Si el pedido también pide escalas, duración u horarios, el detalle va con search_flights " +
+          "departureDates = TODAS las salidas de la ventana + nights, no las más baratas de acá.",
       },
     };
   },
