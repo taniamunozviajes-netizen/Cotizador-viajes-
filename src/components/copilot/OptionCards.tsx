@@ -67,7 +67,7 @@ export function PriceLabel({ totalUsd, perPersonUsd, pax, empty = "s/precio" }: 
 function layoverText(r: OptionRow): string {
   if (r.stops === 0) return "Directo";
   const parts = r.layovers.map((l) => `${l.airport || "?"} ${l.minutes === null ? "s/d" : formatDuration(l.minutes)}`);
-  return `${r.stops} ${r.stops === 1 ? "escala" : "escalas"} · ${parts.join(" + ")}`;
+  return `${r.stops} ${r.stops === 1 ? "escala" : "escalas"}${r.returnDate ? " por tramo" : ""} · ${parts.join(" + ")}`;
 }
 
 export interface CardActions {

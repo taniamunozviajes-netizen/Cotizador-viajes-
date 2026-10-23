@@ -75,6 +75,11 @@ describe("itinerario normalizado", () => {
     });
     expect(longestLayoverMinutes(rt)).toBe(300);
     expect(normalizeItinerary(rt).returnDate).toBe("2027-01-12");
+    // Escalas por tramo: 1 de ida + 1 de vuelta es "1 escala", no 2 (las dos siguen en layovers).
+    expect(normalizeItinerary(rt).stops).toBe(1);
+    expect(normalizeItinerary(rt).layovers).toHaveLength(2);
+    const back2 = flight({ inbound: { ...rt.inbound!, stops: 2 } });
+    expect(normalizeItinerary(back2).stops).toBe(2);
   });
 
   it("id estable: no cambia con el token efímero del proveedor, sí con otro vuelo", () => {

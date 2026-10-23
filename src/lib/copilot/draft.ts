@@ -86,7 +86,7 @@ const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /** "EZE → MAD · 15/03 · 10:00 · directo · IB": la etiqueta corta de un itinerario. */
 export function summaryOf(r: FlightRow): string {
-  const stops = r.stops === 0 ? "directo" : `${r.stops} escala${r.stops > 1 ? "s" : ""}`;
+  const stops = r.stops === 0 ? "directo" : `${r.stops} escala${r.stops > 1 ? "s" : ""}${r.returnDate ? " por tramo" : ""}`;
   const dates = r.returnDate ? `${dm(r.departureDate)}–${dm(r.returnDate)}` : dm(r.departureDate);
   return `${r.origin} → ${r.destination} · ${dates} · ${r.departureTime} · ${stops} · ${r.carriers.join("/")}`;
 }

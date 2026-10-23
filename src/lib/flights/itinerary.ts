@@ -42,6 +42,10 @@ export interface NormalizedItinerary {
   origin: string;
   destination: string;
   priceUsd: number | null;
+  /**
+   * Escalas POR TRAMO: en ida y vuelta, la mayor entre la ida y la vuelta (1 + 1 = "1 escala"),
+   * como las cuentan las aerolíneas y los filtros de los proveedores. El detalle está en `layovers`.
+   */
   stops: number;
   durationMinutes: number | null;
   layovers: Layover[];
@@ -126,7 +130,7 @@ export function normalizeItinerary(r: FlightResult): NormalizedItinerary {
     origin: first?.from ?? "",
     destination: last?.to ?? "",
     priceUsd: usd(r),
-    stops: (out.stops ?? 0) + (r.inbound?.stops ?? 0),
+    stops: Math.max(out.stops ?? 0, r.inbound?.stops ?? 0),
     durationMinutes: durs.length ? durs.reduce((a, b) => a + b, 0) : null,
     layovers,
     longestLayoverMinutes: longestLayoverMinutes(r),

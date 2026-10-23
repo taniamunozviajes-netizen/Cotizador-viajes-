@@ -88,7 +88,7 @@ export const queryFlightsTool = defineTool({
     "filtrar (precio, escalas, escala máxima, horarios, días, aerolínea, aeropuerto, fuente), ordenar (campo o perfil: cheapest, " +
     "shortestLayover, fastest, bestValue, bestSchedule, bestOverall), agrupar (fecha, aerolínea, aeropuerto…) y resumir " +
     "(mín/p25/mediana/p75/máx por grupo, SEPARADO por fuente referencia/reservable). Devuelve resumen + top-N con ids. " +
-    "Usala en vez de volver a buscar.",
+    "En ida y vuelta, stops y maxStops son escalas POR TRAMO (1 de ida + 1 de vuelta = 1). Usala en vez de volver a buscar.",
   input: queryInput,
   cost: { kind: "free" },
   readOnly: true,
