@@ -226,6 +226,23 @@ describe("guarda numérica (T3.5)", () => {
     expect(checkNumbers("US$ 1.314 en total, US$ 657 por persona.", a.seal()).ok).toBe(true);
   });
 
+  it("lo mostrado vale citado en la oración anterior del mismo párrafo, no en otro párrafo ni con otro id", () => {
+    const item = (id: string, totalUsd: number) => ({ id, label: "", totalUsd, perPersonUsd: totalUsd / 2, pax: 2, source: "bookable" as const, searchId: "s1", at: "" });
+    const shown = [item("ignav-a", 2279), item("ignav-b", 1999)];
+    const allowed = new AllowedNumbers().seal();
+    expect(checkNumbers("La segunda fue ignav-a: EZE → MAD, 1 escala. Es reservable por US$ 2.279 en total (US$ 1.139,50 por persona).", allowed, shown).ok).toBe(true);
+    expect(checkNumbers("La segunda fue ignav-a.\nEs reservable por US$ 2.279.", allowed, shown)).toEqual({ ok: false, unsupported: [2279] });
+    expect(checkNumbers("Volvemos a ignav-b. Sale US$ 2.279.", allowed, shown)).toEqual({ ok: false, unsupported: [2279] });
+    // La diferencia entre dos mostrados citados (mismo tipo) vale; mezclar total con por persona no.
+    expect(checkNumbers("ignav-a es US$ 280 más cara que ignav-b.", allowed, shown).ok).toBe(true);
+    expect(checkNumbers("ignav-a es US$ 140 más cara por persona que ignav-b.", allowed, shown).ok).toBe(true);
+    expect(checkNumbers("ignav-a es US$ 1.280 más cara que ignav-b.", allowed, shown)).toEqual({ ok: false, unsupported: [1280] });
+    expect(checkNumbers("ignav-a sale US$ 280 más.", allowed, shown)).toEqual({ ok: false, unsupported: [280] });
+    expect(checkNumbers("Volvemos a ignav-a, a US$ 2.279. Es US$ 280 más que ignav-b (US$ 1.999).", allowed, shown).ok).toBe(true);
+    // El precio de otro mostrado no vale aunque esté en la oración anterior: la oración cita a ignav-b.
+    expect(checkNumbers("Volvemos a ignav-a. ignav-b sale US$ 2.279.", allowed, shown)).toEqual({ ok: false, unsupported: [2279] });
+  });
+
   it("las diferencias solo se permiten entre montos del mismo tipo (total con total)", () => {
     const a = new AllowedNumbers();
     a.addValue({ top: [{ totalUsd: 2000, perPersonUsd: 1000 }, { totalUsd: 2400, perPersonUsd: 1200 }] });

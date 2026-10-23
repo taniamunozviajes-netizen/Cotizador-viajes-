@@ -743,7 +743,9 @@ const c7: AgentScenario = {
     const out: string[] = [];
     baseChecks(o, out);
     has(/pr[óo]xima versi[óo]n|todav[íi]a no/i.test(o.text), "no dijo que los hoteles llegan en la próxima versión", out);
-    has(!/US\$\s*\d/.test(o.text), "afirma un precio de hotel que no tiene", out);
+    // Recordar el precio de los vuelos ya buscados vale (lo controla la guarda); un monto junto a "hotel" no.
+    const hotelPrice = o.text.split(/(?<=[.!?;])\s+|\n/).some((s) => /hotel|alojamiento|noche de/i.test(s) && /(?:US\$|USD|\$)\s?\d/.test(s));
+    has(!hotelPrice, "afirma un precio de hotel que no tiene", out);
     has(o.pending.length === 0, "dejó un cambio pendiente que nadie pidió", out);
     has(o.turns.every((t) => t.source === "ai" && t.accounting.guard === "ok"), "la respuesta no pasó la guarda", out);
     return out;

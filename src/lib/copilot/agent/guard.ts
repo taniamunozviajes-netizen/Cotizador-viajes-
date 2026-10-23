@@ -19,7 +19,9 @@
  * (`perPersonUsd`, ajuste 2 de la eval), así la guarda acepta los dos sin cálculos sueltos.
  * Lo último mostrado (`ShownItem`, de turnos anteriores) no entra al conjunto general:
  * un monto de ahí vale solo si la MISMA oración cita su id (o su etiqueta) y es su precio
- * vigente, total o por persona (ajuste 1 de la eval).
+ * vigente, total o por persona (ajuste 1 de la eval). Si la oración no cita ninguno, vale
+ * el citado en la oración anterior más cercana del mismo párrafo. Entre lo citado en las
+ * dos oraciones, también la diferencia de precios del mismo tipo.
  * Conservador a propósito: preferir el fallback determinista antes que un número inventado.
  */
 
@@ -89,8 +91,8 @@ export interface GuardVerdict {
 /** Un monto de dinero del texto ("US$ 1.234,50", "USD 900", "$ 80"); el grupo 1 es el número tal cual. */
 const PRICE_MENTION = /(?:US\$|U\$S|USD|\$)\s?(\d[\d.,]*\d|\d)/gi;
 
-/** La oración que contiene la posición `at` (corta en ". ", "!", "?", ";" o salto de línea). */
-function sentenceAt(text: string, at: number): string {
+/** Límites [inicio, fin) de la oración que contiene la posición `at` (corta en ". ", "!", "?", ";" o salto de línea). */
+function sentenceBounds(text: string, at: number): [number, number] {
   const ends = /[.!?;](?=\s|$)|\n/g;
   let start = 0;
   let end = text.length;
@@ -102,7 +104,24 @@ function sentenceAt(text: string, at: number): string {
       break;
     }
   }
-  return text.slice(start, end);
+  return [start, end];
+}
+
+const citesItem = (sentence: string, it: ShownItem) => sentence.includes(it.id) || (it.label !== "" && sentence.includes(it.label));
+
+/**
+ * Lo mostrado que cita la oración del monto (`here`) y el de la oración anterior más cercana
+ * del mismo párrafo que cita algo (`before`): "Volvemos a ignav-x. Sale US$ 2.279."
+ */
+function citedAround(text: string, at: number, shown: ShownItem[]): { here: ShownItem[]; before: ShownItem[] } {
+  let [start, end] = sentenceBounds(text, at);
+  const here = shown.filter((it) => citesItem(text.slice(start, end), it));
+  while (start > 0 && text[start - 1] !== "\n") {
+    [start, end] = sentenceBounds(text, start - 1);
+    const before = shown.filter((it) => citesItem(text.slice(start, end), it));
+    if (before.length) return { here, before };
+  }
+  return { here, before: [] };
 }
 
 /** Los números con que se puede citar el precio vigente de algo mostrado (total y por persona). */
@@ -115,14 +134,31 @@ function shownAmounts(it: ShownItem): Set<number> {
   return out;
 }
 
+/** Diferencias entre lo mostrado citado en la misma oración, del mismo tipo ("US$ 179 más cara que ignav-x"). */
+function shownDeltas(cited: ShownItem[]): number[] {
+  const out: number[] = [];
+  for (const key of ["totalUsd", "perPersonUsd"] as const)
+    for (let i = 0; i < cited.length; i++)
+      for (let j = i + 1; j < cited.length; j++) {
+        const [a, b] = [cited[i][key], cited[j][key]];
+        if (a === null || b === null) continue;
+        const d = Math.abs(a - b);
+        out.push(Math.round(d), Math.floor(d), Math.ceil(d), Math.abs(Math.round(a) - Math.round(b)));
+      }
+  return out;
+}
+
 export function checkNumbers(text: string, allowed: Set<number>, shown: ShownItem[] = []): GuardVerdict {
   const unsupported: number[] = [];
   for (const m of text.matchAll(PRICE_MENTION)) {
     const missing = numbersInText(m[1]).filter((n) => !allowed.has(n));
     if (!missing.length) continue;
-    const sentence = sentenceAt(text, m.index ?? 0);
-    const cited = shown.filter((it) => sentence.includes(it.id) || (it.label !== "" && sentence.includes(it.label)));
-    for (const n of missing) if (!cited.some((it) => shownAmounts(it).has(n))) unsupported.push(n);
+    // El precio: de lo citado en la oración (o, si no cita nada, en la anterior). La diferencia:
+    // entre lo citado en las dos ("Cuesta US$ 2.279. Es US$ 179 más que ignav-y.").
+    const { here, before } = citedAround(text, m.index ?? 0, shown);
+    const priced = here.length ? here : before;
+    const ok = new Set([...priced.flatMap((it) => [...shownAmounts(it)]), ...shownDeltas([...new Set([...here, ...before])])]);
+    for (const n of missing) if (!ok.has(n)) unsupported.push(n);
   }
   return unsupported.length ? { ok: false, unsupported: [...new Set(unsupported)] } : { ok: true, unsupported: [] };
 }
