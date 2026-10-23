@@ -103,3 +103,22 @@ Proveedores falsos (0 búsquedas pagas). Gasto en IA: US$ 0,0622 la corrida más
 | #19 Un mes entero | ok (al repetirlo) | ok | En la primera corrida falló el check de la Fase 4, que miraba solo `tripFill`. El modelo había propuesto `update_search` con la ruta, y el ajuste 3 a propósito no pisa eso. Ahora el check mira la ficha final (pendientes confirmados + sincronización). |
 
 Pendientes nuevos: (a) sumas de tramos (ida + vuelta comprados aparte) como monto permitido solo si salen de `compare_structures`; (b) el prompt debería decir que un tope de US$ 0,50 alcanza para varias búsquedas, para que el modelo no lo repita en cada turno ni repregunte.
+
+## Corrida 2026-10-23: modelos más baratos vs Haiku con caché de prompt
+
+Banco de 21 escenarios (se sumaron 7, 10, 12, 13, 19b y 19c), proveedores falsos, mismo prompt y mismas tools. Precios de `GET /api/v1/models` del 2026-10-23, en US$ por millón de tokens (entrada / salida).
+
+| Modelo | US$/M | Correctos | Costo del banco | Latencia p50 / p90 |
+|---|---|---|---|---|
+| `anthropic/claude-haiku-5.5` **con caché** | 0,10 / 0,50 | **21/21** | **US$ 0,058** | 4,4 s / 15,0 s |
+| `anthropic/claude-haiku-5.5` sin caché | 0,10 / 0,50 | 19/21 a 21/21 | US$ 0,169 | 4,3 s / 15,9 s |
+| `z-ai/glm-5.3-flash` | 0,005 / 0,20 | 16/21 | US$ 0,089 | 7,9 s / 30,7 s |
+| `qwen/qwen3.7-flash` | 0,03 / 0,13 | 14/21 | US$ 0,036 | 20,9 s / 51,3 s |
+| `inclusionai/ling-3.0-flash` | 0,021 / 0,063 | 12/21 | US$ 0,016 | 4,9 s / 13,2 s |
+| `inception/mercury-2.5` | 0,04 / 0,15 | 6/21 | US$ 0,019 | 4,3 s / 6,6 s |
+| `openai/gpt-5-nano` | 0,05 / 0,40 | 3/20 (no terminó) | — | — |
+
+`deepseek/deepseek-v4.1-flash` ya no es alternativa barata: subió a 0,165 / 0,66.
+
+**Conclusión: sigue Haiku 5.5, ahora con caché de prompt** (`cache_control` en el system y el primer pedido del turno, `agent/model.ts`). La entrada era el 85–90 % del costo (~13–15 k tokens por llamada, casi todo fijo); con caché se cobra al 10 % desde la segunda llamada. Ningún modelo más barato pasa el umbral del 90 %. GLM-5.3-flash, el mejor de los baratos, falla casos que importan: precio sin fuente (referencia vs reservable, #10), no dejar el markup como pendiente (#17) y buscar sin ruta (#19b).
+

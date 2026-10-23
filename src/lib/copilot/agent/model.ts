@@ -56,6 +56,21 @@ export function isMockAgentModel(): boolean {
   return process.env.COPILOT_AGENT_MODEL?.trim() === "mock" && process.env.NODE_ENV !== "production";
 }
 
+/**
+ * Caché de prompt de Anthropic (vía OpenRouter): las tools + el prompt del sistema (~10 k tokens)
+ * y el primer pedido del turno (estado + mensaje) se repiten en cada llamada del loop; con
+ * `cache_control` se cobran al 10 % desde la segunda. Los demás proveedores cachean solos o no.
+ */
+function withCacheBreakpoints(messages: Record<string, unknown>[], model: string): Record<string, unknown>[] {
+  if (!model.startsWith("anthropic/")) return messages;
+  const firstUser = messages.findIndex((m) => m.role === "user");
+  return messages.map((m, i) =>
+    (m.role === "system" || i === firstUser) && typeof m.content === "string"
+      ? { ...m, content: [{ type: "text", text: m.content, cache_control: { type: "ephemeral" } }] }
+      : m,
+  );
+}
+
 function toWire(m: ChatMessage): Record<string, unknown> {
   if (m.role === "assistant") {
     return {
@@ -118,7 +133,7 @@ export function openRouterChatModel(opts: OpenRouterChatOptions = {}): ChatModel
           model,
           temperature: opts.temperature ?? 0.2,
           max_tokens: req.maxTokens ?? 2000,
-          messages: req.messages.map(toWire),
+          messages: withCacheBreakpoints(req.messages.map(toWire), model),
           tools: req.tools.map((t) => ({ type: "function", function: t })),
           tool_choice: req.toolChoice ?? "auto",
           usage: { include: true },
