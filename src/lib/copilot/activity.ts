@@ -90,6 +90,44 @@ export function stampLabel(iso: string | undefined): string {
 
 // ---------------------------------------------------------------- registro de un pedido
 
+/**
+ * Lo que un paso tocó del dataset, para auditarlo después contra las filas guardadas en la
+ * cotización (no se copian acá: viven en `QuoteSearchState.searches`).
+ */
+export interface StepAudit {
+  /** Los argumentos tal cual los mandó la IA. */
+  args: Record<string, unknown>;
+  /** Búsquedas (datasets) sobre las que trabajó el paso. */
+  searchIds: string[];
+  /** Filas del dataset en ese momento. */
+  total?: number;
+  /** Ids que la IA recibió fila por fila; del resto vio solo las estadísticas. */
+  seenIds: string[];
+  /** query_flights: filtro efectivo (con las restricciones del pedido), orden y cuántas cumplieron. */
+  filter?: Record<string, unknown>;
+  sort?: string;
+  matched?: number;
+  /** Pasajeros que pagan, para leer un tope de precio "por persona". */
+  payingPax?: number;
+}
+
+/** Un monto citado en la respuesta y las filas del dataset que tienen ese precio. */
+export interface PriceMention {
+  raw: string;
+  amountUsd: number;
+  ids: string[];
+}
+
+/** Qué hizo la guarda numérica con la respuesta del pedido. */
+export interface GuardAudit {
+  /** ok: pasó; retry: el primer borrador se rechazó y se rehízo; fallback: se reemplazó por texto determinista; n/a: no hubo respuesta de la IA. */
+  status: "ok" | "retry" | "fallback" | "n/a";
+  /** Montos sin respaldo de los borradores rechazados. */
+  rejected: number[];
+  /** Montos de la respuesta final. */
+  mentions: PriceMention[];
+}
+
 /** Un paso del pedido: una tool, con lo que pidió y lo que trajo cada fuente. */
 export interface ActivityStep {
   /** Id de la tool call. */
@@ -116,6 +154,8 @@ export interface ActivityStep {
   error?: string;
   /** Lo que llegó DESPUÉS de cortar la tool por tiempo (se completó en la pestaña). */
   late?: { at: string; summary: string };
+  /** Lo que tocó del dataset (vista de auditoría). */
+  audit?: StepAudit;
 }
 
 /** Lo que hizo el copiloto en UN pedido (se guarda con la cotización). */
@@ -134,6 +174,7 @@ export interface TurnActivity {
   timing?: { totalMs: number; llmMs: number; providersMs: number };
   cost?: { llmUsd: number; providerUsd: number; totalUsd: number; budgetUsd: number };
   model?: string;
+  guardAudit?: GuardAudit;
 }
 
 /** Pedidos guardados por cotización (los más viejos se descartan). */

@@ -408,7 +408,14 @@ export default function Workspace({ c, mode, searchRequest, preview, onFocusCopi
         </section>
 
         <section role="tabpanel" hidden={activeTab !== "activity"}>
-          {activeTab === "activity" && <AgentActivity runs={runs} focusId={c.viewRequest.tab === "activity" ? c.viewRequest.runId : null} />}
+          {activeTab === "activity" && (
+            <AgentActivity
+              runs={runs}
+              focusId={c.viewRequest.tab === "activity" ? c.viewRequest.runId : null}
+              state={c.copilotState}
+              pax={Math.max(1, c.session.pax.adults + c.session.pax.children + c.session.pax.infantsInSeat)}
+            />
+          )}
         </section>
 
         <section role="tabpanel" hidden={activeTab !== "hotels"}>

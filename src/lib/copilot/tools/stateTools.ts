@@ -10,6 +10,7 @@ import { intentDiff, intentPatch } from "@/lib/quote/refineIntent";
 import type { ProposalAction } from "../thread";
 import { findRow, rowsOf, type FlightRow, type Requirement } from "../state";
 import { criterionLabel } from "../presentation";
+import { BRIEF_FIELDS, assumptionDrafts } from "../assumptions";
 import { MAX_RESULT_CHARS, filterFromRequirements, queryFlights, sortRows } from "../query";
 import { checkDates, checkIata, checkPax, emptyGuard } from "../guards";
 import { explicitPrices, explicitRow, payingPax, perPerson, rowPax, searchMins, searchPax } from "../pricing";
@@ -217,8 +218,19 @@ const updateSearchInput = z
       .max(10)
       .optional(),
     removeRequirementIds: z.array(z.string().min(1)).max(10).optional(),
-    /** Lo que se asume para poder avanzar (se declara al vendedor). */
-    assumptions: z.array(z.string().min(1).max(200)).max(5).optional(),
+    /**
+     * Lo que se asume para poder avanzar (se declara al vendedor), con el chip de la ficha
+     * que toca: así lo marca como supuesto en vez de repetirlo suelto.
+     */
+    assumptions: z
+      .array(
+        z.union([
+          z.string().min(1).max(200),
+          z.object({ field: z.enum(BRIEF_FIELDS).optional(), text: z.string().min(1).max(200) }).strict(),
+        ]),
+      )
+      .max(5)
+      .optional(),
   })
   .strict();
 
@@ -226,7 +238,8 @@ export const updateSearch = defineTool({
   name: "update_search",
   description:
     "Propone cambiar el pedido (ruta, fechas, noches, pasajeros) y/o sus restricciones y preferencias. NO aplica nada: devuelve " +
-    "el DIFF (\"Salida: 15/03 → 01/04\") como cambio pendiente que el vendedor confirma. Solo cambia lo que se pide; el resto se conserva.",
+    "el DIFF (\"Salida: 15/03 → 01/04\") como cambio pendiente que el vendedor confirma. Solo cambia lo que se pide; el resto se conserva. " +
+    "Cada supuesto va con el campo que toca (route, dates, nights o pax) y uno por campo: {field: \"pax\", text: \"1 adulto\"}.",
   input: updateSearchInput,
   cost: { kind: "quote-mutation" },
   readOnly: true,
@@ -276,11 +289,12 @@ export const updateSearch = defineTool({
     if (missing.length) throw new ToolError("not_found", `No existen los requisitos: ${missing.join(", ")}.`);
     const added: Requirement[] = (a.addRequirements ?? []).map((r) => ({ id: ctx.newId("req"), ...r }));
 
+    const assumptions = assumptionDrafts(a.assumptions);
     const diff = [
       ...intentDiff(before, after),
       ...added.map((r) => `${r.strength === "constraint" ? "Restricción" : "Preferencia"} nueva: ${criterionLabel(r.criterion)}`),
       ...removed.map((r) => `Se quita: ${criterionLabel(r.criterion)}`),
-      ...(a.assumptions ?? []).map((t) => `Supuesto: ${t}`),
+      ...assumptions.map((x) => `Supuesto: ${x.text}`),
     ];
     const patch = intentPatch(before, after);
     // Cambian lo que se busca: ruta, fechas, noches o pasajeros. Un requisito nuevo
@@ -295,7 +309,7 @@ export const updateSearch = defineTool({
         diff,
         proposal,
         requirements: { add: added, removeIds: removed.map((r) => r.id) },
-        assumptions: a.assumptions ?? [],
+        assumptions,
         unchanged: diff.length === 0,
         ...(added.length && !needsSearch ? { hint: "Las restricciones nuevas se aplican con query_flights: no hace falta buscar de nuevo." } : {}),
       },

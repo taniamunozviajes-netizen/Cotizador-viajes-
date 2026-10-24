@@ -454,6 +454,15 @@ describe("Actividad IA: el registro del pedido", () => {
     expect(a.recommendation?.picks[0]).toMatchObject({ label: "Más barato", source: "reference" });
     expect(a.cost).toMatchObject({ providerUsd: 0, budgetUsd: 0.5 });
     expect(a.answer).toMatchObject({ source: "ai", stoppedBy: "answer", guard: "ok" });
+    // Auditoría: el paso apunta al dataset entero (no solo a lo que vio la IA), y el filtro
+    // efectivo de la consulta queda para recalcular por qué quedó afuera cada fila.
+    const searchId = r.state.searches[0].id;
+    expect(a.steps[0].audit).toMatchObject({ searchIds: [searchId], total: r.state.searches[0].rows.length });
+    const rowIds = r.state.searches[0].rows.map((x) => x.id);
+    expect(a.steps[0].audit!.seenIds.length).toBeGreaterThan(0);
+    expect(a.steps[0].audit!.seenIds.every((id) => rowIds.includes(id))).toBe(true);
+    expect(a.steps[1].audit).toMatchObject({ searchIds: [searchId], sort: "cheapest", args: { limit: 3 } });
+    expect(a.guardAudit).toMatchObject({ status: "ok", rejected: [], mentions: [] });
     // En vivo: el primer evento es el paso corriendo; el último, el pedido terminado.
     const live = events.filter((e) => e.type === "activity").map((e) => (e.type === "activity" ? e.activity : null));
     expect(live[0]?.steps[0]?.status).toBe("running");

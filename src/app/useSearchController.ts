@@ -47,6 +47,7 @@ import { AGENT_ENABLED, streamAgentTurn } from "@/lib/copilot/agent/client";
 import type { Initiative, PendingChange, QuoteOptionInput, TripFill } from "@/lib/copilot/agent/orchestrator";
 import type { PlanEntry, PlannedCall } from "@/lib/copilot/thread";
 import { EMPTY_SEARCH_STATE, findOffer } from "@/lib/copilot/state";
+import { briefField } from "@/lib/copilot/assumptions";
 import type { ToolDisplay } from "@/lib/copilot/tools/types";
 import type { TurnActivity } from "@/lib/copilot/activity";
 import { formFromDisplay, recommendedPicks } from "@/lib/copilot/workspaceView";
@@ -1607,7 +1608,8 @@ export function useSearchController() {
     dispatch({ type: "SET_INTENT", intent: fill.patch });
     if (fill.patch.passengers) dispatch({ type: "SET_PAX", pax: fill.patch.passengers });
     for (const a of fill.assumptions) {
-      dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `fill-${a.field}`, text: a.text, field: a.field, confirmed: false } } });
+      const field = briefField(a.field) ?? a.field;
+      dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `assume-${field}`, text: a.text, field, confirmed: false } } });
     }
     note(`Puse la ficha al día con lo que busqué: ${fill.diff.join(" · ")}`);
   }
@@ -2010,8 +2012,10 @@ export function useSearchController() {
       // Lo que el agente propuso sumar al pedido estructurado (restricciones, supuestos).
       for (const r of action.requirements?.add ?? []) dispatch({ type: "COPILOT", action: { type: "UPSERT_REQUIREMENT", requirement: r } });
       for (const rid of action.requirements?.removeIds ?? []) dispatch({ type: "COPILOT", action: { type: "REMOVE_REQUIREMENT", id: rid } });
-      for (const [i, text] of (action.assumptions ?? []).entries()) {
-        dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id: `${p.id}-a${i}`, text, confirmed: false } } });
+      // Uno por chip: un supuesto nuevo sobre el mismo campo reemplaza al anterior.
+      for (const [i, a] of (action.assumptions ?? []).entries()) {
+        const id = a.field ? `assume-${a.field}` : `${p.id}-a${i}`;
+        dispatch({ type: "COPILOT", action: { type: "UPSERT_ASSUMPTION", assumption: { id, text: a.text, ...(a.field ? { field: a.field } : {}), confirmed: false } } });
       }
       if (Object.keys(action.patch).length) applyRefine(action.patch, action.diff, action.needsSearch);
       else say("assistant", `Apliqué: ${action.diff.join(" · ")}.`, "rules");

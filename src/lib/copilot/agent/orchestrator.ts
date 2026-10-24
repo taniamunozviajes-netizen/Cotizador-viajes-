@@ -60,6 +60,8 @@ import { refreshShown, shownItemsFor } from "../shown";
 import { criterionLabel, stepLabel } from "../presentation";
 import { recommendedPicks } from "../workspaceView";
 import { sourceLabel, stepParams, stepResults, tripLines, type ActivityStep, type TurnActivity } from "../activity";
+import { guardAudit, stepAudit } from "../audit";
+import type { AssumptionDraft } from "../assumptions";
 
 export const DEFAULT_MAX_ITERATIONS = 6;
 /**
@@ -707,7 +709,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     const pendingKeys = new Set(pending.flatMap((p) => (p.action.kind === "apply_intent" ? Object.keys(p.action.patch) : [])));
     const tripFill = stoppedBy === "budget" ? null : tripFillFrom(input.trip, toolCalls, said, pendingKeys);
     if (tripFill) emit({ type: "trip_fill", fill: tripFill });
-    const pendingAssumptions = pending.flatMap((p) => (p.action.kind === "apply_intent" ? (p.action.assumptions ?? []) : []));
+    const pendingAssumptions = pending.flatMap((p) => (p.action.kind === "apply_intent" ? (p.action.assumptions ?? []).map((a) => a.text) : []));
     const why = buildWhy(
       state,
       cited.length ? cited : rankings.map((r) => r.rows[0]?.id).filter((id): id is string => !!id),
@@ -758,6 +760,9 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     act.timing = { totalMs: Date.now() - wallStart, llmMs, providersMs };
     act.cost = { llmUsd: round4(llmUsd), providerUsd: round4(providerUsd), totalUsd: round4(llmUsd + providerUsd), budgetUsd: input.budgetUsd };
     act.status = stoppedBy === "budget" ? "blocked" : stoppedBy === "llm_error" ? "error" : "done";
+
+    // Cada monto de la respuesta, con las filas que lo respaldan; y lo que la guarda rechazó antes.
+    act.guardAudit = guardAudit(text, guard, guardUnsupported, state, tripPax);
     pushActivity();
 
     for (const chunk of text.match(/[\s\S]{1,48}(\s|$)/g) ?? [text]) emit({ type: "text", delta: chunk });
@@ -895,14 +900,18 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     const ms = Date.now() - started;
     providersMs += ms;
     const results = outcome.ok ? stepResults(call.name, outcome.output) : {};
+    const merged = mergeSearches(state, ctx.state, outcome.state);
+    // Solo ids y parámetros: las filas quedan en el estado y la auditoría las lee de ahí.
+    const audit = outcome.ok ? stepAudit(call.name, args, outcome.output, merged) : undefined;
     stepEnd(call.id, {
       status: outcome.ok ? "ok" : outcome.error.code === "timeout" ? "timeout" : "error",
       ms,
       costUsd: round4(outcome.spentUsd),
       ...results,
+      ...(audit ? { audit } : {}),
       ...(outcome.ok ? (outcome.warnings.length ? { notes: outcome.warnings.slice(0, 8) } : {}) : { error: outcome.error.message }),
     });
-    state = mergeSearches(state, ctx.state, outcome.state);
+    state = merged;
     providerUsd += outcome.spentUsd;
     if (!outcome.ok && (outcome.error.code === "unknown_tool" || outcome.error.code === "invalid_args")) toolCallErrors++;
     emit({
@@ -932,7 +941,7 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         proposal?: Extract<ProposalAction, { kind: "apply_intent" }>;
         diff?: string[];
         requirements?: { add: never[]; removeIds: string[] };
-        assumptions?: string[];
+        assumptions?: AssumptionDraft[];
         unchanged?: boolean;
       };
       if (o.proposal && !o.unchanged) {

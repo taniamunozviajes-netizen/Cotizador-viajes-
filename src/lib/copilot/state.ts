@@ -17,7 +17,7 @@
 
 import type { FlightResult } from "@/lib/flights/types";
 import { normalizeItinerary, type Layover, type NormalizedItinerary } from "@/lib/flights/itinerary";
-import { MAX_ACTIVITY, type ActivityStep, type TurnActivity } from "./activity";
+import { MAX_ACTIVITY, type ActivityStep, type GuardAudit, type StepAudit, type TurnActivity } from "./activity";
 
 // ---------------------------------------------------------------- intent
 
@@ -617,6 +617,37 @@ const STEP_STATUS: ActivityStep["status"][] = ["running", "ok", "error", "timeou
 const TURN_STATUS: TurnActivity["status"][] = ["running", "done", "blocked", "error", "stopped"];
 
 /** Un registro de actividad persistido: lo válido, con los textos acotados. */
+function stepAuditFrom(v: unknown): StepAudit | undefined {
+  if (!isObj(v)) return undefined;
+  const total = num(v.total);
+  const matched = num(v.matched);
+  const payingPax = num(v.payingPax);
+  return {
+    args: isObj(v.args) ? v.args : {},
+    searchIds: strList(v.searchIds).slice(0, MAX_SEARCHES),
+    seenIds: strList(v.seenIds).slice(0, 60),
+    ...(total !== null ? { total } : {}),
+    ...(isObj(v.filter) ? { filter: v.filter } : {}),
+    ...(typeof v.sort === "string" ? { sort: v.sort } : {}),
+    ...(matched !== null ? { matched } : {}),
+    ...(payingPax !== null ? { payingPax } : {}),
+  };
+}
+
+const GUARD_STATUS: GuardAudit["status"][] = ["ok", "retry", "fallback", "n/a"];
+
+function guardAuditFrom(v: unknown): GuardAudit | undefined {
+  if (!isObj(v)) return undefined;
+  return {
+    status: GUARD_STATUS.find((st) => st === v.status) ?? "n/a",
+    rejected: (Array.isArray(v.rejected) ? v.rejected : []).map(num).filter((n): n is number => n !== null).slice(0, 30),
+    mentions: (Array.isArray(v.mentions) ? v.mentions : []).filter(isObj).slice(0, 30).flatMap((m) => {
+      const amountUsd = num(m.amountUsd);
+      return typeof m.raw === "string" && amountUsd !== null ? [{ raw: m.raw, amountUsd, ids: strList(m.ids).slice(0, 4) }] : [];
+    }),
+  };
+}
+
 function activityFrom(v: unknown): TurnActivity | null {
   if (!isObj(v) || typeof v.id !== "string" || typeof v.at !== "string") return null;
   const und = isObj(v.understood) ? v.understood : {};
@@ -637,6 +668,7 @@ function activityFrom(v: unknown): TurnActivity | null {
     ...(Array.isArray(x.notes) ? { notes: strList(x.notes).slice(0, 8) } : {}),
     ...(typeof x.error === "string" ? { error: x.error.slice(0, 300) } : {}),
     ...(isObj(x.late) && typeof x.late.summary === "string" ? { late: { at: str(x.late.at) ?? "", summary: x.late.summary } } : {}),
+    ...(isObj(x.audit) ? { audit: stepAuditFrom(x.audit) } : {}),
   }));
   return {
     id: v.id,
@@ -650,5 +682,6 @@ function activityFrom(v: unknown): TurnActivity | null {
     ...(isObj(v.timing) ? { timing: v.timing as TurnActivity["timing"] } : {}),
     ...(isObj(v.cost) ? { cost: v.cost as TurnActivity["cost"] } : {}),
     ...(typeof v.model === "string" ? { model: v.model } : {}),
+    ...(isObj(v.guardAudit) ? { guardAudit: guardAuditFrom(v.guardAudit) } : {}),
   };
 }

@@ -13,6 +13,7 @@ import type { QuoteIntent } from "@/lib/quote/session";
 import { refineIntent } from "@/lib/quote/refineIntent";
 import { extractRouteFromCities } from "@/lib/ai/cityIata";
 import type { Requirement } from "./state";
+import { assumptionDrafts, type AssumptionDraft } from "./assumptions";
 import type { DraftOption } from "./draft";
 import type { OptionRow, Ranking, WhyInfo } from "./presentation";
 
@@ -36,8 +37,8 @@ export type ProposalAction =
       needsSearch: boolean;
       /** Requisitos del cliente que el agente propone sumar o quitar (Fase 3). */
       requirements?: { add: Requirement[]; removeIds: string[] };
-      /** Supuestos que el agente declaró y quedan registrados al confirmar. */
-      assumptions?: string[];
+      /** Supuestos que el agente declaró (con su chip) y quedan registrados al confirmar. */
+      assumptions?: AssumptionDraft[];
     }
   /** Cambiar el markup de la opción activa (tool `set_markup` del agente): siempre se confirma. */
   | { kind: "set_markup"; percent: number; diff: string[] }
@@ -425,10 +426,12 @@ export function sanitizeThread(raw: unknown): CopilotThread | undefined {
       } else if (kind === "compare_structures" && typeof act?.offerId === "string") {
         action = { kind: "compare_structures", offerId: act.offerId };
       } else if (kind === "apply_intent") {
-        const a = x.action as { patch?: unknown; diff?: unknown; needsSearch?: unknown };
+        const a = x.action as { patch?: unknown; diff?: unknown; needsSearch?: unknown; assumptions?: unknown };
         const diff = Array.isArray(a.diff) ? a.diff.filter((d): d is string => typeof d === "string") : [];
         const patch = a.patch && typeof a.patch === "object" ? (a.patch as Partial<QuoteIntent>) : {};
-        action = { kind: "apply_intent", patch, diff, needsSearch: a.needsSearch === true };
+        // Las propuestas guardadas antes traen los supuestos como texto suelto.
+        const assumptions = assumptionDrafts(a.assumptions);
+        action = { kind: "apply_intent", patch, diff, needsSearch: a.needsSearch === true, ...(assumptions.length ? { assumptions } : {}) };
       } else if (kind === "set_markup") {
         const a = x.action as { percent?: unknown; diff?: unknown };
         if (typeof a.percent === "number" && Number.isFinite(a.percent)) {

@@ -10,6 +10,7 @@ import type { WhyInfo } from "@/lib/copilot/presentation";
 import { priceAgeHours, type DraftOption } from "@/lib/copilot/draft";
 import { criterionLabel } from "@/lib/copilot/presentation";
 import type { Assumption, Requirement } from "@/lib/copilot/state";
+import { assumptionField } from "@/lib/copilot/assumptions";
 import type { QuoteIntent } from "@/lib/quote/session";
 import type { Pax } from "@/lib/quote/v2/types";
 import { PriceLabel, ageLabel } from "./OptionCards";
@@ -266,28 +267,36 @@ export function SearchBrief({
 }) {
   const [editing, setEditing] = useState<IntentField | null>(null);
   const open = assumptions.filter((a) => !a.confirmed);
-  const byField = new Map(open.filter((a) => a.field).map((a) => [a.field as string, a]));
-  const loose = open.filter((a) => !a.field || !tokens.some((t) => t.field === a.field));
+  // Cada supuesto marca el chip de su campo (el que trae o el que dice su texto); uno
+  // sin chip queda suelto. Varios sobre el mismo chip ("Origen COR", "Destino MAD") van juntos.
+  const byField = new Map<string, Assumption[]>();
+  for (const a of open) {
+    const f = assumptionField(a);
+    if (f && tokens.some((t) => t.field === f)) byField.set(f, [...(byField.get(f) ?? []), a]);
+  }
+  const loose = open.filter((a) => ![...byField.values()].some((g) => g.includes(a)));
+  const confirmField = (field: string) => byField.get(field)?.forEach((a) => onConfirmAssumption(a.id));
   return (
     <div className="cp-ficha" aria-label="Ficha de la búsqueda">
       <div className="cp-ficha-chips">
         {tokens.map((t) => {
           const assumed = byField.get(t.field);
+          const said = assumed?.map((a) => a.text).join(" · ");
           return (
             <span key={t.field} className="cp-ficha-chip" data-assumed={assumed ? true : undefined}>
               <button
                 type="button"
                 className="cp-ficha-btn"
                 aria-expanded={editing === t.field}
-                title={assumed ? `Supuesto: ${assumed.text}. Tocá para cambiarlo.` : "Tocá para cambiarlo"}
+                title={assumed ? `Supuesto: ${said}. Tocá para cambiarlo.` : "Tocá para cambiarlo"}
                 onClick={() => setEditing((e) => (e === t.field ? null : t.field))}
               >
                 {/* Un campo vacío ("¿noches?") que el copiloto asumió muestra lo asumido ("Solo ida"). */}
-                {assumed && t.label.startsWith("¿") ? assumed.text : t.label}
+                {assumed && t.label.startsWith("¿") ? assumed[0].text : t.label}
                 {assumed && <span className="cp-ficha-tag">supuesto</span>}
               </button>
               {assumed && (
-                <button type="button" className="ws-chip-x" aria-label={`Confirmar ${assumed.text}`} title="Confirmar" onClick={() => onConfirmAssumption(assumed.id)}>
+                <button type="button" className="ws-chip-x" aria-label={`Confirmar ${said}`} title="Confirmar" onClick={() => confirmField(t.field)}>
                   ✓
                 </button>
               )}
@@ -330,10 +339,7 @@ export function SearchBrief({
             busy={busy}
             onApply={(patch, search) => {
               const miss = onApply(patch, search);
-              if (!miss.length) {
-                const a = byField.get(editing);
-                if (a) onConfirmAssumption(a.id);
-              }
+              if (!miss.length) confirmField(editing);
               return miss;
             }}
             onClose={() => setEditing(null)}
