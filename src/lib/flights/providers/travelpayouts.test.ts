@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { travelpayoutsCalendar } from "./travelpayouts";
+import { travelpayoutsCalendar, travelpayoutsDurationSweep } from "./travelpayouts";
 import type { FlightSearchParams } from "../types";
 
 const params: FlightSearchParams = {
@@ -58,5 +58,38 @@ describe("travelpayoutsCalendar", () => {
     expect(result.days.every((d) => d.empty)).toBe(true);
     expect(result.cheapestPrice).toBeNull();
     expect(result.currency).toBeNull();
+  });
+});
+
+describe("travelpayoutsDurationSweep", () => {
+  it("proyecta las fechas con precio a todas las duraciones pedidas", async () => {
+    stubFetch({
+      success: true,
+      currency: "usd",
+      data: {
+        "2026-10-14": { price: 655, airline: "LA", transfers: 0 },
+        "2026-10-15": { price: 590, airline: "AA", transfers: 1 },
+      },
+    });
+
+    const rows = await travelpayoutsDurationSweep(params, "2026-10-13", 5, [7, 8]);
+    expect(rows).toHaveLength(4); // 2 días con precio × 2 duraciones
+    expect(rows[0]).toMatchObject({
+      departureDate: "2026-10-14",
+      nights: 7,
+      price: 655,
+      source: "travelpayouts",
+    });
+    expect(rows[1]).toMatchObject({
+      departureDate: "2026-10-14",
+      nights: 8,
+      price: 655,
+      source: "travelpayouts",
+    });
+  });
+
+  it("devuelve array vacío si noches o días es 0", async () => {
+    const rows = await travelpayoutsDurationSweep(params, "2026-10-13", 0, [7]);
+    expect(rows).toEqual([]);
   });
 });

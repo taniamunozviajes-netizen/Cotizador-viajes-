@@ -1,6 +1,6 @@
 /**
  * Registro de proveedores de vuelos. Traduce la config (FLIGHTS_PROVIDERS) a la
- * lista de FlightProvider habilitados, en orden. Ignav siempre está presente.
+ * lista de FlightProvider habilitados, en orden.
  */
 
 import { flightsProviders, searchApiConfig } from "@/lib/config";
@@ -28,7 +28,7 @@ import { itamxCalendar, itamxDurationSweep } from "./itamxCalendar";
 import { gflightsCalendar } from "./gflightsCalendar";
 import { gflightsDurationSweep } from "./gflightsMatrix";
 import { searchApiCalendarMaxCalls, searchApiDurationSweep } from "./searchapiCalendar";
-import { travelpayoutsCalendar } from "./travelpayouts";
+import { travelpayoutsCalendar, travelpayoutsDurationSweep } from "./travelpayouts";
 
 // Cada hoja se envuelve UNA vez con el log por llamada (provider.call).
 const ALL: Record<string, FlightProvider> = {
@@ -171,6 +171,8 @@ const EXTRA_OPS: Record<string, Partial<Omit<FlightOps, "search">>> = {
     priceCalendar: (params, days) => gflightsCalendar(params, days),
   },
   travelpayouts: {
+    durationGrid: (params, axes, ctx) =>
+      travelpayoutsDurationSweep(params, axes.startDate, axes.windowDays, axes.nights, ctx?.signal),
     priceCalendar: (params, days, ctx) => travelpayoutsCalendar(params, days, ctx?.signal),
   },
 };

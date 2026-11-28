@@ -80,9 +80,9 @@ afterEach(() => {
 });
 
 describe("explorationSources (config)", () => {
-  it("default: Google Flights, ITA, Ignav neto", () => {
+  it("default: ITA Matrix, Google Flights, Travelpayouts (sin ignav)", () => {
     vi.stubEnv("EXPLORATION_SOURCES", "");
-    expect(explorationSources()).toEqual(["gflights", "itamx", "ignav-net"]);
+    expect(explorationSources()).toEqual(["itamx", "gflights", "travelpayouts"]);
   });
 
   it("respeta el orden del entorno e ignora ids desconocidos y repetidos", () => {
@@ -92,7 +92,7 @@ describe("explorationSources (config)", () => {
 
   it("una lista sin ids válidos cae al default", () => {
     vi.stubEnv("EXPLORATION_SOURCES", "skiplagged,otra");
-    expect(explorationSources()).toEqual(["gflights", "itamx", "ignav-net"]);
+    expect(explorationSources()).toEqual(["itamx", "gflights", "travelpayouts"]);
   });
 });
 

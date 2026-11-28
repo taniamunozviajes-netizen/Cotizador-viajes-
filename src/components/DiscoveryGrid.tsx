@@ -50,7 +50,7 @@ const PROVIDER_NAMES: Record<string, string> = {
 const providerName = (id: string) => PROVIDER_NAMES[id] ?? id;
 
 /** Etiqueta corta de la fuente dentro de la celda. */
-const SOURCE_TAG: Record<string, string> = { itamx: "ITA", gflights: "G" };
+const SOURCE_TAG: Record<string, string> = { itamx: "ITA", gflights: "G", travelpayouts: "TP" };
 const SPREAD_PCT = Math.round(REFERENCE_SPREAD_FLAG * 100);
 
 /**

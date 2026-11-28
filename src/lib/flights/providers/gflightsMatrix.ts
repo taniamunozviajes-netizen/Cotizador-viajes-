@@ -72,8 +72,8 @@ async function fetchRows(
       children: params.children,
       infantsInSeat: params.infantsInSeat,
       infantsOnLap: params.infantsOnLap,
-      currency: params.currency,
-      market: params.market,
+      currency: params.currency || "USD",
+      market: params.market || "US",
     },
     { timeoutMs: 45_000 },
   );

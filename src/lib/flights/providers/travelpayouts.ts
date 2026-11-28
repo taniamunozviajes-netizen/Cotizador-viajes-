@@ -21,6 +21,7 @@ import { throwIfAborted } from "../searchContext";
 import type { SearchContext } from "../types";
 import { shiftDate } from "../cheapest";
 import type { CalendarDay, FlightCalendarResult } from "../calendar";
+import type { DiscoveryPriceRow } from "../discovery";
 import type { FlightProvider, FlightResult, FlightSearchParams } from "../types";
 
 interface TpEntry {
@@ -172,6 +173,41 @@ export async function travelpayoutsCalendar(
     currency: cheapestPrice !== null ? currency : null,
     baseDate: start,
   };
+}
+
+/**
+ * Grilla de duración (salida × noches) para Travelpayouts.
+ * Proyecta el calendario de salidas a cada duración solicitada.
+ */
+export async function travelpayoutsDurationSweep(
+  params: FlightSearchParams,
+  startDate: string,
+  windowDays: number,
+  nights: number[],
+  signal?: AbortSignal,
+): Promise<DiscoveryPriceRow[]> {
+  if (nights.length === 0 || windowDays <= 0) return [];
+  const cal = await travelpayoutsCalendar(
+    { ...params, departureDate: startDate },
+    windowDays,
+    signal,
+  );
+  const rows: DiscoveryPriceRow[] = [];
+  for (const day of cal.days) {
+    if (day.price != null && day.price > 0) {
+      for (const n of nights) {
+        rows.push({
+          departureDate: day.date,
+          nights: n,
+          price: day.price,
+          currency: day.currency ?? params.currency ?? "USD",
+          stops: day.result?.outbound.stops,
+          source: "travelpayouts",
+        });
+      }
+    }
+  }
+  return rows;
 }
 
 export const travelpayoutsProvider: FlightProvider = {

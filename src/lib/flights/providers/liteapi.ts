@@ -173,8 +173,8 @@ function buildBody(params: FlightSearchParams): Record<string, unknown> {
     adults: params.adults,
     children: params.children,
     infants: params.infantsInSeat + params.infantsOnLap,
-    currency: params.currency,
-    country: params.market,
+    currency: params.currency || "USD",
+    country: params.market || "US",
     cabinClass: CABIN_MAP[params.cabinClass] ?? "ECONOMY",
     sort: { sortBy: "price", sortOrder: "asc" },
   };
@@ -186,13 +186,13 @@ export const liteApiFlightsProvider: FlightProvider = {
   bookable: true,
   // Capacidades EFECTIVAS (honestas, Fase F0/P8): calendario (loop) y fan-out
   // reservable funcionan. La matriz nativa requiere "matrix enablement" (add-on):
-  // hoy devuelve 403 → nativeMatrix EFECTIVO = false. No implementa getBookingLinks
-  // (los links de reserva se resuelven por otra vía) → bookingLinks = false.
+  // hoy devuelve 403 → nativeMatrix EFECTIVO = false. verifyPrice = true (busca live).
   capabilities: {
     priceCalendar: true,
     nativeMatrix: false,
     reservableSearch: true,
     bookingLinks: false,
+    verifyPrice: true,
     posGranularity: "country",
     separatesCurrencyFromMarket: true,
     preferenceOrder: 2,

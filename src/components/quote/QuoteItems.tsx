@@ -34,7 +34,7 @@ interface Props {
  * Ítems de la opción en el orden del viaje (vuelo, hoteles por fecha, traslados…).
  * Venta a la derecha; el por persona solo si el precio cubre a más de uno.
  */
-const REF_SOURCE: Record<string, string> = { itamx: "ITA Matrix", gflights: "Google Flights", searchapi: "Google Flights" };
+const REF_SOURCE: Record<string, string> = { itamx: "ITA Matrix", gflights: "Google Flights", searchapi: "Google Flights", travelpayouts: "Travelpayouts" };
 
 export default function QuoteItems({ option, onRemove, flagged, repricing = [], highlightId }: Props) {
   return (

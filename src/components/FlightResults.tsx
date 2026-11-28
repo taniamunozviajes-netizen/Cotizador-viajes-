@@ -14,15 +14,22 @@ import {
   type TimeSlot,
 } from "@/lib/flights/filter";
 import {
+  aircraftTypes,
   connectionAirports,
   dateOnly,
   dayOffset,
+  flightDateLabel,
+  flightFullDateLabel,
+  flightNumbers,
   formatDuration,
   layoverMinutes,
   legEndpoints,
+  nightsCount,
   stopsLabel,
   timeHM,
 } from "@/lib/flights/format";
+import AirlineLogo from "./AirlineLogo";
+import { airlineName } from "@/lib/flights/airline";
 import OfferInsights, { type OfferInsightsProps } from "./OfferInsights";
 import type { AsyncState } from "@/lib/ui/offerInsights";
 import type { CompareMarketsResult } from "@/lib/flights/compareMarkets";
@@ -68,33 +75,34 @@ function fetchedTime(f: FlightResult): string {
     : d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 }
 
-/** Iniciales de la aerolínea para el avatar. */
-function carrierCode(name: string): string {
-  return name
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-}
 
 /** Detalle segmento por segmento de un tramo (timeline vertical). */
 export function LegDetail({ leg, title }: { leg: FlightLeg; title: string }) {
+  const depIso = leg.segments[0]?.departsAt ?? "";
+  const fullDate = flightFullDateLabel(depIso);
+  const totalCrafts = aircraftTypes(leg);
   return (
-    <div>
+    <div className="fr-leg-detail">
       <div className="leg-title">
-        {title} · {formatDuration(leg.durationMinutes)} · {stopsLabel(leg.stops)}
+        <strong>{title}</strong>
+        {fullDate && <> · <span className="leg-full-date">{fullDate}</span></>}
+        {" · "}{formatDuration(leg.durationMinutes)} · {stopsLabel(leg.stops)}
+        {totalCrafts && <span className="leg-crafts"> · {totalCrafts}</span>}
       </div>
       {leg.segments.map((s, i) => {
         const nextSeg = leg.segments[i + 1];
         const lay = nextSeg ? layoverMinutes(s, nextSeg) : null;
         const arrPlus = dayOffset(dateOnly(s.departsAt), s.arrivesAt);
         const segKey = `${s.carrier}-${s.flightNumber ?? ""}-${s.from}-${s.to}-${s.departsAt}-${i}`;
+        const segDate = flightDateLabel(s.departsAt);
         return (
           <div key={segKey}>
             <div className="seg">
               <div className="times">
-                <div>{timeHM(s.departsAt)}</div>
+                <div>
+                  {timeHM(s.departsAt)}
+                  {segDate && <span className="seg-date-sub">{segDate}</span>}
+                </div>
                 <div className="seg-arrive">
                   {timeHM(s.arrivesAt)}
                   {arrPlus > 0 ? <sup> +{arrPlus}</sup> : null}
@@ -107,25 +115,24 @@ export function LegDetail({ leg, title }: { leg: FlightLeg; title: string }) {
               </div>
               <div className="info">
                 <div className="p">
-                  {s.from} · {s.carrier}
-                  {s.flightNumber ? ` ${s.flightNumber}` : ""}
+                  <span className="seg-route">{s.from} → {s.to}</span>
+                  {" · "}
+                  <span className="seg-airline">{airlineName(s.carrier)}</span>
+                  {s.flightNumber ? <span className="seg-fn"> ({s.carrier} {s.flightNumber})</span> : ""}
                 </div>
                 <div className="m">
                   {formatDuration(s.durationMinutes)}
                   {s.aircraft ? ` · ${s.aircraft}` : ""}
                   {s.operatingCarrier && s.operatingCarrier !== s.carrier
-                    ? ` · op. ${s.operatingCarrier}`
+                    ? ` · op. ${airlineName(s.operatingCarrier)}`
                     : ""}
-                </div>
-                <div className="u-mt5 p">
-                  {s.to}
                 </div>
               </div>
             </div>
             {lay != null && (
               <div className="layover">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8" /><path d="M12 8v4.5l3 1.8" /></svg>
-                <span>Escala en {s.to} · {formatDuration(lay)}</span>
+                <span>Escala en {s.to} · espera de {formatDuration(lay)}</span>
               </div>
             )}
           </div>
@@ -418,7 +425,7 @@ export default function FlightResults({
                       className={`chip ${filters.airlines.includes(a) ? "on" : ""}`}
                       onClick={() => toggleAirline(a)}
                     >
-                      {a}
+                      {airlineName(a)}
                     </button>
                   ))}
                 </div>
@@ -505,29 +512,78 @@ export default function FlightResults({
           const dep = out.segments[0]?.departsAt ?? "";
           const arr = out.segments[out.segments.length - 1]?.arrivesAt ?? "";
           const conns = connectionAirports(out);
-          const metaParts = [
-            `${from} → ${to}`,
-            out.stops === 0
-              ? "Directo"
-              : `${stopsLabel(out.stops)}${conns.length ? ` (${conns.join(", ")})` : ""}`,
-            formatDuration(out.durationMinutes),
-          ];
-          if (f.inbound) metaParts.push("ida y vuelta");
+          const outDate = flightDateLabel(dep);
+          const outFlightNo = flightNumbers(out);
+          const arrPlus = dayOffset(dateOnly(dep), arr);
+
+          const inLeg = f.inbound;
+          const inEndpoints = inLeg ? legEndpoints(inLeg) : null;
+          const inDep = inLeg?.segments[0]?.departsAt ?? "";
+          const inArr = inLeg?.segments[inLeg.segments.length - 1]?.arrivesAt ?? "";
+          const inDate = inLeg ? flightDateLabel(inDep) : "";
+          const inConns = inLeg ? connectionAirports(inLeg) : [];
+          const inFlightNo = inLeg ? flightNumbers(inLeg) : "";
+          const inArrPlus = inLeg ? dayOffset(dateOnly(inDep), inArr) : 0;
+          const nights = inLeg ? nightsCount(dep, inDep) : null;
+
+          const carrierDisplay = airlineName(out.carrier);
+          const retCarrierDisplay = inLeg && inLeg.carrier !== out.carrier ? airlineName(inLeg.carrier) : null;
+
           return (
             <div key={f.id} className={`row ${isSel ? "selected" : ""}`} style={{ animationDelay: `${idx * 45}ms` }}>
               <div className="row-main flight-main" onClick={() => expand(f)}>
-                <div className="avatar">{carrierCode(out.carrier)}</div>
+                <AirlineLogo carrier={out.carrier} size={42} className="fr-airline-logo" />
                 <div className="u-minw0">
-                  <div className="row-title">
-                    <span className="tnum">
-                      {timeHM(dep)} → {timeHM(arr)}
-                    </span>
-                    {f.inbound && (
-                      <span className="tnum flight-return">
-                        vuelta {timeHM(f.inbound.segments[0]?.departsAt ?? "")} →{" "}
-                        {timeHM(f.inbound.segments[f.inbound.segments.length - 1]?.arrivesAt ?? "")}
+                  <div className="fr-legs">
+                    <div className="fr-leg-line">
+                      {outDate && <span className="fr-date-badge" title="Fecha de salida">{outDate}</span>}
+                      <span className="tnum">
+                        {timeHM(dep)} → {timeHM(arr)}
+                        {arrPlus > 0 ? <sup className="fr-day-plus">+{arrPlus}</sup> : null}
+                      </span>
+                      <span className="fr-endpoints">{from} → {to}</span>
+                      <span className="fr-stops">
+                        {out.stops === 0 ? "Directo" : `${stopsLabel(out.stops)}${conns.length ? ` (${conns.join(", ")})` : ""}`}
+                        {" · "}{formatDuration(out.durationMinutes)}
+                      </span>
+                      {outFlightNo && <span className="fr-flight-no" title="Número de vuelo">{outFlightNo}</span>}
+                    </div>
+
+                    {inLeg && (
+                      <div className="fr-leg-line is-ret">
+                        {inDate && <span className="fr-date-badge is-ret" title="Fecha de regreso">{inDate}</span>}
+                        <span className="tnum">
+                          {timeHM(inDep)} → {timeHM(inArr)}
+                          {inArrPlus > 0 ? <sup className="fr-day-plus">+{inArrPlus}</sup> : null}
+                        </span>
+                        <span className="fr-endpoints">{inEndpoints?.from} → {inEndpoints?.to}</span>
+                        <span className="fr-stops">
+                          {inLeg.stops === 0 ? "Directo" : `${stopsLabel(inLeg.stops)}${inConns.length ? ` (${inConns.join(", ")})` : ""}`}
+                          {" · "}{formatDuration(inLeg.durationMinutes)}
+                        </span>
+                        {inFlightNo && <span className="fr-flight-no" title="Número de vuelo">{inFlightNo}</span>}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="fr-meta-line">
+                    <span className="fr-carrier-tag">{carrierDisplay}{retCarrierDisplay ? ` / ${retCarrierDisplay}` : ""}</span>
+                    {nights !== null && <span className="fr-pill">{nights} noche{nights === 1 ? "" : "s"}</span>}
+                    {f.cabinClass && (
+                      <span className="fr-pill">
+                        {f.cabinClass === "economy" ? "Económica" : f.cabinClass === "premium_economy" ? "Prem. Economy" : f.cabinClass === "business" ? "Business" : f.cabinClass}
                       </span>
                     )}
+                    {f.bags?.checked ? (
+                      <span className="fr-pill is-bag" title="Equipaje en bodega incluido">🧳 {f.bags.checked} valija{f.bags.checked > 1 ? "s" : ""}</span>
+                    ) : f.bags?.carryOn ? (
+                      <span className="fr-pill" title="Solo equipaje de mano">🎒 Carry-on</span>
+                    ) : null}
+                    <span className="fr-provider-tag">
+                      {providerLabel(f.provider)}
+                      {fetchedTime(f) ? ` · ${fetchedTime(f)}` : ""}
+                    </span>
+
                     {f.id === cheapestId && <span className="badge cheapest">más barato</span>}
                     {recommended?.get(f.id) && (
                       <span className="badge is-copilot" title="Lo recomendó el copiloto">
@@ -553,16 +609,9 @@ export default function FlightResults({
                       </span>
                     )}
                   </div>
-                  <div className="row-meta">
-                    {out.carrier} · {metaParts.join(" · ")}
-                    {f.bags?.checked ? " · bodega incluida" : f.bags?.carryOn ? " · solo equipaje de mano" : ""}
-                    <span data-seller>
-                      {" "}· {providerLabel(f.provider)}
-                      {fetchedTime(f) ? ` · consultado ${fetchedTime(f)}` : ""}
-                    </span>
-                  </div>
+
                   {f.requiresSelfTransfer && (
-                    <div className="warn">⚠ Requiere autoconexión (la gestionás vos)</div>
+                    <div className="warn u-mt3">⚠ Requiere autoconexión (la gestionás vos)</div>
                   )}
                 </div>
                 <div className="row-price">

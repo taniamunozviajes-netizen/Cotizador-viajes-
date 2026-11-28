@@ -34,9 +34,10 @@ describe("registry", () => {
     expect(flightProviderById("non-existent")).toBeUndefined();
   });
 
-  it("enabledFlightProviders incluye al menos ignav", () => {
+  it("enabledFlightProviders incluye al menos un proveedor habilitado", () => {
     const enabled = enabledFlightProviders();
-    expect(enabled.some((p) => p.id === "ignav")).toBe(true);
+    expect(enabled.length).toBeGreaterThan(0);
+    expect(enabled.some((p) => p.id === "itamx")).toBe(true);
   });
 
   it("providersWith filtra y ordena por preferenceOrder", () => {

@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { LegDetail, money, providerLabel } from "@/components/FlightResults";
+import AirlineLogo from "@/components/AirlineLogo";
+import { airlineName } from "@/lib/flights/airline";
 import { formatDuration } from "@/lib/flights/format";
 import type { FlightResult } from "@/lib/flights/types";
 import type { OptionRow, Ranking } from "@/lib/copilot/presentation";
@@ -121,7 +123,8 @@ export function OptionCard({
         {layoverText(row)}
       </div>
       <div className="cp-card-meta">
-        {row.route.replace("-", " → ")} · {row.carriers.join("/") || "?"}
+        {row.carriers[0] && <AirlineLogo carrier={row.carriers[0]} size={18} className="u-inline-logo" />}
+        {row.route.replace("-", " → ")} · {row.carriers.map((c) => airlineName(c)).join(" / ") || "?"}
         {row.checkedBags ? ` · ${row.checkedBags} valija` : ""}
       </div>
       {row.twin && row.twin.priceUsd !== null && (

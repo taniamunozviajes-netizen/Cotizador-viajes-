@@ -11,7 +11,7 @@
  */
 
 export type Preset = "balanced" | "research" | "converse" | "build";
-export type PaneState = "rail" | "compact" | "normal" | "wide" | "editor" | "overlay";
+export type PaneState = "rail" | "compact" | "normal" | "wide" | "editor" | "overlay" | "floating";
 export type WorkspaceMode = "normal" | "preview" | "full";
 export type Pane = "copilot" | "quote";
 
@@ -51,7 +51,7 @@ export const RAIL_COPILOT = 56;
 export const RAIL_QUOTE = 64;
 export const GAP = 8;
 export const MIN_WORKSPACE = 600;
-export const MAX_COPILOT = 480;
+export const MAX_COPILOT = 640;
 const OVERLAY_WIDTH = 360;
 
 /** Anchos por estado. `tight` = viewports medianos (1280–1439). */
@@ -59,6 +59,7 @@ function widthFor(pane: Pane, state: PaneState, tight: boolean): number {
   switch (state) {
     case "rail":
     case "overlay":
+    case "floating":
       return pane === "copilot" ? RAIL_COPILOT : RAIL_QUOTE;
     case "compact":
       return 280;
@@ -132,7 +133,7 @@ export function layoutFor(s: LayoutState, viewportWidth: number): Layout {
     copilot: {
       state: copilot,
       width: copilotWidth,
-      overlayWidth: copilot === "overlay" ? OVERLAY_WIDTH : undefined,
+      overlayWidth: copilot === "overlay" ? OVERLAY_WIDTH : copilot === "floating" ? Math.min(480, viewportWidth - 32) : undefined,
     },
     quote: { state: quote, width: widthFor("quote", quote, tight) },
     workspaceMode: mode,
@@ -150,7 +151,7 @@ export type LayoutAction =
 
 /** Estados a los que puede "caer" un arrastre, en orden de ancho. */
 const SNAP: Record<Pane, PaneState[]> = {
-  copilot: ["rail", "normal", "wide"],
+  copilot: ["rail", "normal", "wide", "editor"],
   quote: ["rail", "compact", "normal", "editor"],
 };
 
@@ -221,7 +222,7 @@ export function layoutReducer(s: LayoutState, a: LayoutAction): LayoutState {
 }
 
 const PRESET_IDS = new Set<Preset>(["balanced", "research", "converse", "build"]);
-const PANE_STATES = new Set<PaneState>(["rail", "compact", "normal", "wide", "editor", "overlay"]);
+const PANE_STATES = new Set<PaneState>(["rail", "compact", "normal", "wide", "editor", "overlay", "floating"]);
 
 /** Lee un estado persistido sin confiar en él. */
 export function parseLayout(raw: unknown): LayoutState {

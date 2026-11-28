@@ -17,7 +17,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { agencyConfig } from "@/lib/config";
+import { agencyConfig, explorationSources } from "@/lib/config";
 import { buildEnvelope } from "@/lib/flights/envelope";
 import { tryDateSource } from "@/lib/flights/dateSearchOrchestrator";
 import { cached } from "@/lib/cache";
@@ -63,6 +63,7 @@ const baseBodySchema = flightSearchSchema
     // Copiloto: cuántas celdas verificar en Ignav (pago) y sin fan-out pago de respaldo.
     verifyTopK: z.number().int().min(0).max(8).optional(),
     referenceOnly: z.boolean().optional(),
+    sources: z.array(z.string()).optional(),
   })
   .refine(
     (d) =>
@@ -119,7 +120,11 @@ async function monthDiscovery(
         windowDays: data.windowDays as number,
         nightsMin: data.nightsMin as number,
         nightsMax: data.nightsMax as number,
-        ...(data.referenceOnly ? { referenceOnly: true, sources: ["gflights", "itamx"] } : {}),
+        ...(data.referenceOnly
+          ? { referenceOnly: true, sources: data.sources ?? explorationSources().filter((s) => s !== "ignav-net") }
+          : data.sources
+            ? { sources: data.sources }
+            : {}),
       },
       providers,
       agency,
@@ -159,7 +164,11 @@ function streamMonthDiscovery(
           windowDays: data.windowDays as number,
           nightsMin: data.nightsMin as number,
           nightsMax: data.nightsMax as number,
-          ...(data.referenceOnly ? { referenceOnly: true, sources: ["gflights", "itamx"] } : {}),
+          ...(data.referenceOnly
+          ? { referenceOnly: true, sources: data.sources ?? explorationSources().filter((s) => s !== "ignav-net") }
+          : data.sources
+            ? { sources: data.sources }
+            : {}),
         },
         providers,
         agency,

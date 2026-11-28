@@ -65,6 +65,8 @@ function sourceNote(source?: string): string {
       return "Precios de referencia de Google Flights; se confirman al elegir el día.";
     case "liteapi":
       return "Precios reservables de LiteAPI; se confirman al elegir el día.";
+    case "travelpayouts":
+      return "Precios de referencia de Travelpayouts / Aviasales; se confirman al elegir el día.";
     case "itamx":
       return "Precios de referencia de ITA Matrix; se confirman al elegir el día.";
     case "ignav":
@@ -183,7 +185,7 @@ export default function FlightCalendar({ calendar, selectedDate, onPick, exclude
                 title={`${dnum} ${MONTHS[block.month - 1]} · ${money(price, day!.currency ?? currency ?? "USD")}${
                   day!.references
                     ? ` · ${Object.entries(day!.references)
-                        .map(([src, usd]) => `${src === "itamx" ? "ITA Matrix" : src === "gflights" ? "Google Flights" : src} ${money(usd, "USD")}`)
+                        .map(([src, usd]) => `${src === "itamx" ? "ITA Matrix" : src === "gflights" ? "Google Flights" : src === "travelpayouts" ? "Travelpayouts" : src} ${money(usd, "USD")}`)
                         .join(" · ")} (referencia)`
                     : ""
                 }`}

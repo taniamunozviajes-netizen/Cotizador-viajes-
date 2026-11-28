@@ -983,6 +983,154 @@ code {
   color: var(--text-2);
 }
 
+/* Logos y avatares de aerolíneas */
+.airline-logo-box {
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 3px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.airline-logo-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.airline-avatar {
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-family: var(--font-mono), "IBM Plex Mono", monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* Tramos y fechas en el listado de vuelos */
+.fr-legs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fr-leg-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  flex-wrap: wrap;
+  line-height: 1.35;
+}
+.fr-date-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 6.5px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  background: var(--accent-soft, rgba(200, 140, 50, 0.12));
+  color: var(--accent, #b45309);
+  border: 1px solid var(--accent-border, rgba(200, 140, 50, 0.25));
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+}
+.fr-date-badge.is-ret {
+  background: var(--surface-2);
+  color: var(--text-2);
+  border-color: var(--border);
+}
+.fr-endpoints {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.fr-stops {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.fr-flight-no {
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+  background: var(--surface-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+.fr-day-plus {
+  color: var(--warn, #d97706);
+  font-weight: 700;
+  margin-left: 2px;
+}
+.fr-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.fr-carrier-tag {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.fr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+.fr-pill.is-bag {
+  background: rgba(34, 197, 94, 0.1);
+  color: #15803d;
+  border-color: rgba(34, 197, 94, 0.25);
+}
+.fr-provider-tag {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.leg-full-date {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.leg-crafts {
+  color: var(--text-3);
+  font-weight: normal;
+}
+.seg-date-sub {
+  display: block;
+  font-size: 10px;
+  color: var(--text-3);
+  font-weight: normal;
+}
+.seg-route {
+  font-weight: 600;
+}
+.seg-airline {
+  color: var(--text-1);
+}
+.seg-fn {
+  font-family: var(--font-mono), monospace;
+  color: var(--text-3);
+}
+
 .row-title {
   display: flex;
   align-items: center;

@@ -10,6 +10,7 @@ const CATALOG: { id: string; label: string; note: string; alwaysOn?: boolean }[]
   { id: "gflights", label: "Google Flights", note: "Referencia · gratis, rápido · links de reserva (round-trip)" },
   { id: "itamx", label: "ITA Matrix", note: "Referencia · profundo (POS) pero lento" },
   { id: "apify-gflights", label: "Google Flights (Apify)", note: "Referencia · scraper pago · fallback" },
+  { id: "travelpayouts", label: "Travelpayouts", note: "Referencia · calendario Aviasales (gratis, cache 7d)" },
 ];
 
 const HEALTH_LABEL: Record<string, string> = {
@@ -56,6 +57,7 @@ interface Effective {
 const EXPLORATION: Array<{ id: string; label: string; note: string; provider: string }> = [
   { id: "gflights", label: "Google Flights", note: "Rápido (un mes en ~20 s), gratis. Se bloquea un par de minutos si se le pega en ráfaga.", provider: "gflights" },
   { id: "itamx", label: "ITA Matrix", note: "Coincide con la web de ITA. Gratis, más lento (~50 s el mes).", provider: "itamx" },
+  { id: "travelpayouts", label: "Travelpayouts", note: "Calendario de precios Aviasales (gratis, cache). Rápido para ver la forma del mes.", provider: "travelpayouts" },
   { id: "ignav-net", label: "Ignav neto", note: "Una búsqueda PAGA por celda. Muestra el neto (sin margen) y el vendible de cada fecha.", provider: "ignav" },
 ];
 

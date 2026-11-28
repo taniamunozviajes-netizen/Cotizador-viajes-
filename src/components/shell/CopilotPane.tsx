@@ -5,9 +5,9 @@ import { AnimatePresence, motion } from "motion/react";
 import GridInsight from "@/components/GridInsight";
 import TripBrief from "@/components/TripBrief";
 import Orb from "@/components/motion/Orb";
-import { IconChevronLeft, IconChevronRight, IconSpark, IconStop } from "@/components/icons";
+import { IconChevronLeft, IconChevronRight, IconExpand, IconExternal, IconMinus, IconSpark, IconStop } from "@/components/icons";
 import type { SearchController } from "@/app/useSearchController";
-import type { PaneLayout } from "@/lib/ui/layout";
+import type { PaneLayout, PaneState } from "@/lib/ui/layout";
 import type { ThreadEntry } from "@/lib/copilot/thread";
 import { AUTONOMY_LEVELS, offerQuestions, offerTag, parseAutonomy } from "@/lib/copilot/autonomy";
 import { BUDGET_OPTIONS, budgetLabel } from "@/lib/copilot/agent/client";
@@ -15,7 +15,7 @@ import { spring } from "@/lib/ui/motion";
 import { intentTokens } from "./TopBar";
 import { payingPax } from "@/lib/copilot/pricing";
 import OptionCards, { OptionCard } from "@/components/copilot/OptionCards";
-import { AskCard, DraftTable, PlanCard, SearchBrief, TipCard, WhyDetails, cents } from "@/components/copilot/AgentEntries";
+import { AskCard, DraftTable, PlanCard, TipCard, WhyDetails, cents } from "@/components/copilot/AgentEntries";
 import { REVERIFY_USD, staleDraftOptions } from "@/lib/copilot/draft";
 import { optionRowOf } from "@/lib/copilot/presentation";
 import { DidSummary } from "@/components/copilot/AgentActivity";
@@ -26,6 +26,7 @@ interface Props {
   onToggle: () => void;
   /** Rótulo del atajo de abrir/cerrar, según plataforma. */
   toggleKeys: string;
+  onSetState?: (state: PaneState) => void;
 }
 
 /** Toma el primer código IATA de un campo separado por comas. */
@@ -170,7 +171,7 @@ function applyLabel(e: Extract<ThreadEntry, { type: "proposal" }>, c: SearchCont
  * Estados: `rail` (56px: ícono + estado del agente), abierto (`normal`/`wide`) y
  * `overlay` (pantallas < 1280: flota sobre el workspace en vez de empujarlo).
  */
-export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
+export default function CopilotPane({ c, pane, onToggle, toggleKeys, onSetState }: Props) {
   const open = pane.state !== "rail";
   const [text, setText] = useState("");
   const entries = c.thread.entries;
@@ -206,7 +207,13 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
       className="ws-pane ws-copilot"
       data-state={pane.state}
       aria-label="Copiloto"
-      style={pane.state === "overlay" ? ({ "--overlay-w": `${pane.overlayWidth}px` } as React.CSSProperties) : undefined}
+      style={
+        pane.state === "floating"
+          ? ({ "--floating-w": `${pane.overlayWidth || 480}px` } as React.CSSProperties)
+          : pane.state === "overlay"
+            ? ({ "--overlay-w": `${pane.overlayWidth}px` } as React.CSSProperties)
+            : undefined
+      }
     >
       {!open && (
         <button
@@ -229,7 +236,7 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
           <div className="ws-pane-head">
             <span className="ws-pane-title">
               <IconSpark size={16} />
-              Copiloto
+              Copiloto {pane.state === "floating" ? "(Flotante)" : ""}
             </span>
             <span className="ws-grow" />
             {c.agentEnabled ? (
@@ -267,6 +274,28 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
                 Detener
               </button>
             )}
+            {onSetState && (
+              <>
+                <button
+                  type="button"
+                  className="ws-icon-btn sm"
+                  onClick={() => onSetState(pane.state === "editor" ? "normal" : "editor")}
+                  aria-label={pane.state === "editor" ? "Restaurar ancho" : "Expandir ancho"}
+                  title={pane.state === "editor" ? "Restaurar ancho normal" : "Expandir espacio en pantalla (560px)"}
+                >
+                  {pane.state === "editor" ? <IconMinus size={15} /> : <IconExpand size={15} />}
+                </button>
+                <button
+                  type="button"
+                  className="ws-icon-btn sm"
+                  onClick={() => onSetState(pane.state === "floating" ? "normal" : "floating")}
+                  aria-label={pane.state === "floating" ? "Acoplar al lateral" : "Abrir ventana flotante"}
+                  title={pane.state === "floating" ? "Acoplar copiloto al lateral" : "Abrir como ventana flotante (libera 100% de la pantalla)"}
+                >
+                  <IconExternal size={14} />
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="ws-icon-btn sm"
@@ -279,20 +308,6 @@ export default function CopilotPane({ c, pane, onToggle, toggleKeys }: Props) {
           </div>
 
           <div className="ws-pane-body cp-body" ref={bodyRef}>
-            {hasIntent && c.agentEnabled && (
-              <SearchBrief
-                tokens={intentTokens(c.session)}
-                intent={c.session.intent}
-                pax={c.session.pax}
-                assumptions={c.copilotState.intent.assumptions}
-                requirements={c.copilotState.intent.requirements}
-                busy={c.busy || c.copilotBusy}
-                onApply={c.editBriefField}
-                onConfirmAssumption={c.confirmAssumption}
-                onRemoveAssumption={c.removeAssumption}
-                onRemoveRequirement={c.removeRequirement}
-              />
-            )}
             {hasIntent ? (
               <details className="cp-brief" open={briefOpen} onToggle={(e) => setBriefOpen(e.currentTarget.open)}>
                 <summary>

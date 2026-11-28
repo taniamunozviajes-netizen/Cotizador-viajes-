@@ -878,6 +878,7 @@ export function useSearchController() {
           ...(v.useGflights ? ["gflights"] : []),
           ...(v.useItamx ? ["itamx"] : []),
           ...(v.useApify ? ["apify-gflights"] : []),
+          ...(v.useTravelpayouts ? ["travelpayouts"] : []),
           // Una fuente tildada en el formulario pero apagada en /configuracion no se pide.
         ].filter((id) => enabledProvidersRef.current?.has(id) ?? true);
         if (refProviders.length) {

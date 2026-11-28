@@ -47,6 +47,8 @@ function sourceLabel(source?: string): string | null {
       return "LiteAPI · reservable";
     case "gflights":
       return "Google Flights · referencia";
+    case "travelpayouts":
+      return "Travelpayouts · referencia";
     case "ignav":
       return "Ignav · reservable real";
     default:

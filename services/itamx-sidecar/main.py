@@ -362,12 +362,13 @@ def _build_calendar_body(
         "cabin": cabin,
         "sorts": "default",
         "sliceIndex": 0,
-        "maxLegsRelativeToMin": 1 if req.maxStops is None else req.maxStops,
         "changeOfAirport": True,
         "checkAvailability": True,
         "firstDayOfWeek": "SUNDAY",
         "internalUser": False,
     }
+    if req.maxStops is not None:
+        inputs["maxLegsRelativeToMin"] = req.maxStops
     if req.currency:
         inputs["currency"] = req.currency
     if req.salesCity:

@@ -128,8 +128,8 @@ function buildBody(params: FlightSearchParams): Record<string, unknown> {
     infantsOnLap: params.infantsOnLap,
     cabinClass: params.cabinClass,
     maxStops: params.maxStops ?? undefined,
-    market: params.market,
-    currency: params.currency,
+    market: params.market || "US",
+    currency: params.currency || "USD",
   };
 }
 

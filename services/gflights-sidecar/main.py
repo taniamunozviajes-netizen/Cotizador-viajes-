@@ -71,7 +71,7 @@ class SearchRequest(BaseModel):
     infantsOnLap: int = 0
     cabinClass: str = "economy"
     maxStops: int | None = None
-    market: str | None = None  # no usado por fli (compat)
+    market: str = "US"  # Punto de venta por defecto: US
     currency: str = "USD"
 
 
@@ -86,7 +86,7 @@ class PriceGraphRequest(BaseModel):
     infantsInSeat: int = 0
     infantsOnLap: int = 0
     currency: str = "USD"
-    market: str | None = None
+    market: str = "US"
     # Largo del viaje en días (round-trip). None/0 = one-way (solo fecha de ida).
     stayDays: int | None = None
 
@@ -263,8 +263,8 @@ def _run_search(req: SearchRequest) -> tuple[SearchFlights, FlightSearchFilters,
         flights = client.search(
             filters,
             top_n=ROUND_TRIP_TOP_N,
-            currency=req.currency,
-            country=(req.market or None),
+            currency=(req.currency or "USD"),
+            country=(req.market or "US"),
             language="en",
         )
         if flights is not None:
@@ -280,7 +280,7 @@ def _search_dates(filters: DateSearchFilters, currency: str, market: str | None)
     como bloqueo en vez de devolver un calendario vacío."""
     for attempt in range(len(NO_PAYLOAD_RETRY_DELAYS) + 1):
         results = SearchDates().search(
-            filters, currency=currency, country=(market or None), language="en"
+            filters, currency=(currency or "USD"), country=(market or "US"), language="en"
         )
         if results is not None:
             return results
@@ -366,7 +366,7 @@ def booking_links(req: BookingLinksRequest) -> dict[str, Any]:
 
     try:
         opts = client.get_booking_options(
-            match, filters, currency=req.currency, country=(req.market or None), language="en"
+            match, filters, currency=(req.currency or "USD"), country=(req.market or "US"), language="en"
         )
     except Exception as exc:  # noqa: BLE001
         return {"options": [], "error": str(exc)[:300]}
@@ -451,7 +451,7 @@ class MatrixRequest(BaseModel):
     infantsInSeat: int = 0
     infantsOnLap: int = 0
     currency: str = "USD"
-    market: str | None = None
+    market: str = "US"
 
 
 def _parse_date(s: str) -> dt.date:

@@ -283,7 +283,7 @@ export default function Cotizador({ quoteId }: Props) {
         <MobileShell c={c} searchRequest={searchRequest} />
       ) : (
       <motion.div className="ws-body" data-dragging={drag ? drag.pane : undefined} style={{ gridTemplateColumns: columns }}>
-        {device === "desktop" && layout.copilot.state !== "overlay" && resizer("copilot")}
+        {device === "desktop" && layout.copilot.state !== "overlay" && layout.copilot.state !== "floating" && resizer("copilot")}
         {device === "desktop" && resizer("quote")}
         {device === "desktop" ? (
           <CopilotPane
@@ -291,6 +291,7 @@ export default function Cotizador({ quoteId }: Props) {
             pane={layout.copilot}
             onToggle={() => dispatchLayout({ type: "TOGGLE_PANE", pane: "copilot", current: layout.copilot.state })}
             toggleKeys={shortcutKeys("copilot.toggle", mac)}
+            onSetState={(st) => dispatchLayout({ type: "SET_PANE", pane: "copilot", state: st })}
           />
         ) : (
           <div className="ws-copilot-slot" aria-hidden="true" />

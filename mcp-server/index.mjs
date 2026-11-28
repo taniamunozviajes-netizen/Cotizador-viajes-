@@ -47,17 +47,25 @@ function compactFlight(r) {
   const stops = (r.outbound?.stops ?? 0) + (r.inbound?.stops ?? 0);
   const durationMinutes =
     (r.outbound?.durationMinutes ?? 0) + (r.inbound?.durationMinutes ?? 0) || null;
+  const priceUsd =
+    typeof r.priceUsd === "number"
+      ? r.priceUsd
+      : (r.currency === "USD" || !r.currency) && typeof r.price === "number"
+        ? r.price
+        : null;
   return {
     id: r.id,
-    priceUsd: r.priceUsd ?? null,
+    priceUsd,
     price: r.price,
-    currency: r.currency,
+    currency: r.currency || "USD",
     provider: r.provider,
-    bookable: r.bookable,
-    confidence: r.confidence ?? null,
+    bookable: !!r.bookable,
+    confidence: r.confidence ?? (r.bookable ? "confirmed" : "estimated"),
     stops,
     durationMinutes,
     requiresSelfTransfer: !!r.requiresSelfTransfer,
+    outbound: r.outbound ?? null,
+    inbound: r.inbound ?? null,
   };
 }
 
@@ -218,13 +226,14 @@ server.registerTool(
         .array(
           z.object({
             id: z.string(),
-            priceUsd: z.number(),
-            durationMinutes: z.number().nullable(),
-            stops: z.number().int().min(0),
+            priceUsd: z.number().optional().nullable(),
+            price: z.number().optional(),
+            durationMinutes: z.number().nullable().optional(),
+            stops: z.number().int().min(0).optional(),
             overnight: z.boolean().optional(),
             selfTransfer: z.boolean().optional(),
             confidence: z.enum(["estimated", "confirmed"]).optional(),
-          }),
+          }).passthrough(),
         )
         .describe("Candidatos a rankear (usá los de search_flights: id, priceUsd, stops, durationMinutes)"),
       weights: z
@@ -256,6 +265,9 @@ server.registerTool(
           overnight: false,
           selfTransfer: false,
           ...c,
+          priceUsd: c.priceUsd ?? c.price ?? 0,
+          stops: c.stops ?? 0,
+          durationMinutes: c.durationMinutes ?? null,
         })),
         weights: a.weights,
         constraints: a.constraints,
@@ -396,8 +408,8 @@ server.registerTool(
           id: z.string(),
           provider: z.string(),
           price: z.number(),
-          currency: z.string(),
-          outbound: z.any(),
+          currency: z.string().optional().default("USD"),
+          outbound: z.any().optional().nullable(),
           inbound: z.any().optional().nullable(),
         })
         .passthrough()
@@ -441,8 +453,8 @@ server.registerTool(
           id: z.string(),
           provider: z.string(),
           price: z.number(),
-          currency: z.string(),
-          outbound: z.any(),
+          currency: z.string().optional().default("USD"),
+          outbound: z.any().optional().nullable(),
           inbound: z.any().optional().nullable(),
         })
         .passthrough()
@@ -497,8 +509,8 @@ server.registerTool(
           id: z.string(),
           provider: z.string(),
           price: z.number(),
-          currency: z.string(),
-          outbound: z.any(),
+          currency: z.string().optional().default("USD"),
+          outbound: z.any().optional().nullable(),
           inbound: z.any().optional().nullable(),
         })
         .passthrough()

@@ -157,7 +157,8 @@ describe("ProviderModule — selección por operación", () => {
     const mods = flightModules();
     const ops = (id: string) => mods.find((m) => m.id === id)!.ops;
     expect(mods.map((m) => m.id)).toEqual(["ignav", "itamx", "gflights", "travelpayouts", "skiplagged"]);
-    expect(providersWith(mods, "durationGrid").map((m) => m.id).sort()).toEqual(["gflights", "itamx"]);
+    expect(providersWith(mods, "durationGrid").map((m) => m.id).sort()).toEqual(["gflights", "itamx", "travelpayouts"]);
+    expect(typeof ops("travelpayouts").durationGrid).toBe("function");
     expect(typeof ops("travelpayouts").priceCalendar).toBe("function");
     expect(ops("ignav").durationGrid).toBeUndefined();
     expect(typeof ops("ignav").bookingLinks).toBe("function");

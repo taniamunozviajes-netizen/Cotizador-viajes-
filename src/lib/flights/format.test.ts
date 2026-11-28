@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  aircraftTypes,
   connectionAirports,
   dayOffset,
+  flightDateLabel,
+  flightFullDateLabel,
+  flightNumbers,
   formatDuration,
   layoverMinutes,
   legEndpoints,
+  nightsCount,
   stopsLabel,
   timeHM,
 } from "./format";
@@ -62,5 +67,45 @@ describe("stopsLabel", () => {
     expect(stopsLabel(0)).toBe("Directo");
     expect(stopsLabel(1)).toBe("1 escala");
     expect(stopsLabel(2)).toBe("2 escalas");
+  });
+});
+
+describe("flightDateLabel y flightFullDateLabel", () => {
+  it("formatea la fecha corta con día de la semana", () => {
+    expect(flightDateLabel("2026-11-14T10:30:00")).toBe("Sáb 14 Nov");
+    expect(flightDateLabel("2026-11-14")).toBe("Sáb 14 Nov");
+    expect(flightDateLabel("")).toBe("");
+  });
+
+  it("formatea la fecha completa en español", () => {
+    expect(flightFullDateLabel("2026-11-14T10:30:00")).toBe("Sábado 14 de Noviembre");
+  });
+});
+
+describe("nightsCount", () => {
+  it("calcula la cantidad de noches", () => {
+    expect(nightsCount("2026-11-14T10:30:00", "2026-11-24T20:00:00")).toBe(10);
+    expect(nightsCount("2026-11-14", "2026-11-14")).toBe(0);
+    expect(nightsCount("2026-11-14", null)).toBe(null);
+  });
+});
+
+describe("flightNumbers y aircraftTypes", () => {
+  const legWithEquipment: FlightLeg = {
+    carrier: "AR",
+    durationMinutes: 540,
+    stops: 1,
+    segments: [
+      { from: "EZE", to: "MIA", departsAt: "2026-11-14T10:00", arrivesAt: "2026-11-14T18:00", carrier: "AR", flightNumber: "1302", aircraft: "Boeing 737" },
+      { from: "MIA", to: "MCO", departsAt: "2026-11-14T20:00", arrivesAt: "2026-11-14T21:00", carrier: "AA", flightNumber: "450", aircraft: "Airbus A320" },
+    ],
+  };
+
+  it("extrae números de vuelo concatenados", () => {
+    expect(flightNumbers(legWithEquipment)).toBe("AR 1302 · AA 450");
+  });
+
+  it("extrae aeronaves sin repetir", () => {
+    expect(aircraftTypes(legWithEquipment)).toBe("Boeing 737 · Airbus A320");
   });
 });

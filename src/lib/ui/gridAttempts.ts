@@ -9,6 +9,7 @@ import type { DiscoveryGrid, GridSourceAttempt } from "@/lib/flights/discovery";
 const NAMES: Record<string, string> = {
   itamx: "ITA (consulta directa)",
   gflights: "Google Flights",
+  travelpayouts: "Travelpayouts",
   "ignav-net": "Ignav (neto)",
 };
 

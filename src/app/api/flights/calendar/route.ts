@@ -11,7 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { agencyConfig, flightsProviders } from "@/lib/config";
+import { agencyConfig } from "@/lib/config";
 import { cached } from "@/lib/cache";
 import { providerFriendlyError } from "@/lib/errors";
 import { ignavProvider } from "@/lib/flights/providers/ignav";
@@ -42,7 +42,7 @@ const bodySchema = withDateChecks(
      * se unen por día; nunca cae al loop pago de Ignav ni a LiteAPI.
      */
     referenceOnly: z.boolean().optional(),
-    sources: z.array(z.enum(["gflights", "itamx"])).min(1).max(2).optional(),
+    sources: z.array(z.enum(["gflights", "itamx", "travelpayouts"])).min(1).max(3).optional(),
   }),
   { windowDays: (d) => d.days as number | undefined },
 );
@@ -114,9 +114,11 @@ export const POST = withRequest("flights/calendar", async (req) => {
     providers.some((p) => p.id === id && p.capabilities.priceCalendar);
 
   if (parsed.data.referenceOnly) {
-    const requested = parsed.data.sources ?? ["gflights", "itamx"];
+    const requested = parsed.data.sources ?? ["gflights", "itamx", "travelpayouts"];
     const wanted = requested.filter(canCalendar);
-    const run = (id: "gflights" | "itamx") =>
+    const run = (id: "gflights" | "itamx" | "travelpayouts") =>
+      id === "travelpayouts"
+        ? cached(`tp-cal|${flightCacheKey(params)}|d${days}`, agency.cacheTtlMs * 21, () => travelpayoutsCalendar(params, days)) :
       id === "gflights"
         ? cached(`gflights-cal|${flightCacheKey(params)}|d${days}`, refTtl, () => gflightsCalendar(params, days))
         : cached(`itamx-cal|${flightCacheKey(params)}|d${days}`, refTtl, () => itamxCalendar(params, days));
@@ -201,7 +203,7 @@ export const POST = withRequest("flights/calendar", async (req) => {
     //    recurso antes de gastar en el loop de Ignav. NO es un FlightProvider del
     //    registry (no tiene `capabilities`); se sigue gateando por string como
     //    excepción documentada. Solo si hay token configurado.
-    if (flightsProviders().includes("travelpayouts")) {
+    if (canCalendar("travelpayouts")) {
       attempts.push({
         id: "travelpayouts",
         run: async () => ({

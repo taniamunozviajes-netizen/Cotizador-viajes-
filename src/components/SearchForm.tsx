@@ -51,6 +51,8 @@ export interface FlightFormValues {
   useItamx: boolean;
   /** Consultar Apify (Google Flights) como precio de referencia. */
   useApify: boolean;
+  /** Consultar Travelpayouts / Aviasales como precio de referencia. */
+  useTravelpayouts: boolean;
   /** Punto de venta (market) de Ignav. Define región de tarifas y moneda. */
   market: string;
   /**
@@ -99,6 +101,7 @@ const initial: FlightFormValues = {
   useGflights: true,
   useItamx: false,
   useApify: false,
+  useTravelpayouts: true,
   market: "US",
 };
 
@@ -457,7 +460,16 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
             />
             Apify
           </label>
-          {combos > 4 && (values.useGflights || values.useItamx || values.useApify) && (
+          <label className="checkbox-row" htmlFor="useTravelpayouts">
+            <input
+              id="useTravelpayouts"
+              type="checkbox"
+              checked={values.useTravelpayouts}
+              onChange={(e) => set("useTravelpayouts", e.target.checked)}
+            />
+            Travelpayouts
+          </label>
+          {combos > 4 && (values.useGflights || values.useItamx || values.useApify || values.useTravelpayouts) && (
             <span className="muted">
               (solo se consultan en búsquedas simples; con muchas combinaciones se omiten)
             </span>

@@ -7,7 +7,9 @@ import { score } from "@/lib/scoring/engine";
 import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import { candidateFromFlight, candidatesFromFlights, type HotelLeg } from "@/lib/scoring/adapt";
 import type { Constraints, PreferenceProfile, ScoredCandidate } from "@/lib/scoring/types";
-import { formatDuration, legEndpoints, stopsLabel, timeHM } from "@/lib/flights/format";
+import { formatDuration, legEndpoints, stopsLabel, timeHM, flightDateLabel } from "@/lib/flights/format";
+import AirlineLogo from "./AirlineLogo";
+import { airlineName } from "@/lib/flights/airline";
 
 type SliderKey = "price" | "duration" | "stops" | "schedule" | "hotel" | "risk";
 
@@ -30,10 +32,13 @@ function usd(n: number) {
   }).format(n);
 }
 
-/** Horarios de ida (y vuelta) de un itinerario: "08:15 → 17:55 · vuelta 10:00 → 19:30". */
+/** Horarios de ida (y vuelta) de un itinerario con fecha: "Jue 14 Nov · 08:15 → 17:55 · vuelta Dom 24 Nov · 10:00 → 19:30". */
 export function scheduleText(f: FlightResult): string {
-  const leg = (l: FlightResult["outbound"]) =>
-    `${timeHM(l.segments[0]?.departsAt ?? "")} → ${timeHM(l.segments[l.segments.length - 1]?.arrivesAt ?? "")}`;
+  const leg = (l: FlightResult["outbound"]) => {
+    const d = flightDateLabel(l.segments[0]?.departsAt ?? "");
+    const datePrefix = d ? `${d} · ` : "";
+    return `${datePrefix}${timeHM(l.segments[0]?.departsAt ?? "")} → ${timeHM(l.segments[l.segments.length - 1]?.arrivesAt ?? "")}`;
+  };
   return f.inbound ? `${leg(f.outbound)} · vuelta ${leg(f.inbound)}` : leg(f.outbound);
 }
 
@@ -74,7 +79,8 @@ function RankRow({
       <div className="rank-flight">
         <span className="rank-times">{scheduleText(f)}</span>
         <span className="rank-meta">
-          {f.outbound.carrier} · {from}→{to} · {f.outbound.stops === 0 ? "directo" : stopsLabel(f.outbound.stops).toLowerCase()} ·{" "}
+          <AirlineLogo carrier={f.outbound.carrier} size={18} className="u-inline-logo" />
+          {airlineName(f.outbound.carrier)} · {from}→{to} · {f.outbound.stops === 0 ? "directo" : stopsLabel(f.outbound.stops).toLowerCase()} ·{" "}
           {formatDuration(f.outbound.durationMinutes)}
         </span>
       </div>

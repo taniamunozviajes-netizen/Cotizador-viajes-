@@ -149,7 +149,7 @@ export function travelpayoutsConfig() {
  * REGISTRADOS en `providers/registry.ts` y se pueden reactivar por env o panel,
  * pero no corren por defecto para no reintroducir latencia/costo invisibles.
  */
-const DEFAULT_FLIGHTS_PROVIDERS = "ignav,searchapi,itamx";
+const DEFAULT_FLIGHTS_PROVIDERS = "itamx,gflights,travelpayouts,liteapi,skiplagged";
 
 /**
  * Lista de proveedores de vuelos habilitados, en orden.
@@ -170,12 +170,13 @@ const DEFAULT_FLIGHTS_PROVIDERS = "ignav,searchapi,itamx";
  *  - "itamx"      ITA Matrix por consulta directa (~50 s el mes). NO coincide con la
  *                 web: fuera de su sitio ITA devuelve un resultado recortado (~21
  *                 soluciones) y da 10-50 % más caro. Medido 2026-10-05.
+ *  - "travelpayouts" Travelpayouts / Aviasales (gratis, cache 7d).
  *  - "ignav-net"  Ignav, una búsqueda por celda, al precio NETO (sin margen). Pago.
  * Skiplagged queda fuera hasta decidir cómo consultarlo (bloqueado desde el server).
  */
-export const EXPLORATION_SOURCE_IDS = ["gflights", "itamx", "ignav-net"] as const;
+export const EXPLORATION_SOURCE_IDS = ["gflights", "itamx", "travelpayouts", "ignav-net"] as const;
 export type ExplorationSourceId = (typeof EXPLORATION_SOURCE_IDS)[number];
-const DEFAULT_EXPLORATION_SOURCES = "gflights,itamx,ignav-net";
+const DEFAULT_EXPLORATION_SOURCES = "itamx,gflights,travelpayouts";
 
 /**
  * Orden de preferencia de las fuentes de exploración: panel → env
@@ -202,7 +203,7 @@ export function flightsProviders(): string[] {
   )
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  if (!ids.includes("ignav")) ids.unshift("ignav");
+  // Ignav no se fuerza: se priorizan vuelos calidad-precio (ITA Matrix, Google Flights)
   // Sin duplicados, preservando orden.
   return [...new Set(ids)];
 }

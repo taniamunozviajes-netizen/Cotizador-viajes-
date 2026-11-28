@@ -30,6 +30,7 @@ export interface VerifyOutcome {
 
 /** Extrae orígenes y destinos de un tramo. */
 function legEndpoints(leg: FlightResult["outbound"]): { from: string; to: string } {
+  if (!leg?.segments?.length) return { from: "", to: "" };
   const from = leg.segments[0]?.from ?? "";
   const to = leg.segments[leg.segments.length - 1]?.to ?? "";
   return { from, to };
@@ -42,15 +43,16 @@ export function buildVerifySearchParams(
   market?: string,
   requestId?: string,
 ): FlightSearchParams | null {
+  if (!offer?.outbound?.segments?.length) return null;
   const out = legEndpoints(offer.outbound);
   const start = offer.outbound.segments[0]?.departsAt?.slice(0, 10);
-  const end = offer.inbound
-    ? offer.inbound.segments[0]?.departsAt?.slice(0, 10)
+  const end = offer.inbound?.segments?.[0]?.departsAt
+    ? offer.inbound.segments[0].departsAt.slice(0, 10)
     : undefined;
 
   if (!out.from || !out.to || !start) return null;
 
-  const targetMarket = market || offer.provenance?.market || "AR";
+  const targetMarket = market || offer.provenance?.market || "US";
 
   return {
     origin: out.from,
