@@ -53,6 +53,8 @@ export interface FlightFormValues {
   useApify: boolean;
   /** Consultar Travelpayouts / Aviasales como precio de referencia. */
   useTravelpayouts: boolean;
+  /** Consultar Kiwi.com vía servidor MCP público como precio de referencia. */
+  useKiwi: boolean;
   /** Punto de venta (market) de Ignav. Define región de tarifas y moneda. */
   market: string;
   /**
@@ -102,6 +104,7 @@ const initial: FlightFormValues = {
   useItamx: false,
   useApify: false,
   useTravelpayouts: true,
+  useKiwi: false,
   market: "US",
 };
 
@@ -432,7 +435,7 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
 
       {values.mode === "search" && (
         <div className="btn-row sf-refs">
-          <span className="muted">Precios de referencia (Google Flights):</span>
+          <span className="muted">Precios de referencia:</span>
           <label className="checkbox-row" htmlFor="useGflights">
             <input
               id="useGflights"
@@ -469,7 +472,16 @@ export default function SearchForm({ loading, onSearch, prefill }: Props) {
             />
             Travelpayouts
           </label>
-          {combos > 4 && (values.useGflights || values.useItamx || values.useApify || values.useTravelpayouts) && (
+          <label className="checkbox-row" htmlFor="useKiwi">
+            <input
+              id="useKiwi"
+              type="checkbox"
+              checked={values.useKiwi}
+              onChange={(e) => set("useKiwi", e.target.checked)}
+            />
+            Kiwi MCP
+          </label>
+          {combos > 4 && (values.useGflights || values.useItamx || values.useApify || values.useTravelpayouts || values.useKiwi) && (
             <span className="muted">
               (solo se consultan en búsquedas simples; con muchas combinaciones se omiten)
             </span>

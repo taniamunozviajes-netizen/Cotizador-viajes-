@@ -11,7 +11,9 @@ import { apifyGoogleFlightsProvider } from "./apify";
 import { gflightsProvider } from "./gflights";
 import { ignavProvider } from "./ignav";
 import { itamxProvider } from "./itamx";
+import { kiwiProvider } from "./kiwi";
 import { liteApiFlightsProvider } from "./liteapi";
+import { olaProvider } from "./ola";
 import { searchApiProvider } from "./searchapi";
 import { skiplaggedProvider } from "./skiplagged";
 import { travelpayoutsProvider } from "./travelpayouts";
@@ -26,19 +28,23 @@ const MOCK_ENV = [
   "SEARCHAPI_USE_MOCK",
   "SKIPLAGGED_USE_MOCK",
   "TRAVELPAYOUTS_USE_MOCK",
+  "KIWI_USE_MOCK",
   "LITEAPI_USE_MOCK",
   "LITEAPI_FLIGHTS_USE_MOCK",
+  "OLA_USE_MOCK",
 ];
 
 const PROVIDERS: FlightProvider[] = [
   ignavProvider,
   liteApiFlightsProvider,
+  olaProvider,
   itamxProvider,
   gflightsProvider,
   searchApiProvider,
   apifyGoogleFlightsProvider,
   skiplaggedProvider,
   travelpayoutsProvider,
+  kiwiProvider,
 ];
 
 const params: FlightSearchParams = {

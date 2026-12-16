@@ -41,6 +41,7 @@ export const BASE_FORM: FlightFormValues = {
   useItamx: false,
   useApify: false,
   useTravelpayouts: true,
+  useKiwi: false,
   market: "US",
 };
 

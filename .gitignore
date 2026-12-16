@@ -42,6 +42,8 @@ next-env.d.ts
 services/**/.venv/
 **/__pycache__/
 *.pyc
+*.egg-info/
+.pytest_cache/
 
 # graphify — artefactos generados del grafo de conocimiento (pesados)
 /graphify-out/

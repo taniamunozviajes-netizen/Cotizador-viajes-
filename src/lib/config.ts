@@ -142,6 +142,20 @@ export function travelpayoutsConfig() {
 }
 
 /**
+ * Configuración de Kiwi.com vía servidor MCP público (`https://mcp.kiwi.com`) —
+ * fuente de PRECIO DE REFERENCIA, gratis y sin API key. Usa la tool `search-flight`
+ * sobre MCP Streamable HTTP.
+ */
+export function kiwiConfig() {
+  return {
+    mcpUrl: str("KIWI_MCP_URL", "https://mcp.kiwi.com"),
+    useMock: bool("KIWI_USE_MOCK", false),
+    timeoutMs: num("KIWI_TIMEOUT_MS", 30_000),
+    locale: str("KIWI_LOCALE", "es"),
+  };
+}
+
+/**
  * Default consolidado (Fase 0): 1 fuente RESERVABLE (`ignav`) + 2 de REFERENCIA
  * (`searchapi` = Google Flights sin muro anti-bot, confiable; `itamx` = tarifas
  * reales de ITA Matrix). Se parquearon del default `gflights` (fli walled),
@@ -149,7 +163,7 @@ export function travelpayoutsConfig() {
  * REGISTRADOS en `providers/registry.ts` y se pueden reactivar por env o panel,
  * pero no corren por defecto para no reintroducir latencia/costo invisibles.
  */
-const DEFAULT_FLIGHTS_PROVIDERS = "itamx,gflights,travelpayouts,liteapi,skiplagged";
+const DEFAULT_FLIGHTS_PROVIDERS = "itamx,gflights,travelpayouts,liteapi,skiplagged,kiwi";
 
 /**
  * Lista de proveedores de vuelos habilitados, en orden.
@@ -215,6 +229,40 @@ export function liteApiConfig() {
     privateKey: str("LITEAPI_PRIVATE_KEY"),
     useMock: bool("LITEAPI_USE_MOCK", false),
   };
+}
+
+/**
+ * Configuración del sidecar de OLA Mayorista (hoteles + aéreos, solo búsqueda).
+ * Aplica un markup fijo en USD sobre el neto agencia de OLA (default: 250 USD,
+ * rango definido por negocio 200–300 USD) en lugar del PVP sugerido (+16,3 %).
+ */
+export function olaConfig() {
+  const s = getSettings();
+  return {
+    baseUrl: str("OLA_SIDECAR_URL", "http://127.0.0.1:8792"),
+    portalUrl: str("OLA_PORTAL_URL", "https://www.ola.com.ar"),
+    useMock: bool("OLA_USE_MOCK", false),
+    markupFixedUsd: s.olaMarkupFixedUsd ?? num("OLA_MARKUP_FIXED_USD", 250),
+    timeoutMs: num("OLA_TIMEOUT_MS", 75_000),
+  };
+}
+
+const DEFAULT_HOTELS_PROVIDERS = "liteapi";
+
+/**
+ * Lista de proveedores de hoteles habilitados, en orden (default: `liteapi`;
+ * opt-in: `HOTELS_PROVIDERS=liteapi,ola` o desde `.runtime-settings.json`).
+ */
+export function hotelsProviders(): string[] {
+  const fromSettings = getSettings().hotelsProviders;
+  const ids = (
+    fromSettings && fromSettings.length
+      ? fromSettings
+      : str("HOTELS_PROVIDERS", DEFAULT_HOTELS_PROVIDERS).split(",")
+  )
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return ids.length ? [...new Set(ids)] : ["liteapi"];
 }
 
 /**

@@ -10,6 +10,7 @@ export {
   resolveMarkupPercent,
   resolveFlightMarkupPercent,
   applyMarkup,
+  applyFixedMarkup,
   breakdownFromNetGross,
   type PriceBreakdown,
 } from "@/lib/pricing/markup";

@@ -107,8 +107,10 @@ export interface FlightResult {
   outbound: FlightLeg;
   /** Tramo de vuelta (null si one-way). */
   inbound: FlightLeg | null;
-  /** Equipaje incluido, si Ignav lo informa. */
+  /** Equipaje incluido, si el proveedor lo informa. */
   bags?: BaggageAllowance;
+  /** Condiciones tarifarias (cambios/devolución/equipaje) que `annotateResult` vuelca en `provenance.conditions`. */
+  conditions?: PriceProvenance["conditions"];
   /** Requiere autoconexión (el pasajero gestiona la conexión por su cuenta). */
   requiresSelfTransfer?: boolean;
   /**

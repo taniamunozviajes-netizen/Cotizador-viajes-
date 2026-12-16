@@ -19,8 +19,10 @@ import { apifyGoogleFlightsProvider } from "./apify";
 import { gflightsProvider } from "./gflights";
 import { searchApiProvider } from "./searchapi";
 import { liteApiFlightsProvider } from "./liteapi";
+import { olaProvider } from "./ola";
 import { travelpayoutsProvider } from "./travelpayouts";
 import { skiplaggedProvider } from "./skiplagged";
+import { kiwiProvider } from "./kiwi";
 import { log } from "@/lib/log";
 import { isCallerAbort, withCallLog } from "../searchContext";
 import { moduleFromProvider, type FlightOps, type ProviderModule } from "./kit/module";
@@ -34,12 +36,14 @@ import { travelpayoutsCalendar, travelpayoutsDurationSweep } from "./travelpayou
 const ALL: Record<string, FlightProvider> = {
   ignav: withCallLog(ignavProvider),
   liteapi: withCallLog(liteApiFlightsProvider),
+  ola: withCallLog(olaProvider),
   itamx: withCallLog(itamxProvider),
   gflights: withCallLog(gflightsProvider),
   searchapi: withCallLog(searchApiProvider),
   "apify-gflights": withCallLog(apifyGoogleFlightsProvider),
   travelpayouts: withCallLog(travelpayoutsProvider),
   skiplagged: withCallLog(skiplaggedProvider),
+  kiwi: withCallLog(kiwiProvider),
 };
 
 /** Devuelve un proveedor por id (o undefined si no existe), con anotación central. */

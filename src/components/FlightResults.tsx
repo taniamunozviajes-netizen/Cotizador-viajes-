@@ -54,12 +54,20 @@ export function providerLabel(id: string): string {
       return "Ignav";
     case "liteapi":
       return "LiteAPI";
+    case "ola":
+      return "OLA Mayorista";
     case "itamx":
       return "ITA Matrix";
     case "gflights":
       return "Google Flights";
     case "apify-gflights":
       return "Google Flights (Apify)";
+    case "travelpayouts":
+      return "Travelpayouts";
+    case "skiplagged":
+      return "Skiplagged";
+    case "kiwi":
+      return "Kiwi MCP";
     default:
       return id;
   }
@@ -720,7 +728,7 @@ export default function FlightResults({
                         f.bookingUrl && (
                           <p>
                             <a href={f.bookingUrl} target="_blank" rel="noopener noreferrer">
-                              Ver en Google Flights ↗
+                              Ver en {providerLabel(f.provider)} ↗
                             </a>
                           </p>
                         )
@@ -764,6 +772,17 @@ export default function FlightResults({
                         : `Precio de mercado · ${providerLabel(f.provider)}`}
                     </div>
                     <div className="u-grow spacer" />
+                    {f.provider === "ola" && f.bookingUrl && (
+                      <a
+                        href={f.bookingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ws-btn quiet"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        Ver en OLA ↗
+                      </a>
+                    )}
                     {f.bookable ? (
                       <button
                         type="button"

@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { agencyConfig, copilotConfig, EXPLORATION_SOURCE_IDS, explorationSources, flightsProviders, itamxConfig } from "@/lib/config";
+import { agencyConfig, copilotConfig, EXPLORATION_SOURCE_IDS, explorationSources, flightsProviders, hotelsProviders, itamxConfig, olaConfig } from "@/lib/config";
 import { getSettings, saveSettings } from "@/lib/settings";
 import { withRequest } from "@/lib/requestContext";
 
@@ -18,6 +18,8 @@ function effective() {
   const agency = agencyConfig();
   return {
     flightsProviders: flightsProviders(),
+    hotelsProviders: hotelsProviders(),
+    olaMarkupFixedUsd: olaConfig().markupFixedUsd,
     markupDefaultPercent: agency.defaultMarkupPercent,
     flightMarkupPercent: agency.defaultFlightMarkupPercent,
     defaultMarket: agency.defaultMarket,
@@ -37,6 +39,8 @@ export const GET = withRequest("settings", async () => {
 
 const patchSchema = z.object({
   flightsProviders: z.array(z.string().trim().min(1)).optional(),
+  hotelsProviders: z.array(z.string().trim().min(1)).optional(),
+  olaMarkupFixedUsd: z.number().min(0).max(5000).optional(),
   markupDefaultPercent: z.number().min(0).max(100).optional(),
   flightMarkupPercent: z.number().min(0).max(100).optional(),
   defaultMarket: z.string().trim().max(4).optional(),

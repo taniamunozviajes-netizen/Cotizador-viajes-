@@ -7,10 +7,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { agencyConfig } from "@/lib/config";
 import { providerFriendlyError } from "@/lib/errors";
-import { liteApiClient } from "@/lib/hotels/client";
+import { isCallerAbort } from "@/lib/flights/searchContext";
+import { dedupeHotelRates, searchHotelsMulti } from "@/lib/hotels/aggregate";
+import { enabledHotelProviders } from "@/lib/hotels/providers/registry";
 import { getFxTable, convertToUsd } from "@/lib/pricing/fx";
 import type { HotelRate, HotelSearchParams } from "@/lib/hotels/types";
 import { withRequest } from "@/lib/requestContext";
+import { sseResponse } from "@/lib/sse";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)");
 
@@ -41,7 +44,7 @@ function annotateHotelsUsd(rates: HotelRate[]): HotelRate[] {
   });
 }
 
-export const POST = withRequest("hotels", async (req) => {
+export const POST = withRequest("hotels", async (req, rc) => {
   let json: unknown;
   try {
     json = await req.json();
@@ -90,12 +93,49 @@ export const POST = withRequest("hotels", async (req) => {
     market: parsed.data.market ?? agency.defaultMarket,
   };
 
+  const providers = enabledHotelProviders();
+  const url = new URL(req.url);
+  const stream = url.searchParams.get("stream") === "true";
+
+  if (stream) {
+    return sseResponse(rc.signal, async (send, signal) => {
+      try {
+        const res = await searchHotelsMulti(params, providers, {
+          ctx: { signal, requestId: rc.requestId },
+          onPartial: ({ provider, rates }) => {
+            const annotated = dedupeHotelRates(annotateHotelsUsd(rates));
+            send("partial", {
+              provider,
+              rates: annotated,
+              totalProviders: providers.length,
+            });
+          },
+        });
+        const ratesUsd = dedupeHotelRates(annotateHotelsUsd(res.rates));
+        send("result", {
+          rates: ratesUsd,
+          providersSucceeded: res.providersSucceeded,
+          providersFailed: res.providersFailed,
+        });
+      } catch (err) {
+        if (isCallerAbort(err, signal)) return;
+        const friendly = providerFriendlyError(err, "liteapi-hotels");
+        send("error", { error: friendly });
+      }
+    });
+  }
+
   try {
-    const rates = await liteApiClient.searchRates(params);
-    // Anotar priceUsd (base del sistema) sobre el precio de venta. Se hace acá,
-    // en el server, donde vive la tabla FX; el cliente arma paquetes en USD sin ella.
-    const ratesUsd = annotateHotelsUsd(rates);
-    return NextResponse.json({ rates: ratesUsd });
+    const res = await searchHotelsMulti(params, providers, {
+      ctx: { signal: rc.signal, requestId: rc.requestId },
+    });
+    // Anotar priceUsd (base del sistema) sobre el precio de venta y re-unificar en USD.
+    const ratesUsd = dedupeHotelRates(annotateHotelsUsd(res.rates));
+    return NextResponse.json({
+      rates: ratesUsd,
+      providersSucceeded: res.providersSucceeded,
+      providersFailed: res.providersFailed,
+    });
   } catch (err) {
     const friendly = providerFriendlyError(err, "liteapi-hotels");
     return NextResponse.json({ error: friendly }, { status: 502 });

@@ -36,7 +36,7 @@ export function annotateResult(
     r.confidence ?? r.provenance?.confidence ?? (bookable ? "confirmed" : "estimated");
   const isoNow = new Date(now).toISOString();
 
-  const provenance: PriceProvenance = r.provenance ?? createProvenance({
+  const baseProvenance: PriceProvenance = r.provenance ?? createProvenance({
     provider: r.provider,
     market,
     currency: r.currency,
@@ -44,14 +44,27 @@ export function annotateResult(
     confidence,
     requestId: params?.requestId,
     fetchedAt: r.fetchedAt ?? isoNow,
-    usd: {
-      amount: fx.amountUsd,
-      rate: fx.rate,
-      asOf: fx.asOf,
-      stale: fx.stale,
-      normalizedFrom: isUsd ? undefined : fx.currency,
-    },
   });
+
+  const provenance: PriceProvenance =
+    baseProvenance.usd.amount != null
+      ? {
+          ...baseProvenance,
+          conditions: baseProvenance.conditions ?? r.conditions,
+        }
+      : {
+          ...baseProvenance,
+          market: baseProvenance.market || market,
+          requestId: baseProvenance.requestId ?? params?.requestId,
+          conditions: baseProvenance.conditions ?? r.conditions,
+          usd: {
+            amount: fx.amountUsd,
+            rate: fx.rate,
+            asOf: fx.asOf,
+            stale: fx.stale,
+            normalizedFrom: isUsd ? undefined : fx.currency,
+          },
+        };
 
   return {
     ...r,

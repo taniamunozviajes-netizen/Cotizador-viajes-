@@ -39,9 +39,9 @@ const DEFAULT_VERIFY_TOP = 5;
  * Fuentes que el modelo puede pedir. ITA Matrix y Google Flights (sidecars locales,
  * gratis) son la BASE: referencia, no se vende. Ignav (pago) es la única reservable.
  */
-export const SOURCE_PROVIDER = { ita: "itamx", google: "gflights", travelpayouts: "travelpayouts", ignav: "ignav" } as const;
+export const SOURCE_PROVIDER = { ita: "itamx", google: "gflights", travelpayouts: "travelpayouts", kiwi: "kiwi", ignav: "ignav" } as const;
 export type SourceKey = keyof typeof SOURCE_PROVIDER;
-const sourceKey = z.enum(["ita", "google", "travelpayouts", "ignav"]);
+const sourceKey = z.enum(["ita", "google", "travelpayouts", "kiwi", "ignav"]);
 export const DEFAULT_SOURCES: SourceKey[] = ["ita", "google"];
 /** Combinaciones (fechas × aeropuertos) que se piden a ITA/Google en una búsqueda. */
 export const REFERENCE_MAX_COMBOS = 60;
@@ -49,7 +49,7 @@ export const REFERENCE_MAX_COMBOS = 60;
  * Llamadas en paralelo POR FUENTE (cada una ≤ 4 combinaciones). Cola propia por fuente:
  * Google (segundos por búsqueda) termina el mes mientras ITA (~30 s cada una) sigue.
  */
-export const REFERENCE_CONCURRENCY: Record<string, number> = { gflights: 4, itamx: 3, travelpayouts: 4 };
+export const REFERENCE_CONCURRENCY: Record<string, number> = { gflights: 4, itamx: 3, travelpayouts: 4, kiwi: 2 };
 /** Combinaciones de Ignav por búsqueda (cada una es una llamada paga). */
 const IGNAV_MAX_COMBOS = 60;
 /** Ofertas que confirm_bookable confirma por llamada. */
@@ -147,8 +147,8 @@ const searchFlightsInput = z
     cabinClass: cabinClass.optional(),
     maxStops: z.number().int().min(0).max(2).nullable().optional(),
     market: market.optional(),
-    /** ita / google (referencia, gratis; default) e ignav (reservable, pago). */
-    sources: z.array(sourceKey).min(1).max(4).optional(),
+    /** ita / google / travelpayouts / kiwi (referencia, gratis; default ita+google) e ignav (reservable, pago). */
+    sources: z.array(sourceKey).min(1).max(5).optional(),
   })
   .strict()
   .refine((a) => a.departureDate || a.departureDates?.length, { message: "Falta departureDate o departureDates." })

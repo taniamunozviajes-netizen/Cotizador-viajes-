@@ -30,6 +30,14 @@ describe("registry", () => {
     expect(ignav?.capabilities.verifyPrice).toBe(true);
   });
 
+  it("flightProviderById devuelve kiwi configurado como referencia", () => {
+    const kiwi = flightProviderById("kiwi");
+    expect(kiwi).toBeDefined();
+    expect(kiwi?.id).toBe("kiwi");
+    expect(kiwi?.label).toBe("Kiwi MCP");
+    expect(kiwi?.bookable).toBe(false);
+  });
+
   it("flightProviderById devuelve undefined para id desconocido", () => {
     expect(flightProviderById("non-existent")).toBeUndefined();
   });

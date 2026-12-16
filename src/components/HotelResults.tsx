@@ -13,6 +13,12 @@ function money(n: number, currency: string) {
   }).format(n);
 }
 
+function hotelProviderLabel(id?: string): string {
+  if (id === "ola") return "OLA";
+  if (id === "liteapi") return "LiteAPI";
+  return id ?? "";
+}
+
 export interface HotelFormValues {
   destination: string;
   countryCode: string;
@@ -169,8 +175,26 @@ export default function HotelResults({
 
       {rates.length > 0 ? (
         <div className="rows">
+          {loading && (
+            <div className="muted" style={{ padding: "6px 14px", fontSize: 12 }}>
+              Buscando opciones adicionales en mayoristas…
+            </div>
+          )}
           {rates.map((r, idx) => {
             const isSel = r.id === selectedId;
+            const taxNotes: string[] = [];
+            if (r.taxes?.ivaAgency != null && r.taxes.ivaAgency > 0) {
+              taxNotes.push(`IVA ${money(r.taxes.ivaAgency, r.price.currency)}`);
+            }
+            if (r.taxes?.managementFee != null && r.taxes.managementFee > 0) {
+              taxNotes.push(`Gasto gestión ${money(r.taxes.managementFee, r.price.currency)}`);
+            }
+            if (r.taxes?.rg5617 != null && r.taxes.rg5617 > 0) {
+              taxNotes.push(`RG 5617 (ARS) ${money(r.taxes.rg5617, r.price.currency)}`);
+            }
+            if (r.taxes?.destinationTaxes != null && r.taxes.destinationTaxes > 0) {
+              taxNotes.push(`En destino ${money(r.taxes.destinationTaxes, r.price.currency)}`);
+            }
             return (
               <div
                 key={`${r.id}-${idx}`}
@@ -186,10 +210,41 @@ export default function HotelResults({
                           {"★".repeat(r.stars)}
                         </span>
                       ) : null}
+                      {r.provider && (
+                        <span
+                          className="badge"
+                          data-seller
+                          title={r.supplier ? `Mayorista: ${hotelProviderLabel(r.provider)} (${r.supplier})` : undefined}
+                        >
+                          {hotelProviderLabel(r.provider)}
+                        </span>
+                      )}
+                      {r.refundable === false && (
+                        <span className="badge is-warn">no reembolsable</span>
+                      )}
+                      {r.onRequest && (
+                        <span className="badge is-warn">bajo petición</span>
+                      )}
                     </div>
                     <div className="row-meta">
-                      {[r.roomName, r.city].filter(Boolean).join(" · ") || "—"}
+                      {[r.roomName, r.mealPlan, r.city].filter(Boolean).join(" · ") || "—"}
                     </div>
+                    {taxNotes.length > 0 && (
+                      <div className="row-meta muted" data-seller style={{ fontSize: 11, marginTop: 2 }}>
+                        Aparte: {taxNotes.join(" · ")}
+                        {r.suggestedSale != null
+                          ? ` · PVP OLA ${money(r.suggestedSale, r.price.currency)}`
+                          : ""}
+                      </div>
+                    )}
+                    {r.alsoOffered && r.alsoOffered.length > 0 && (
+                      <div className="row-meta muted" data-seller style={{ fontSize: 11, marginTop: 2 }}>
+                        También en{" "}
+                        {r.alsoOffered
+                          .map((alt) => `${hotelProviderLabel(alt.provider)} a ${money(alt.gross, alt.currency)}`)
+                          .join(" · ")}
+                      </div>
+                    )}
                   </div>
                   <div className="pricepair">
                     <div className="col" data-seller>
@@ -201,18 +256,33 @@ export default function HotelResults({
                       <div className="gross">{money(r.price.gross, r.price.currency)}</div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className={isSel ? "ws-btn quiet" : "ws-btn"}
-                    data-fly={money(r.price.gross, r.price.currency)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelect(r);
-                    }}
-                    title={`Ganancia ${money(r.price.markup, r.price.currency)} (${r.price.markupPercent}%)`}
-                  >
-                    {isSel ? "✓ En la cotización" : "Agregar"}
-                  </button>
+                  <div className="btn-row" style={{ gap: 6 }}>
+                    {r.bookingUrl && (
+                      <a
+                        href={r.bookingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ws-btn quiet"
+                        data-seller
+                        onClick={(e) => e.stopPropagation()}
+                        title="Abrir búsqueda prellenada en el portal de OLA Mayorista"
+                      >
+                        Ver en OLA ↗
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className={isSel ? "ws-btn quiet" : "ws-btn"}
+                      data-fly={money(r.price.gross, r.price.currency)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelect(r);
+                      }}
+                      title={`Ganancia ${money(r.price.markup, r.price.currency)} (${r.price.markupPercent}%)`}
+                    >
+                      {isSel ? "✓ En la cotización" : "Agregar"}
+                    </button>
+                  </div>
                 </div>
               </div>
             );

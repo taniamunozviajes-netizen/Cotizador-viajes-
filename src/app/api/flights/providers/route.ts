@@ -13,7 +13,7 @@ import { enabledFlightProviders } from "@/lib/flights/providers/registry";
 import { providerMetric } from "@/lib/flights/metrics";
 import { sidecarState } from "@/lib/flights/sidecarHealth";
 import { withRequest } from "@/lib/requestContext";
-import { gflightsConfig, ignavConfig, itamxConfig, liteApiConfig, liteApiFlightsConfig, searchApiConfig, travelpayoutsConfig } from "@/lib/config";
+import { gflightsConfig, ignavConfig, itamxConfig, kiwiConfig, liteApiConfig, liteApiFlightsConfig, olaConfig, searchApiConfig, travelpayoutsConfig } from "@/lib/config";
 import { agentModelId } from "@/lib/copilot/agent/model";
 
 export const GET = withRequest("flights/providers", async () => {
@@ -41,10 +41,12 @@ export const GET = withRequest("flights/providers", async () => {
     ignav: ignavConfig().useMock,
     liteapi: liteApiConfig().useMock,
     liteapiFlights: liteApiFlightsConfig().useMock,
+    ola: olaConfig().useMock,
     searchapi: searchApiConfig().useMock,
     itamx: itamxConfig().useMock,
     gflights: gflightsConfig().useMock,
     travelpayouts: travelpayoutsConfig().useMock,
+    kiwi: kiwiConfig().useMock,
     copilotModel: agentModelId(),
   };
   return NextResponse.json({ providers, mocks });

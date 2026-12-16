@@ -1,11 +1,11 @@
-/** Tipos del dominio de hoteles (integración LiteAPI / Nuitée). */
+/** Tipos del dominio de hoteles (multi-proveedor: LiteAPI / Nuitée + OLA Mayorista). */
 
 import type { PriceBreakdown } from "./markup";
 
 export interface HotelSearchParams {
-  /** Destino: nombre de ciudad. Se resuelve a hotelIds vía /data/hotels. */
+  /** Destino: nombre de ciudad. Se resuelve a hotelIds (LiteAPI) o Code (OLA). */
   destination: string;
-  /** Código de país ISO-2 del destino (ej. "US"). Requerido por LiteAPI. */
+  /** Código de país ISO-2 del destino (ej. "US"). Requerido por LiteAPI y desambiguador en OLA. */
   countryCode: string;
   /** Check-in en formato YYYY-MM-DD. */
   checkIn: string;
@@ -21,20 +21,74 @@ export interface HotelSearchParams {
   market: string;
 }
 
+/** Contexto opcional de cancelación/correlación para búsquedas de hoteles. */
+export interface HotelSearchContext {
+  signal?: AbortSignal;
+  requestId?: string;
+}
+
+/** Impuestos y cargos discriminados del mayorista (no mezclados con el neto base). */
+export interface HotelTaxBreakdown {
+  /** IVA facturado a la agencia por el mayorista (ej. OLA). */
+  ivaAgency?: number | null;
+  /** IVA sugerido sobre la venta al pasajero. */
+  ivaPassenger?: number | null;
+  /** Gasto administrativo / de gestión del mayorista. */
+  managementFee?: number | null;
+  /** Total a pagar al mayorista (neto + IVA agencia + gasto gestión). */
+  totalPayableToProvider?: number | null;
+  /** Percepción RG 5617 (ARCA 30% si se liquida en ARS), informada por separado. */
+  rg5617?: number | null;
+  /** Impuestos o resort fees a abonar en destino. */
+  destinationTaxes?: number | null;
+}
+
+/** Oferta alternativa del mismo hotel en otro proveedor (resultado del dedupe). */
+export interface HotelAlternativeOffer {
+  provider: string;
+  net: number;
+  gross: number;
+  currency: string;
+  bookingUrl?: string;
+  supplier?: string;
+}
+
 /** Una tarifa de hotel normalizada, con el desglose de precio (net/gross/markup). */
 export interface HotelRate {
   /** Identificador estable (hotelId + rateId). */
   id: string;
+  /** Proveedor de origen ("liteapi" | "ola"). */
+  provider?: string;
   hotelId: string;
   hotelName: string;
+  /** Dirección postal si el proveedor la informa (útil para dedupe). */
+  address?: string;
+  /** Zona o barrio dentro de la ciudad (ej. "Miami Beach"). */
+  zone?: string;
   /** Estrellas del hotel, si están disponibles. */
   stars?: number;
   /** Ciudad del hotel. */
   city?: string;
   /** Nombre del tipo de habitación / tarifa. */
   roomName?: string;
+  /** Régimen de comidas (ej. "Sólo alojamiento", "All Inclusive"). */
+  mealPlan?: string;
   /** Desglose de precio total de la estadía (net, gross, markup). */
   price: PriceBreakdown;
+  /** Venta sugerida por el mayorista (ej. PVP OLA = neto × 1,163), solo referencia. */
+  suggestedSale?: number;
+  /** Impuestos y cargos separados (IVA, gasto de gestión, RG 5617, tasas en destino). */
+  taxes?: HotelTaxBreakdown;
+  /** true si permite cancelación sin cargo; false si es no reembolsable. */
+  refundable?: boolean;
+  /** true si la disponibilidad requiere confirmación ("bajo petición"). */
+  onRequest?: boolean;
+  /** Bedbank / cadena subyacente reportada por el mayorista (ej. "HotelBeds"). */
+  supplier?: string;
+  /** Deep link "Ver en OLA" con la búsqueda prellenada en el portal. */
+  bookingUrl?: string;
+  /** Otras ofertas encontradas para el mismo hotel tras unificar duplicados. */
+  alsoOffered?: HotelAlternativeOffer[];
   /** ID de oferta para el paso de prebook (futuro). */
   offerId?: string;
 
@@ -52,7 +106,15 @@ export interface HotelRate {
   fxStale?: boolean;
 }
 
+/** Contrato de cada proveedor de hoteles en el registry. */
+export interface HotelProvider {
+  id: string;
+  label: string;
+  bookable: boolean;
+  searchRates(params: HotelSearchParams, ctx?: HotelSearchContext): Promise<HotelRate[]>;
+}
+
 /** Interfaz del cliente de hoteles, para poder mockearlo en tests. */
 export interface HotelsClient {
-  searchRates(params: HotelSearchParams): Promise<HotelRate[]>;
+  searchRates(params: HotelSearchParams, ctx?: HotelSearchContext): Promise<HotelRate[]>;
 }

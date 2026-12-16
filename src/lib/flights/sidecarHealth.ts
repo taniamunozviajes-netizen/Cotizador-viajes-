@@ -6,7 +6,7 @@
  * de buscar, en vez de enterarse por una grilla sin referencia.
  */
 
-import { gflightsConfig, itamxConfig } from "@/lib/config";
+import { gflightsConfig, itamxConfig, olaConfig } from "@/lib/config";
 
 export type SidecarState = "up" | "down";
 
@@ -18,6 +18,10 @@ function sidecarBaseUrl(providerId: string): string | null {
   }
   if (providerId === "gflights") {
     const cfg = gflightsConfig();
+    return cfg.useMock ? null : cfg.baseUrl;
+  }
+  if (providerId === "ola") {
+    const cfg = olaConfig();
     return cfg.useMock ? null : cfg.baseUrl;
   }
   return null;

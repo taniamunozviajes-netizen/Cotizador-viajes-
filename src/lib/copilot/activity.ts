@@ -12,6 +12,7 @@ const SOURCE_LABEL: Record<string, string> = {
   searchapi: "Google Flights (SearchApi, pago)",
   "apify-gflights": "Google Flights (Apify)",
   travelpayouts: "Travelpayouts",
+  kiwi: "Kiwi MCP",
 };
 
 /** Nombre de una fuente para mostrar ("itamx" → "ITA Matrix"). */

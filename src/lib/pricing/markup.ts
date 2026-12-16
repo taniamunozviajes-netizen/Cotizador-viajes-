@@ -61,6 +61,22 @@ export function applyMarkup(
 }
 
 /**
+ * Calcula el desglose de precio aplicando un monto fijo de markup (ej. +250 USD
+ * sobre el neto de OLA Mayorista). Deriva el porcentaje efectivo para auditoría.
+ */
+export function applyFixedMarkup(
+  net: number,
+  fixedMarkup: number,
+  currency: string,
+): PriceBreakdown {
+  const cleanNet = round2(net);
+  const markup = round2(Math.max(0, fixedMarkup));
+  const gross = round2(cleanNet + markup);
+  const markupPercent = cleanNet > 0 ? round2((markup / cleanNet) * 100) : 0;
+  return { net: cleanNet, gross, markup, markupPercent, currency };
+}
+
+/**
  * Construye el desglose cuando el proveedor YA devuelve net y gross.
  * Deriva el markup y el porcentaje efectivo de esos valores.
  */

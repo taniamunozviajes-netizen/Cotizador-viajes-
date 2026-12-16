@@ -666,8 +666,12 @@ export function useSearchController() {
     fetch("/api/flights/providers", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { providers?: Array<{ id: string; label: string; bookable: boolean; sidecar?: "up" | "down" | null }> }) => {
-        const ids = (d.providers ?? []).filter((p) => p.bookable).map((p) => p.id);
-        if (ids.length) bookableProvidersRef.current = ids;
+        const allBookable = (d.providers ?? []).filter((p) => p.bookable).map((p) => p.id);
+        // OLA es reservable pero lento (~20 s): si hay otro reservable rápido (Ignav/LiteAPI),
+        // OLA entra en la segunda tanda progresiva para no bloquear la primera respuesta.
+        const fastBookable = allBookable.filter((id) => id !== "ola");
+        if (fastBookable.length) bookableProvidersRef.current = fastBookable;
+        else if (allBookable.length) bookableProvidersRef.current = allBookable;
         if (d.providers) enabledProvidersRef.current = new Set(d.providers.map((p) => p.id));
         setSidecarsDown((d.providers ?? []).filter((p) => p.sidecar === "down").map((p) => p.label));
       })
@@ -879,6 +883,10 @@ export function useSearchController() {
           ...(v.useItamx ? ["itamx"] : []),
           ...(v.useApify ? ["apify-gflights"] : []),
           ...(v.useTravelpayouts ? ["travelpayouts"] : []),
+          ...(v.useKiwi ? ["kiwi"] : []),
+          ...(enabledProvidersRef.current?.has("ola") && !bookableProvidersRef.current.includes("ola")
+            ? ["ola"]
+            : []),
           // Una fuente tildada en el formulario pero apagada en /configuracion no se pide.
         ].filter((id) => enabledProvidersRef.current?.has(id) ?? true);
         if (refProviders.length) {
@@ -1229,15 +1237,56 @@ export function useSearchController() {
     setHotelLoading(true);
     setHotels([]);
     try {
-      const { rates } = await postJson<{ rates: HotelRate[] }>("/api/hotels", {
+      const reqBody = {
         destination: v.destination,
         countryCode: v.countryCode,
         checkIn: v.checkIn,
         checkOut: v.checkOut,
         guests: v.guests,
         markupPercent: v.markupPercent === "" ? undefined : Number(v.markupPercent),
-      }, signal);
-      setHotels(rates);
+      };
+
+      const res = await fetch("/api/hotels?stream=true", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reqBody),
+        signal,
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error?.message ?? "Error al buscar hoteles.");
+      }
+
+      const contentType = res.headers?.get("content-type") ?? "";
+      if (contentType.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split("\n\n");
+          buffer = chunks.pop() ?? "";
+          for (const chunk of chunks) {
+            const evLine = chunk.split("\n").find((l) => l.startsWith("event:"));
+            const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+            if (!evLine || !dataLine) continue;
+            const event = evLine.slice(6).trim();
+            const payload = JSON.parse(dataLine.slice(5).trim());
+            if (event === "partial" || event === "result") {
+              setHotels((payload.rates ?? []) as HotelRate[]);
+            } else if (event === "error") {
+              throw new Error(payload?.error?.message ?? "Error al buscar hoteles.");
+            }
+          }
+        }
+      } else {
+        const data = (await res.json()) as { rates?: HotelRate[] };
+        setHotels(data.rates ?? []);
+      }
+
       // Guardar las fechas del hotel en el session: el HotelRate no las trae y el
       // paquete las necesita para reconciliar vuelo↔hotel (aviso de dateMismatch).
       dispatch({

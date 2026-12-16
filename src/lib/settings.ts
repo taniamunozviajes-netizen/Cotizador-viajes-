@@ -16,6 +16,10 @@ import { dataPath } from "@/lib/dataDir";
 export interface RuntimeSettings {
   /** Override de FLIGHTS_PROVIDERS (ids en orden). */
   flightsProviders?: string[];
+  /** Override de HOTELS_PROVIDERS (ids en orden, ej. ["liteapi", "ola"]). */
+  hotelsProviders?: string[];
+  /** Markup fijo en USD sobre el neto de OLA (decisión de negocio: 200–300 USD). */
+  olaMarkupFixedUsd?: number;
   /** Markup por defecto de hoteles (%). */
   markupDefaultPercent?: number;
   /** Markup por defecto de vuelos reservables (%). */
@@ -74,6 +78,8 @@ export function getSettings(): RuntimeSettings {
 /** Campos permitidos (whitelist) para no escribir basura desde la API. */
 const KEYS: (keyof RuntimeSettings)[] = [
   "flightsProviders",
+  "hotelsProviders",
+  "olaMarkupFixedUsd",
   "markupDefaultPercent",
   "flightMarkupPercent",
   "defaultMarket",

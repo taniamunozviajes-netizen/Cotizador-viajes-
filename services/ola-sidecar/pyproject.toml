@@ -1,0 +1,19 @@
+[project]
+name = "ola-sidecar"
+version = "0.1.0"
+description = "Sidecar HTTP de solo lectura para consultar disponibilidad de hoteles y aéreos en OLA Mayorista"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "httpx>=0.27",
+    "pyotp>=2.9",
+    "websockets>=12.0",
+    "beautifulsoup4>=4.12",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]

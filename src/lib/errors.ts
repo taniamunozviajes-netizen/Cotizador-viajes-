@@ -194,6 +194,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   "liteapi-hotels": "LiteAPI",
   travelpayouts: "Travelpayouts",
   skiplagged: "Skiplagged",
+  kiwi: "Kiwi MCP",
 };
 
 const PROVIDER_MAPPER: Record<string, (code: string, status?: number) => FriendlyError> = {

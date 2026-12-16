@@ -7,10 +7,17 @@ import Link from "next/link";
 const CATALOG: { id: string; label: string; note: string; alwaysOn?: boolean }[] = [
   { id: "ignav", label: "Ignav", note: "Reservable · emite boletos · con markup", alwaysOn: true },
   { id: "liteapi", label: "LiteAPI", note: "Reservable · precio con impuestos · con markup (prebook/book futuro)" },
+  { id: "ola", label: "OLA Mayorista", note: "Reservable en portal · FlyOla/Amadeus · markup fijo USD (sidecar :8792)" },
   { id: "gflights", label: "Google Flights", note: "Referencia · gratis, rápido · links de reserva (round-trip)" },
   { id: "itamx", label: "ITA Matrix", note: "Referencia · profundo (POS) pero lento" },
   { id: "apify-gflights", label: "Google Flights (Apify)", note: "Referencia · scraper pago · fallback" },
   { id: "travelpayouts", label: "Travelpayouts", note: "Referencia · calendario Aviasales (gratis, cache 7d)" },
+  { id: "kiwi", label: "Kiwi MCP", note: "Referencia · Kiwi.com vía MCP (gratis, sin key · ida/vuelta y links)" },
+];
+
+const HOTEL_CATALOG: { id: string; label: string; note: string; alwaysOn?: boolean }[] = [
+  { id: "liteapi", label: "LiteAPI", note: "Bedbank global · rápido (~1–2 s) · markup %", alwaysOn: true },
+  { id: "ola", label: "OLA Mayorista", note: "Ola Click · neto agencia + markup fijo USD · IVA y RG 5617 discriminados (~30 s, progresivo)" },
 ];
 
 const HEALTH_LABEL: Record<string, string> = {
@@ -44,6 +51,8 @@ interface ProviderInfo {
 }
 interface Effective {
   flightsProviders: string[];
+  hotelsProviders: string[];
+  olaMarkupFixedUsd: number;
   markupDefaultPercent: number;
   flightMarkupPercent: number;
   defaultMarket: string;
@@ -145,6 +154,21 @@ export default function ConfiguracionPage() {
   }, [refreshSettings, refreshHealth]);
 
   const enabled = new Set(effective?.flightsProviders ?? []);
+  const enabledHotels = new Set(effective?.hotelsProviders ?? ["liteapi"]);
+
+  async function toggleHotelProvider(id: string, on: boolean) {
+    if (id === "liteapi") return;
+    const current = effective?.hotelsProviders ?? ["liteapi"];
+    let next = current.slice();
+    if (on && !next.includes(id)) next.push(id);
+    if (!on) next = next.filter((x) => x !== id);
+    if (!next.includes("liteapi")) next.unshift("liteapi");
+    setSaving(true);
+    const data = await putJson<{ effective: Effective }>("/api/settings", { hotelsProviders: next });
+    setEffective(data.effective);
+    setSaving(false);
+    setSavedAt(new Date().toLocaleTimeString());
+  }
 
   // Fuentes de exploración: orden de preferencia (las destildadas quedan fuera).
   const explorationOrder = effective?.explorationSources ?? [];
@@ -219,6 +243,7 @@ export default function ConfiguracionPage() {
     const data = await putJson<{ effective: Effective }>("/api/settings", {
       markupDefaultPercent: form.markupDefaultPercent,
       flightMarkupPercent: form.flightMarkupPercent,
+      olaMarkupFixedUsd: form.olaMarkupFixedUsd,
       defaultMarket: form.defaultMarket,
       defaultCurrency: form.defaultCurrency,
       cacheTtlMinutes: form.cacheTtlMinutes,
@@ -401,6 +426,42 @@ export default function ConfiguracionPage() {
           </div>
         </section>
 
+        {/* --- PROVEEDORES DE HOTELES --- */}
+        {effective && (
+          <section className="u-mt16 card">
+            <div className="card-head">
+              <div className="section-label">Proveedores de hoteles</div>
+            </div>
+            <p className="muted cfg-note">
+              LiteAPI responde de inmediato y OLA Mayorista se suma en forma progresiva cuando llega (~30 s), unificando hoteles repetidos.
+            </p>
+            <div className="rows cfg-rows">
+              {HOTEL_CATALOG.map((h) => {
+                const isOn = h.alwaysOn || enabledHotels.has(h.id);
+                return (
+                  <div key={h.id} className="card cfg-card">
+                    <div className="cfg-card-head">
+                      <strong>{h.label}</strong>
+                      <div className="u-grow" />
+                      <label className="checkbox-row" htmlFor={`hotel-prov-${h.id}`}>
+                        <input
+                          id={`hotel-prov-${h.id}`}
+                          type="checkbox"
+                          checked={isOn}
+                          disabled={saving || Boolean(h.alwaysOn)}
+                          onChange={(e) => void toggleHotelProvider(h.id, e.target.checked)}
+                        />
+                        {isOn ? "activo" : "apagado"}
+                      </label>
+                    </div>
+                    <div className="muted cfg-note">{h.note}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* --- NEGOCIO / MÁRGENES / POS --- */}
         {form && (
           <section className="u-mt16 card">
@@ -428,6 +489,17 @@ export default function ConfiguracionPage() {
                   max={100}
                   value={form.markupDefaultPercent}
                   onChange={(e) => setForm({ ...form, markupDefaultPercent: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <label htmlFor="cfg-ola-markup">Markup fijo OLA (USD)</label>
+                <input
+                  id="cfg-ola-markup"
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={form.olaMarkupFixedUsd ?? 250}
+                  onChange={(e) => setForm({ ...form, olaMarkupFixedUsd: Number(e.target.value) })}
                 />
               </div>
               <div>

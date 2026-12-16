@@ -28,7 +28,7 @@ import { payingPaxOf, totalBudgetProfile } from "@/lib/scoring/budget";
 import { planResearch, type ResearchMove } from "@/lib/quote/planResearch";
 import { buildResearchPool, type PooledItinerary, type ResearchChampion } from "@/lib/quote/researchPool";
 import { enrichChampionsWithHotel } from "@/lib/quote/researchHotel";
-import { liteApiClient } from "@/lib/hotels/client";
+import { multiHotelsClient } from "@/lib/hotels/aggregate";
 import { cached } from "@/lib/cache";
 import {
   ResearchBudget,
@@ -119,7 +119,7 @@ async function withHotels(
         currency: agency.defaultCurrency,
         cacheTtlMs: agency.cacheTtlMs,
       },
-      liteApiClient,
+      multiHotelsClient,
       cached,
     );
   } catch {

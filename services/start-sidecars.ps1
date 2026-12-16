@@ -1,4 +1,4 @@
-# Levanta los dos sidecars del Cotizador (itamx 8790 + gflights 8791) y verifica el health.
+# Levanta los sidecars del Cotizador (itamx 8790 + gflights 8791 + ola 8792) y verifica el health.
 # Uso:  desde PowerShell  ->  ./services/start-sidecars.ps1
 #       o doble clic en    ->  services/start-sidecars.cmd
 #
@@ -10,7 +10,8 @@ $root = $PSScriptRoot
 
 $sidecars = @(
     @{ Name = "itamx";    Dir = "itamx-sidecar";    Port = 8790 },
-    @{ Name = "gflights"; Dir = "gflights-sidecar"; Port = 8791 }
+    @{ Name = "gflights"; Dir = "gflights-sidecar"; Port = 8791 },
+    @{ Name = "ola";      Dir = "ola-sidecar";      Port = 8792 }
 )
 
 function Test-Health($port) {
